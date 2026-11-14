@@ -182,11 +182,6 @@ public abstract class GuiExPatternProviderMixin extends PatternProviderScreen<Co
         );
         this.x5Button.setVisibility(true);
 
-        // 注册可渲染按钮
-        this.addRenderableWidget(this.divideBy2Button);
-        this.addRenderableWidget(this.x2Button);
-        this.addRenderableWidget(this.divideBy5Button);
-        this.addRenderableWidget(this.x5Button);
         this.eap$patternScalingControlsVisible = ModConfigs.EXTENDED_PATTERN_PROVIDER_SHOW_SCALING_CONTROLS.get();
         this.eap$applyPatternScalingControlsVisibility();
     }
@@ -225,8 +220,30 @@ public abstract class GuiExPatternProviderMixin extends PatternProviderScreen<Co
         }
         this.eap$applyPatternScalingControlsVisibility();
 
-        // 若从 JEI 配方界面返回后，Screen 的 renderables/children 可能被清空，导致按钮丢失
-        // 这里在每帧保证这些按钮存在于渲染列表中（不存在则重新注册）
+        int spacing = 23;
+        // 以升级槽列为锚点，首个倍率按钮向右偏移一个按钮间距。
+        var firstUpgradeSlot = this.getMenu().getSlots(SlotSemantics.UPGRADE).getFirst();
+        int bx = this.leftPos + firstUpgradeSlot.x + spacing;
+        int by = this.topPos + firstUpgradeSlot.y - 1;
+        // 翻页按钮交由左侧工具栏布局，无需手动定位
+        if (this.divideBy2Button != null) {
+            this.divideBy2Button.setX(bx);
+            this.divideBy2Button.setY(by);
+        }
+        if (this.x2Button != null) {
+            this.x2Button.setX(bx);
+            this.x2Button.setY(by + spacing);
+        }
+        if (this.divideBy5Button != null) {
+            this.divideBy5Button.setX(bx);
+            this.divideBy5Button.setY(by + spacing * 2);
+        }
+        if (this.x5Button != null) {
+            this.x5Button.setX(bx);
+            this.x5Button.setY(by + spacing * 3);
+        }
+
+        // 先设置坐标再注册，避免首次显示时使用按钮的默认位置。
         try {
             if (this.divideBy2Button != null && !this.renderables.contains(this.divideBy2Button)) {
                 this.addRenderableWidget(this.divideBy2Button);
@@ -243,7 +260,7 @@ public abstract class GuiExPatternProviderMixin extends PatternProviderScreen<Co
         } catch (Throwable ignored) {
         }
 
-        // 如果屏幕尺寸发生变化（窗口/GUI缩放），重新注册右侧外列的自定义按钮，翻页按钮由左侧工具栏托管
+        // 窗口尺寸变化时重新注册倍率按钮；翻页按钮由左侧工具栏托管。
         if (this.width != this.eap$lastScreenWidth || this.height != this.eap$lastScreenHeight) {
             this.eap$lastScreenWidth = this.width;
             this.eap$lastScreenHeight = this.height;
@@ -266,29 +283,6 @@ public abstract class GuiExPatternProviderMixin extends PatternProviderScreen<Co
                 }
             } catch (Throwable ignored) {
             }
-        }
-
-        int spacing = 23;
-        // 以升级槽列为锚点，首个倍率按钮向右偏移一个按钮间距。
-        var firstUpgradeSlot = this.getMenu().getSlots(SlotSemantics.UPGRADE).getFirst();
-        int bx = this.leftPos + firstUpgradeSlot.x + spacing;
-        int by = this.topPos + firstUpgradeSlot.y - 1;
-        // 翻页按钮交由左侧工具栏布局，无需手动定位
-        if (this.divideBy2Button != null) {
-            this.divideBy2Button.setX(bx);
-            this.divideBy2Button.setY(by);
-        }
-        if (this.x2Button != null) {
-            this.x2Button.setX(bx);
-            this.x2Button.setY(by + spacing);
-        }
-        if (this.divideBy5Button != null) {
-            this.divideBy5Button.setX(bx);
-            this.divideBy5Button.setY(by + spacing * 2);
-        }
-        if (this.x5Button != null) {
-            this.x5Button.setX(bx);
-            this.x5Button.setY(by + spacing * 3);
         }
 
         // 每帧确保当前页槽位处于启用状态，非当前页禁用

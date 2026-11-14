@@ -7,7 +7,6 @@ import appeng.client.gui.implementations.PatternProviderScreen;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.menu.implementations.PatternProviderMenu;
-import com.extendedae_plus.api.IExPatternButton;
 import com.extendedae_plus.api.IInputBackgroundRenderer;
 import com.extendedae_plus.api.advancedBlocking.IPatternProviderMenuAdvancedSync;
 import com.extendedae_plus.api.config.EAPSettings;
@@ -15,7 +14,6 @@ import com.extendedae_plus.api.smartDoubling.IPatternProviderMenuDoublingSync;
 import com.extendedae_plus.client.gui.widgets.EAPServerSettingToggleButton;
 import com.extendedae_plus.network.SetPerProviderScalingLimitC2SPacket;
 import com.extendedae_plus.util.GuiUtil;
-import com.glodblock.github.extendedae.client.gui.GuiExPatternProvider;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
@@ -133,14 +131,6 @@ public abstract class PatternProviderSmartFeaturesMixin<C extends PatternProvide
         }
 
         eap$updateLimitInput();
-        
-        if ((Object) this instanceof GuiExPatternProvider) {
-            try {
-                ((IExPatternButton) this).eap$updateButtonsLayout();
-            } catch (Throwable t) {
-                // debug removed
-            }
-        }
     }
 
     @Override

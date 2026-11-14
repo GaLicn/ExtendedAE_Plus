@@ -13,6 +13,7 @@ import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.style.Text;
 import appeng.client.gui.style.TextAlignment;
 import appeng.menu.slot.AppEngSlot;
+import com.extendedae_plus.api.IExPatternButton;
 import com.extendedae_plus.api.IExPatternPage;
 import com.extendedae_plus.api.IInputBackgroundRenderer;
 import com.extendedae_plus.content.ClientPatternHighlightStore;
@@ -44,6 +45,16 @@ import javax.annotation.Nullable;
 
 @Mixin(value = AEBaseScreen.class, remap = false)
 public abstract class AEBaseScreenMixin {
+
+    // 升级槽坐标由组件更新，倍率按钮布局必须在该更新完成后计算。
+    @Inject(method = "render", at = @At(value = "INVOKE",
+            target = "Lappeng/client/gui/WidgetContainer;updateBeforeRender()V", shift = At.Shift.AFTER, remap = false), remap = false)
+    private void eap$updateExPatternButtons(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks,
+                                            CallbackInfo ci) {
+        if ((Object) this instanceof IExPatternButton screen) {
+            screen.eap$updateButtonsLayout();
+        }
+    }
 
     /**
      * 在 AEBaseScreen 的 mouseClicked 入口拦截 CraftingCPUScreen 的 Shift+左键，
