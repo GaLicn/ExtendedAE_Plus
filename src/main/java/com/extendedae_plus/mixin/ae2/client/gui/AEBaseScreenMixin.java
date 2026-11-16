@@ -46,13 +46,16 @@ import javax.annotation.Nullable;
 @Mixin(value = AEBaseScreen.class, remap = false)
 public abstract class AEBaseScreenMixin {
 
-    // 升级槽坐标由组件更新，倍率按钮布局必须在该更新完成后计算。
+    // 升级槽与工具栏坐标由组件更新，相关控件布局必须在该更新完成后计算。
     @Inject(method = "render", at = @At(value = "INVOKE",
             target = "Lappeng/client/gui/WidgetContainer;updateBeforeRender()V", shift = At.Shift.AFTER, remap = false), remap = false)
-    private void eap$updateExPatternButtons(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks,
+    private void eap$updateDependentLayouts(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks,
                                             CallbackInfo ci) {
         if ((Object) this instanceof IExPatternButton screen) {
             screen.eap$updateButtonsLayout();
+        }
+        if ((Object) this instanceof IInputBackgroundRenderer renderer) {
+            renderer.eap$updateInputLayout();
         }
     }
 

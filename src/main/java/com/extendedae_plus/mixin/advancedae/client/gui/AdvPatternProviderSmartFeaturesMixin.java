@@ -62,14 +62,13 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
             this.eap$PerProviderScalingLimit = limit;
             PacketDistributor.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
         });
-        this.addRenderableWidget(this.eap$PerProviderLimitInput);
     }
 
     /**
      * 刷新输入框的内容和可见性
      */
-    @Unique
-    private void eap$updateLimitInput() {
+    @Override
+    public void eap$updateInputLayout() {
         if (this.eap$PerProviderLimitInput == null) return;
 
         int remoteLimit = this.eap$PerProviderScalingLimit;
@@ -86,10 +85,6 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
         }
 
         if (this.eap$SmartDoublingToggle.getCurrentValue() == YesNo.YES) {
-            // 智能翻倍启用时，确保输入框可见
-            if (!this.renderables.contains(this.eap$PerProviderLimitInput)) {
-                this.addRenderableWidget(this.eap$PerProviderLimitInput);
-            }
             // 未聚焦且内容为空时，显示0
             if (!focused && this.eap$PerProviderLimitInput.getValue().trim().isEmpty()) {
                 this.eap$PerProviderLimitInput.setValue("0");
@@ -108,6 +103,9 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
                 this.eap$inputBgY = ey;
                 this.eap$inputBgW = visualWidth + padding * 2;
                 this.eap$inputBgH = visualHeight + padding * 2;
+            }
+            if (!this.renderables.contains(this.eap$PerProviderLimitInput)) {
+                this.addRenderableWidget(this.eap$PerProviderLimitInput);
             }
 
             String cur = this.eap$PerProviderLimitInput.getValue();
@@ -128,8 +126,6 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
         if (this.menu instanceof IPatternProviderMenuAdvancedSync sync) {
             this.eap$AdvancedBlockingToggle.set(sync.eap$getAdvancedBlockingSynced());
         }
-
-        eap$updateLimitInput();
     }
 
     @Override
