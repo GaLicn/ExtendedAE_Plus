@@ -3,6 +3,7 @@ package com.extendedae_plus;
 import appeng.api.client.StorageCellModels;
 import appeng.api.storage.StorageCells;
 import appeng.block.AEBaseEntityBlock;
+import appeng.blockentity.AEBaseBlockEntity;
 import appeng.blockentity.crafting.CraftingBlockEntity;
 import appeng.menu.locator.MenuLocators;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
@@ -215,6 +216,13 @@ public class ExtendedAEPlus {
                     null,
                     null
             );
+
+            AEBaseBlockEntity.registerBlockEntityItem(
+                    ModBlockEntities.CRYSTAL_ASSEMBLER_PLUS_BE.get(),
+                    ModItems.CRYSTAL_ASSEMBLER_PLUS.get());
+            AEBaseBlockEntity.registerBlockEntityItem(
+                    ModBlockEntities.CIRCUIT_CUTTER_PLUS_BE.get(),
+                    ModItems.CIRCUIT_CUTTER_PLUS.get());
 
             ((AEBaseEntityBlock) ModBlocks.MIRROR_PATTERN_PROVIDER_BLOCK.get()).setBlockEntity(
                     MirrorPatternProviderBlockEntity.class,
