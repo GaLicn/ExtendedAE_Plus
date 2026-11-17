@@ -54,6 +54,10 @@ public class SuperCircuitCutterBlock extends AEBaseEntityBlock<SuperCircuitCutte
     @Override
     protected @NotNull ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
             Player player, InteractionHand hand, BlockHitResult hitResult) {
+        var parent = super.useItemOn(stack, state, level, pos, player, hand, hitResult);
+        if (parent.result() != InteractionResult.PASS) {
+            return parent;
+        }
         if (player.isShiftKeyDown()) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
