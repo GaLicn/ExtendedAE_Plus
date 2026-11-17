@@ -49,6 +49,7 @@
     "ae2.accessor.PatternProviderMenuAccessor",
     "ae2.autopattern.CraftingCalculationMixin",
     "ae2.autopattern.CraftingServiceGetProvidersMixin",
+    "ae2.autopattern.CraftingCpuLogicSmartDoublingMixin",
     "ae2.autopattern.CraftingCpuLogicPatternPowerMixin",
     "ae2.autopattern.ExecutingCraftingJobPatternNbtMixin",
     "ae2.autopattern.CraftingSimulationStateAccessor",

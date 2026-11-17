@@ -38,7 +38,6 @@ public abstract class CraftingSimulationStateMixin {
         // 存放最终分配后的 crafts
         Map<IPatternDetails, Long> finalCrafts = new LinkedHashMap<>();
         Map<IPatternDetails, Integer> providerCountCache = new HashMap<>();
-
         for (Map.Entry<IPatternDetails, Long> entry : crafts.entrySet()) {
             IPatternDetails details = entry.getKey();
             long totalAmount = entry.getValue();
@@ -50,15 +49,20 @@ public abstract class CraftingSimulationStateMixin {
             }
 
             boolean allowScaling = aware.eap$allowScaling();
+            if (!allowScaling || totalAmount <= 1L) {
+                finalCrafts.put(details, totalAmount);
+                continue;
+            }
+
+            if (PatternScaler.hasInputOutputOverlap(details)) {
+                finalCrafts.put(details, totalAmount);
+                continue;
+            }
+
             long perCraftLimit = details instanceof StrictMolecularAssemblerPattern
                     // 超级装配矩阵整笔订单一次发配，不再按十批拆分。
                     ? totalAmount
                     : aware.eap$getMultiplierLimit();
-
-            if (!allowScaling || totalAmount <= 1) {
-                finalCrafts.put(details, totalAmount);
-                continue;
-            }
 
             if (perCraftLimit <= 0 && ModConfigs.SMART_SCALING_MAX_MULTIPLIER.get() > 0) {
                 perCraftLimit = ModConfigs.SMART_SCALING_MAX_MULTIPLIER.get();
