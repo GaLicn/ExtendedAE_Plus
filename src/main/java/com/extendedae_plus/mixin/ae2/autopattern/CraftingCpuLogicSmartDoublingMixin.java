@@ -66,7 +66,8 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
                 details, sourceInventory, level, expectedOutputs, expectedContainerItems);
         if (oneCraftInputs == null || this.job == null
                 || !(details instanceof ISmartDoublingAwarePattern aware)
-                || !aware.eap$allowScaling()) {
+                || !aware.eap$allowScaling()
+                || !ModConfigs.SMART_SCALING_CYCLE_BATCHING_ENABLE.get()) {
             return oneCraftInputs;
         }
 
