@@ -2,6 +2,7 @@ package com.extendedae_plus;
 
 import com.extendedae_plus.client.DollBounceRenderer;
 import com.extendedae_plus.client.ModKeybindings;
+import com.extendedae_plus.client.BlackHoleShaderReloadListener;
 import com.extendedae_plus.init.ModBlockEntities;
 import com.extendedae_plus.integration.jei.JeiClientBootstrap;
 import com.extendedae_plus.util.ModCheckUtils;
@@ -23,9 +24,9 @@ public class ExtendedAEPlusClient {
 	public ExtendedAEPlusClient(ModContainer container, IEventBus modEventBus) {
 
 		container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+		modEventBus.addListener(BlackHoleShaderReloadListener::onRegisterShaders);
 		modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) ->
 				event.registerBlockEntityRenderer(ModBlockEntities.DOLL_BOUNCE_BE.get(), DollBounceRenderer::new));
-
 		// 注册按键绑定
 		modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
 			event.register(ModKeybindings.CREATE_PATTERN_KEY);
