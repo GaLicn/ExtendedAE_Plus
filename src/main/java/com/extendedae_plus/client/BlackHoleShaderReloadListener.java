@@ -26,6 +26,7 @@ public final class BlackHoleShaderReloadListener {
         BlackHoleSkyRenderer.setPixelatedShader(null);
         BlackHolePixelSprite.setSpriteShader(null);
         BlackHolePixelSprite.setFinishShader(null);
+        BlackHoleLensRenderer.setShader(null);
 
         // 平滑风格为单遍绘制。像素风格下故障会临时切换到平滑风格，故两种风格都需要它。
         register(event, "black_hole", DefaultVertexFormat.POSITION_TEX, BlackHoleSkyRenderer::setSmoothShader);
@@ -40,6 +41,9 @@ public final class BlackHoleShaderReloadListener {
                     BlackHoleSkyRenderer::setPixelatedShader);
         }
 
+        // 屏幕空间透镜通道。其顶点仅含裁剪空间位置，故使用 POSITION 格式；采样源在绘制时
+        // 以自定义 sampler 名绑定，不能写进 JSON 的固定采样槽。
+        register(event, "black_hole_lens", DefaultVertexFormat.POSITION, BlackHoleLensRenderer::setShader);
     }
 
     private static void register(RegisterShadersEvent event, String name, VertexFormat format,

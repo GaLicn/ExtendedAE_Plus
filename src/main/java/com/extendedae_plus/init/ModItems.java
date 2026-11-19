@@ -4,6 +4,7 @@ import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.items.BasicCoreItem;
 import com.extendedae_plus.items.EnergyStorageCoreItem;
 import com.extendedae_plus.items.InfinityBigIntegerCellItem;
+import com.extendedae_plus.items.InfinityCoreItem;
 import com.extendedae_plus.items.QuantumStorageCoreItem;
 import com.extendedae_plus.items.SpatialCoreItem;
 import com.extendedae_plus.items.StorageCoreItem;
@@ -179,10 +180,10 @@ public final class ModItems {
             "spatial_core",
             () -> new Item(new Item.Properties().fireResistant().rarity(Rarity.EPIC))
     );
-    // 吞噬核心
-    public static final DeferredItem<Item> INFINITY_CORE = ITEMS.register(
+    // 吞噬核心。实现 Equipable 以支持右键装备到头部槽位，装备后由客户端渲染器绘制黑洞。
+    public static final DeferredItem<InfinityCoreItem> INFINITY_CORE = ITEMS.register(
             "infinity_core",
-            () -> new Item(new Item.Properties().fireResistant().rarity(Rarity.EPIC))
+            () -> new InfinityCoreItem(new Item.Properties().fireResistant().rarity(Rarity.EPIC))
     );
     // 湮灭奇点
     public static final DeferredItem<Item> OBLIVION_SINGULARITY = ITEMS.register(
