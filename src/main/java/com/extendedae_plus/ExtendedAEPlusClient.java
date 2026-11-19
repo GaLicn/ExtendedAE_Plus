@@ -1,6 +1,8 @@
 package com.extendedae_plus;
 
+import com.extendedae_plus.client.DollBounceRenderer;
 import com.extendedae_plus.client.ModKeybindings;
+import com.extendedae_plus.init.ModBlockEntities;
 import com.extendedae_plus.integration.jei.JeiClientBootstrap;
 import com.extendedae_plus.util.ModCheckUtils;
 import net.neoforged.api.distmarker.Dist;
@@ -10,6 +12,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
@@ -20,6 +23,8 @@ public class ExtendedAEPlusClient {
 	public ExtendedAEPlusClient(ModContainer container, IEventBus modEventBus) {
 
 		container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+		modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) ->
+				event.registerBlockEntityRenderer(ModBlockEntities.DOLL_BOUNCE_BE.get(), DollBounceRenderer::new));
 
 		// 注册按键绑定
 		modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
