@@ -93,6 +93,9 @@
   "tooltip.extendedae_plus.infinity_biginteger_cell": "§7——§b绝对存储的现实投影，§e\"有限\"§6已被定义为§c非法\n§b其存在本身，即是对§d熵增§b的终极否定",
   "tooltip.extendedae_plus.entity_speed_card.multiplier": "乘数: %s",
   "tooltip.extendedae_plus.entity_speed_card.max": "最大生效: %s 倍",
+  "tooltip.extendedae_plus.infinity_biginteger_cell.line.1": "§7——§b绝对存储的现实投影，§e\"有限\"§6已被定义为§c非法",
+  "tooltip.extendedae_plus.infinity_biginteger_cell.line.2": "§b其存在本身，即是对§d熵增§b的终极否定",
+  
   "extendedae_plus.tooltip.swap_processing_outputs": "主副切换",
   "extendedae_plus.tooltip.restore_processing_ratio": "恢复比例",
 
