@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.ShaderInstance;
  * BlackHoleSkyRenderer。</p>
  *
  * <p>时间表仅取决于着色器时间，因此可按帧直接计算，无需保存状态。渲染器可据此跳过当前帧不可见
- * 的黑洞，避免无效绘制。</p>
+ * 的黑洞，避免无效绘制；故障不会改变黑洞的空间位置。</p>
  */
 final class BlackHoleGlitch {
 
@@ -26,9 +26,6 @@ final class BlackHoleGlitch {
     // 黑洞；切换过程包含两次故障及其间的保持阶段，三者总时长不得超过 WINDOW_SECONDS。
     private static final float SWITCH_CHANCE = 0.5F;
     private static final float SMOOTH_SECONDS = 4.0F;
-
-    // burstPastHalfway 在不处于任何故障后半段时的返回值。
-    static final int NO_BURST = -1;
 
     private BlackHoleGlitch() {
     }
@@ -74,28 +71,6 @@ final class BlackHoleGlitch {
             return State.SMOOTH;
         }
         return new State(true, 1.0F - (since - BURST_SECONDS - SMOOTH_SECONDS) / BURST_SECONDS);
-    }
-
-    /**
-     * 本时刻所处故障的编号，仅在故障已进行过半时给出，否则为 {@link #NO_BURST}。天空黑洞渲染器根据
-     * 编号变化统计已发生的故障次数，并按设定间隔在故障过半时重新定位黑洞。
-     */
-    static int burstPastHalfway(float time) {
-        int window = (int) Math.floor(time / WINDOW_SECONDS);
-        if (hash(window, 1, 223) >= CHANCE) {
-            return NO_BURST;
-        }
-        boolean switching = hash(window, 2, 239) < SWITCH_CHANCE;
-        float since = sinceStart(time, window, switching);
-        if (since >= 0.5F * BURST_SECONDS && since <= BURST_SECONDS) {
-            return 2 * window;
-        }
-        // 切换回像素黑洞的第二次故障，在平滑黑洞保持期之后。
-        float second = since - BURST_SECONDS - SMOOTH_SECONDS;
-        if (switching && second >= 0.5F * BURST_SECONDS && second <= BURST_SECONDS) {
-            return 2 * window + 1;
-        }
-        return NO_BURST;
     }
 
     /** 窗口内的故障从开始到结束的总时长，切换时含两次故障与其间的保持期。 */

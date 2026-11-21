@@ -15,7 +15,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -40,25 +39,13 @@ public final class BlackHoleSkyRenderer {
     // 原版平滑风格，见 BlackHoleGlitch；false 则始终为原版平滑风格。
     static final boolean USE_PIXELATED_SHADER = true;
 
-    // 黑洞初始位置在午夜（正北方向）的仰角。随星空转动，故黄昏自东北升起、黎明自西北落下。
+    // 黑洞位置在午夜（正北方向）的仰角。随星空转动，故黄昏自东北升起、黎明自西北落下。
     private static final float MIDNIGHT_ELEVATION_DEGREES = 50.0F;
-    // 黑洞在星空中的初始位置，处于 LevelRenderer.renderSky 随时角转动的坐标系内。故障发生时会重新
-    // 定位，见 celestialPosition。
+    // 黑洞位置处于 LevelRenderer.renderSky 随时角转动的坐标系内。故障只改变渲染样式，不改变此位置。
     private static final Vector3f INITIAL_POSITION = new Vector3f(
             -Mth.cos(MIDNIGHT_ELEVATION_DEGREES * Mth.DEG_TO_RAD),
             -Mth.sin(MIDNIGHT_ELEVATION_DEGREES * Mth.DEG_TO_RAD),
             0.0F).normalize();
-    // 每经过 BURSTS_PER_JUMP 次故障，黑洞在最后一次故障过半时重新定位到天空中的随机位置：方位任意，
-    // 仰角在以下范围内取，此后随星空一同转动。
-    private static final int BURSTS_PER_JUMP = 2;
-    private static final float JUMP_MIN_ELEVATION_DEGREES = 25.0F;
-    private static final float JUMP_MAX_ELEVATION_DEGREES = 65.0F;
-    // 新位置随星空转动时所能到达的最高仰角上限。经过天顶附近时，盘面相对地平线的滚转无从定义，
-    // 盘面方向会快速变化，故舍弃超过此仰角的位置并重新取样；若经过 JUMP_ATTEMPTS 次尝试仍无有效位置，
-    // 则保留当前位置。
-    private static final float JUMP_MAX_CULMINATION_DEGREES = 75.0F;
-    private static final int JUMP_ATTEMPTS = 16;
-
     // 阴影角半径的正切值，约 6.4 度。像素风格下一个像素占 SHADOW_TANGENT /
     // BlackHolePixelSprite.PIXELS_PER_SHADOW_RADIUS，二者须同比例调整，像素在屏幕上才保持原大小。
     private static final float SHADOW_TANGENT = 0.1125F;
@@ -95,14 +82,6 @@ public final class BlackHoleSkyRenderer {
     @Nullable
     private static VertexBuffer skyQuad;
     private static boolean modelBuildAttempted;
-
-    private static final RandomSource RANDOM = RandomSource.create();
-    // 黑洞当前在星空中的位置，与 INITIAL_POSITION 处于同一坐标系，只在故障中改变。
-    private static Vector3f celestialPosition = INITIAL_POSITION;
-    // 上一次清点到的故障编号，同一次故障只计一次。
-    private static int lastBurst = BlackHoleGlitch.NO_BURST;
-    // 自上次重新定位以来发生的故障次数。
-    private static int burstsSinceJump;
 
     private BlackHoleSkyRenderer() {
     }
@@ -150,8 +129,7 @@ public final class BlackHoleSkyRenderer {
         float time = ((float) (level.getGameTime() % TIME_WRAP_TICKS) + partialTick) / 20.0F;
         // 与太阳、月亮和星空一同转动，方式与 LevelRenderer.renderSky 一致。
         float skyAngle = level.getTimeOfDay(partialTick) * Mth.TWO_PI;
-        jumpOnGlitch(time, skyAngle);
-        Vector3f forward = new Vector3f(celestialPosition).rotateX(skyAngle).rotateY(-Mth.HALF_PI);
+        Vector3f forward = new Vector3f(INITIAL_POSITION).rotateX(skyAngle).rotateY(-Mth.HALF_PI);
         // 吸积盘沿 right 轴展开。先取水平方向，再绕视线方向滚转，使盘面整夜保持相对地平线的倾角。
         // rotateAxis 以地面视角观察为顺时针方向，故取负值。
         Vector3f right = new Vector3f(forward).cross(0.0F, 1.0F, 0.0F).normalize()
@@ -173,39 +151,6 @@ public final class BlackHoleSkyRenderer {
         float distance = Mth.clamp(minecraft.options.getEffectiveRenderDistance() * 8.0F, 16.0F, 128.0F);
         Matrix4f modelView = new Matrix4f(event.getPoseStack().last().pose()).mul(orientation).scale(distance);
         render(modelView, event.getProjectionMatrix(), time, visibility, horizon, horizonClip);
-    }
-
-    /** 清点经过的故障，每 BURSTS_PER_JUMP 次在故障过半时把黑洞移到天空中的随机位置。 */
-    private static void jumpOnGlitch(float time, float skyAngle) {
-        int burst = USE_PIXELATED_SHADER ? BlackHoleGlitch.burstPastHalfway(time) : BlackHoleGlitch.NO_BURST;
-        if (burst == BlackHoleGlitch.NO_BURST || burst == lastBurst) {
-            return;
-        }
-        lastBurst = burst;
-        if (++burstsSinceJump >= BURSTS_PER_JUMP) {
-            burstsSinceJump = 0;
-            celestialPosition = randomCelestialPosition(skyAngle);
-        }
-    }
-
-    /**
-     * 在当前天空中地平线以上随机取一个方向，换算为星空坐标系中的位置。该位置的 x 分量沿星空转轴，
-     * 转动时不变，决定了此后所能到达的最高仰角。
-     */
-    private static Vector3f randomCelestialPosition(float skyAngle) {
-        float minAxial = Mth.cos(JUMP_MAX_CULMINATION_DEGREES * Mth.DEG_TO_RAD);
-        for (int attempt = 0; attempt < JUMP_ATTEMPTS; attempt++) {
-            float azimuth = RANDOM.nextFloat() * Mth.TWO_PI;
-            float elevation = Mth.lerp(RANDOM.nextFloat(), JUMP_MIN_ELEVATION_DEGREES, JUMP_MAX_ELEVATION_DEGREES)
-                    * Mth.DEG_TO_RAD;
-            // 先取世界坐标中的方向，再按 onRenderLevelStage 中转动的逆序转回星空坐标系。
-            Vector3f position = new Vector3f(Mth.cos(elevation) * Mth.sin(azimuth), Mth.sin(elevation),
-                    Mth.cos(elevation) * Mth.cos(azimuth)).rotateY(Mth.HALF_PI).rotateX(-skyAngle);
-            if (Math.abs(position.x) >= minAxial) {
-                return position;
-            }
-        }
-        return celestialPosition;
     }
 
     /** 原版是否以暗色平面遮盖低空，判定条件与 LevelRenderer.renderSky 一致。 */

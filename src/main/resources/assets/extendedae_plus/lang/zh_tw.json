@@ -61,6 +61,10 @@
   "tooltip.extendedae_plus.entity_speed_card.max": "最大生效: %s 倍",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line.1": "§7——§b絕對儲存的現實投影，§e\"有限\"§6已被定義為§c非法",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line.2": "§b其存在本身，即是對§d熵增§b的終極否定",
+  "tooltip.extendedae_plus.infinity_core.worn": "§b佩戴於飾品欄時：§r",
+  "tooltip.extendedae_plus.infinity_core.singularity": "§7— 頭頂將具象化出§5絕對黑暗的奇點。§7",
+  "tooltip.extendedae_plus.infinity_core.night_sky": "§7— 夜幕降臨，§9天穹將為之撕裂。§7",
+  "tooltip.extendedae_plus.infinity_core.description": "§d「絕對儲存的雛形。在它面前，時間與空間不過是可以隨意揉捏的玩具。」§r",
   
   "extendedae_plus.tooltip.swap_processing_outputs": "主副切換",
   "extendedae_plus.tooltip.restore_processing_ratio": "恢復比例",
