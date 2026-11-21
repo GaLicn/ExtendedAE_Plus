@@ -143,6 +143,10 @@
   "tooltip.extendedae_plus.basic_core.ready_to_craft": "Core construction complete. Awaiting final synthesis",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line1": "§7—§bThe tangible projection of absolute storage§r, §ewhere '§6The Finite§e' §chas been deemed illegal§r",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line2": "§bIts very existence§r §bis the ultimate negation of §dentropy§r",
+  "tooltip.extendedae_plus.infinity_core.worn": "§bWhen equipped in a Curios slot:§r",
+  "tooltip.extendedae_plus.infinity_core.singularity": "§7— A singularity of §5absolute darkness§7 manifests above your head.",
+  "tooltip.extendedae_plus.infinity_core.night_sky": "§7— At nightfall, the §9firmament will split§7 around it.",
+  "tooltip.extendedae_plus.infinity_core.description": "§d\"The nascent form of absolute storage. Before it, time and space are toys to be kneaded at will.\"§r",
 
   "block.extendedae_plus.wireless_transceiver": "Wireless Transceiver",
   "block.extendedae_plus.4x_crafting_accelerator": "4x Crafting Accelerator",

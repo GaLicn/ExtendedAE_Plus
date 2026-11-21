@@ -105,6 +105,10 @@
   "item.extendedae_plus.infinity_biginteger_cell": "§4吞§c噬§6万§e籁§a的§b寂§d静",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line1": "§7——§b绝对存储的现实投影，§e\"有限\"§6已被定义为§c非法",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line2": "§b其存在本身，即是对§d熵增§b的终极否定",
+  "tooltip.extendedae_plus.infinity_core.worn": "§b佩戴于饰品栏时：§r",
+  "tooltip.extendedae_plus.infinity_core.singularity": "§7— 头顶将具象化出§5绝对黑暗的奇点。§7",
+  "tooltip.extendedae_plus.infinity_core.night_sky": "§7— 夜幕降临，§9天穹将为之撕裂。§7",
+  "tooltip.extendedae_plus.infinity_core.description": "§d“绝对存储的雏形。在它面前，时间与空间不过是可以随意揉捏的玩具。”§r",
 
   "item.extendedae_plus.basic_core": "基础核心",
   "item.extendedae_plus.storage_core": "存储核心",

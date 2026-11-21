@@ -5,18 +5,16 @@ import net.minecraft.client.renderer.ShaderInstance;
 /**
  * 像素风格黑洞的故障时间表。
  *
- * <p>黑洞被当作一个被入侵的对象来画，不时像被写坏的画面一样撕裂。部分故障会把像素黑洞换成
- * 原版平滑黑洞，平滑黑洞保持一段时间后，再由一次故障换回像素黑洞。替换在故障期间逐条带进行，
- * 条带与撕裂的计算见 black_hole_glitch.glsl。每隔几次故障，天空中的黑洞还会在故障进行到一半时
- * 瞬移到天空中的随机位置，见 BlackHoleSkyRenderer。</p>
+ * <p>故障期间会呈现画面撕裂效果；部分故障会分阶段切换为原版平滑黑洞，并在保持一段时间后切回像素
+ * 风格。样式替换按故障进度逐条带进行，条带与撕裂的计算见 black_hole_glitch.glsl。故障仅改变显示
+ * 样式，不改变天空黑洞的位置。</p>
  *
- * <p>时间表只取决于着色器时间，故每帧直接求值即可，无需保存状态；渲染器据此还能跳过本帧完全
- * 看不见的那个黑洞，不必两个都画。</p>
+ * <p>时间表仅依赖着色器时间，因此可按帧直接计算，无需保存状态。渲染器据此跳过当前帧不可见的样式。</p>
  */
 final class BlackHoleGlitch {
 
-    // 时间被切成若干窗口，每个窗口以 CHANCE 的概率在其中随机时刻发生一次故障，故故障间隔不规则，
-    // 不会踩着节拍出现。CHANCE 取 0 即关闭故障。着色器时间每 10000 秒循环一次，WINDOW_SECONDS
+    // 时间被切分为多个窗口，每个窗口以 CHANCE 概率在随机时刻触发故障，因此触发间隔不固定。
+    // CHANCE 取 0 时关闭故障。着色器时间每 10000 秒循环一次，WINDOW_SECONDS
     // 必须整除 10000，否则时间表会在循环处跳变。
     private static final float WINDOW_SECONDS = 8.0F;
     private static final float CHANCE = 0.5F;
@@ -26,9 +24,6 @@ final class BlackHoleGlitch {
     // 黑洞；一进一出两次故障与其间的保持时间都落在同一个窗口内，故三者之和不得超过 WINDOW_SECONDS。
     private static final float SWITCH_CHANCE = 0.5F;
     private static final float SMOOTH_SECONDS = 4.0F;
-
-    // burstPastHalfway 在不处于任何故障后半段时的返回值。
-    static final int NO_BURST = -1;
 
     private BlackHoleGlitch() {
     }
@@ -74,28 +69,6 @@ final class BlackHoleGlitch {
             return State.SMOOTH;
         }
         return new State(true, 1.0F - (since - BURST_SECONDS - SMOOTH_SECONDS) / BURST_SECONDS);
-    }
-
-    /**
-     * 本时刻所处的那次故障的编号，仅在故障已进行过半时给出，否则为 {@link #NO_BURST}。天空中的
-     * 黑洞的渲染器据编号的变化清点经过的故障，每隔几次在故障过半时瞬移一次。
-     */
-    static int burstPastHalfway(float time) {
-        int window = (int) Math.floor(time / WINDOW_SECONDS);
-        if (hash(window, 1, 223) >= CHANCE) {
-            return NO_BURST;
-        }
-        boolean switching = hash(window, 2, 239) < SWITCH_CHANCE;
-        float since = sinceStart(time, window, switching);
-        if (since >= 0.5F * BURST_SECONDS && since <= BURST_SECONDS) {
-            return 2 * window;
-        }
-        // 切换回像素黑洞的第二次故障，在平滑黑洞保持期之后。
-        float second = since - BURST_SECONDS - SMOOTH_SECONDS;
-        if (switching && second >= 0.5F * BURST_SECONDS && second <= BURST_SECONDS) {
-            return 2 * window + 1;
-        }
-        return NO_BURST;
     }
 
     /** 窗口内的故障从开始到结束的总时长，切换时含两次故障与其间的保持期。 */

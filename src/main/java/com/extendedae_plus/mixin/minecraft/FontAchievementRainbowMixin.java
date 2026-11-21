@@ -33,6 +33,9 @@ public abstract class FontAchievementRainbowMixin {
             "tooltip.extendedae_plus.infinity_biginteger_cell.line2"
     };
     @Unique
+    private static final String EAP$INFINITY_CORE_DESCRIPTION_KEY =
+            "tooltip.extendedae_plus.infinity_core.description";
+    @Unique
     private static long EAP$DESCRIPTION_ANIMATION_START_TIME_MS = -1L;
     @Unique
     private static long EAP$LAST_DESCRIPTION_RENDER_TIME_MS = -1L;
@@ -54,6 +57,12 @@ public abstract class FontAchievementRainbowMixin {
                 text, renderedText, Language.getInstance().getOrDefault(EAP$DESCRIPTION_KEY));
         if (achievementDescription != null) {
             return achievementDescription;
+        }
+
+        FormattedCharSequence coreDescription = eap$rainbowDescription(
+                text, renderedText, Language.getInstance().getOrDefault(EAP$INFINITY_CORE_DESCRIPTION_KEY));
+        if (coreDescription != null) {
+            return coreDescription;
         }
 
         String[] diskDescriptionLines = new String[EAP$INFINITY_DISK_DESCRIPTION_KEYS.length];
