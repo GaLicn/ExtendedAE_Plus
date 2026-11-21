@@ -210,10 +210,11 @@ public final class BlackHoleLensRenderer {
             return;
         }
 
-        // 与天空中的黑洞同款：像素风格下平时只画像素黑洞，部分故障才换成真实黑洞。
+        // 与天空黑洞使用相同的样式：偶数月相以像素黑洞为主，奇数月相以真实黑洞为主，故障期间进行过渡。
         ShaderInstance composite = BlackHoleSkyRenderer.pixelatedShader();
+        int moonPhase = minecraft.level.dimensionType().moonPhase(minecraft.level.getLevelData().getDayTime());
         BlackHoleGlitch.State glitch = BlackHoleSkyRenderer.USE_PIXELATED_SHADER && composite != null
-                ? BlackHoleGlitch.at(time)
+                ? BlackHoleGlitch.at(time, moonPhase)
                 : BlackHoleGlitch.State.SMOOTH;
 
         RenderSystem.assertOnRenderThread();

@@ -5,9 +5,9 @@ import net.minecraft.client.renderer.ShaderInstance;
 /**
  * 像素风格黑洞的故障时间表。
  *
- * <p>故障期间会呈现画面撕裂效果；部分故障会分阶段切换为原版平滑黑洞，并在保持一段时间后切回像素
- * 风格。样式替换按故障进度逐条带进行，条带与撕裂的计算见 black_hole_glitch.glsl。故障仅改变显示
- * 样式，不改变天空黑洞的位置。</p>
+ * <p>故障期间会呈现画面撕裂效果；部分故障会分阶段切换为原版平滑黑洞，并在保持一段时间后恢复
+ * 当前月相对应的主样式。样式替换按故障进度逐条带进行，条带与撕裂的计算见 black_hole_glitch.glsl。
+ * 故障仅改变显示样式，不改变天空黑洞的位置。</p>
  *
  * <p>时间表仅依赖着色器时间，因此可按帧直接计算，无需保存状态。渲染器据此跳过当前帧不可见的样式。</p>
  */
@@ -69,6 +69,20 @@ final class BlackHoleGlitch {
             return State.SMOOTH;
         }
         return new State(true, 1.0F - (since - BURST_SECONDS - SMOOTH_SECONDS) / BURST_SECONDS);
+    }
+
+    /**
+     * 根据月相决定主样式；偶数月相以像素黑洞为主，奇数月相以真实黑洞为主。
+     *
+     * @param time      着色器时间，单位为秒
+     * @param moonPhase 当前月相编号，范围为 0 至 7
+     */
+    static State at(float time, int moonPhase) {
+        State state = at(time);
+        if ((moonPhase & 1) == 0) {
+            return state;
+        }
+        return new State(state.bursting(), 1.0F - state.smoothShare());
     }
 
     /** 窗口内的故障从开始到结束的总时长，切换时含两次故障与其间的保持期。 */

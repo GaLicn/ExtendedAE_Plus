@@ -149,7 +149,8 @@ public final class BlackHoleSkyRenderer {
         Matrix4f orientation = new Matrix4f(new Matrix3f(right, up, new Vector3f(forward).negate()));
         float distance = Mth.clamp(minecraft.options.getEffectiveRenderDistance() * 8.0F, 16.0F, 128.0F);
         Matrix4f modelView = new Matrix4f(event.getModelViewMatrix()).mul(orientation).scale(distance);
-        render(modelView, event.getProjectionMatrix(), time, visibility, horizon, horizonClip);
+        int moonPhase = level.dimensionType().moonPhase(level.getLevelData().getDayTime());
+        render(modelView, event.getProjectionMatrix(), time, visibility, horizon, horizonClip, moonPhase);
     }
 
     /** 原版是否以暗色平面遮盖低空，判定条件与 LevelRenderer.renderSky 一致。 */
@@ -173,13 +174,15 @@ public final class BlackHoleSkyRenderer {
     }
 
     private static void render(Matrix4f modelView, Matrix4f projection, float time, float visibility,
-            Vector3f horizon, float horizonClip) {
+            Vector3f horizon, float horizonClip, int moonPhase) {
         VertexBuffer activeQuad = skyQuad;
         if (activeQuad == null) {
             return;
         }
-        // 两个黑洞按条带分摊画面：像素风格下平滑黑洞只在故障切换期间出现，本帧完全看不见的那个不画。
-        BlackHoleGlitch.State glitch = USE_PIXELATED_SHADER ? BlackHoleGlitch.at(time) : BlackHoleGlitch.State.SMOOTH;
+        // 两种风格按条带比例混合；仅绘制当前帧占比大于零的样式，避免渲染不可见的黑洞。
+        BlackHoleGlitch.State glitch = USE_PIXELATED_SHADER
+                ? BlackHoleGlitch.at(time, moonPhase)
+                : BlackHoleGlitch.State.SMOOTH;
 
         GlStateBackup state = new GlStateBackup();
         RenderSystem.backupGlState(state);
