@@ -28,6 +28,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL14;
 
 import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
@@ -46,9 +47,8 @@ public final class BlackHoleSkyRenderer {
             -Mth.cos(MIDNIGHT_ELEVATION_DEGREES * Mth.DEG_TO_RAD),
             -Mth.sin(MIDNIGHT_ELEVATION_DEGREES * Mth.DEG_TO_RAD),
             0.0F).normalize();
-    // 阴影角半径的正切值，约 6.4 度。像素风格下一个像素占 SHADOW_TANGENT /
-    // BlackHolePixelSprite.PIXELS_PER_SHADOW_RADIUS，二者须同比例调整，像素在屏幕上才保持原大小。
-    private static final float SHADOW_TANGENT = 0.1125F;
+    // 阴影角半径约为 9.1 度。天空贴片与地平线裁剪共用该投影比例。
+    private static final float SHADOW_TANGENT = 0.16F;
     // 吸积盘相对地平线的倾角，以地面视角观察为逆时针方向。
     private static final float DISK_ROLL_DEGREES = 15.0F;
     // 像素黑洞的吸积盘相对视线方向的倾角。角度越大盘面张开越多，正中间横过阴影的那条带越厚，但
@@ -65,6 +65,9 @@ public final class BlackHoleSkyRenderer {
     // 像素精灵也按此范围绘制，贴片着色器则由精灵的纹素数推得这一范围。
     private static final float PLANE_HALF_WIDTH = 7.0F;
     private static final float PLANE_HALF_HEIGHT = 4.0F;
+    private static final float PIXEL_STAMP_HALF_WIDTH = 4.0F;
+    private static final float GLITCH_STAMP_HALF_WIDTH = 5.0F;
+    private static final float PIXEL_STAMP_HALF_HEIGHT = 3.0F;
     private static final BlackHolePixelSprite SPRITE = new BlackHolePixelSprite(PLANE_HALF_WIDTH, PLANE_HALF_HEIGHT);
     // 着色器动画每 10000 秒循环一次，故此处可对时间取模。
     private static final long TIME_WRAP_TICKS = 200_000L;
@@ -190,14 +193,18 @@ public final class BlackHoleSkyRenderer {
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
+            RenderSystem.colorMask(true, true, true, true);
 
             ShaderInstance pixelated = pixelatedShader;
             if (glitch.smoothShare() < 1.0F && pixelated != null) {
                 // 先把黑洞画进离屏精灵，贴片着色器只负责把精灵贴到天空并叠加故障与溶解效果。
-                TextureTarget sprite = SPRITE.draw(time, PIXEL_VIEW, true);
+                TextureTarget sprite = SPRITE.draw(time, PIXEL_VIEW);
                 if (sprite != null) {
                     pixelated.setSampler("uSpriteTex", sprite);
                     pixelated.safeGetUniform("uSpriteTexels").set((float) sprite.width, (float) sprite.height);
+                    float halfWidth = glitch.bursting() ? GLITCH_STAMP_HALF_WIDTH : PIXEL_STAMP_HALF_WIDTH;
+                    pixelated.safeGetUniform("uStampScale").set(halfWidth / PLANE_HALF_WIDTH,
+                            PIXEL_STAMP_HALF_HEIGHT / PLANE_HALF_HEIGHT);
                     drawQuad(activeQuad, pixelated, modelView, projection, time, visibility, horizon, horizonClip,
                             glitch);
                 }
@@ -220,8 +227,9 @@ public final class BlackHoleSkyRenderer {
         // 精灵绘制会关闭混合，故混合状态须在每次贴到天空前重新设置。
         RenderSystem.enableBlend();
         // 预乘混合：rgb 为自身发出的光，alpha 为对背景星空的遮挡比例。
-        RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE,
-                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+        RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
+        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         shaderInstance.safeGetUniform("uTime").set(time);
         shaderInstance.safeGetUniform("uVisibility").set(visibility);
         shaderInstance.safeGetUniform("uHorizon").set(horizon);

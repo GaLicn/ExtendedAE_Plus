@@ -226,7 +226,7 @@ public final class BlackHoleLensRenderer {
             // 真实黑洞渲染，以确保黑洞本体仍可显示。
             TextureTarget sprite = null;
             if (glitch.smoothShare() < 1.0F) {
-                sprite = SPRITE.draw(time, view, false);
+                sprite = SPRITE.draw(time, view);
                 if (sprite == null) {
                     glitch = BlackHoleGlitch.State.SMOOTH;
                 }
@@ -307,6 +307,7 @@ public final class BlackHoleLensRenderer {
                 GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         composite.setSampler("uSpriteTex", sprite);
         composite.safeGetUniform("uSpriteTexels").set((float) sprite.width, (float) sprite.height);
+        composite.safeGetUniform("uStampScale").set(1.0F, 1.0F);
         composite.safeGetUniform("uTime").set(time);
         composite.safeGetUniform("uVisibility").set(visibility);
         // 头部黑洞不随地平线落下。

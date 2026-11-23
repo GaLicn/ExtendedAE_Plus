@@ -107,6 +107,20 @@ float crossingIncidence(CameraRay camera, vec2 ray, float angle) {
     return clamp(abs(ray.x * onwards.y) / max(length(ray), 1.0e-6), 0.0, 1.0);
 }
 
+vec3 firstDiskCrossing(CameraRay camera, out float angle, out vec2 orbit) {
+    // 首个交点满足 axis.y cos(phi) + across.y sin(phi) = 0，且 phi 位于 0 到 pi 之间。
+    // axis.y 是相机相对盘面仰角的正弦值；渲染器保证该值不为 0。
+    float axisHeight = camera.axis.y >= 0.0 ? max(camera.axis.y, 1.0e-4) : min(camera.axis.y, -1.0e-4);
+    angle = 0.5 * PI + atan(camera.across.y / axisHeight);
+    orbit = advanceOrbit(camera.ray, angle);
+    return crossingPoint(camera, orbit, angle);
+}
+
+vec3 secondDiskCrossing(CameraRay camera, float firstAngle, inout vec2 orbit) {
+    orbit = advanceOrbit(orbit, PI);
+    return crossingPoint(camera, orbit, firstAngle + PI);
+}
+
 // 追踪相机光线与吸积盘平面的前两次交点。第一次对应朝向相机的一面，包括阴影前方的
 // 近侧盘面，以及经引力弯折后覆盖阴影上方的远侧盘面。第二次对应远侧盘面的另一面，
 // 该部分弯折至阴影下方。第三阶及更高阶成像仅存在于冲量参数距离临界值约千分之一
@@ -114,15 +128,11 @@ float crossingIncidence(CameraRay camera, vec2 ray, float angle) {
 // 与盘面的交角。
 void diskCrossings(CameraRay camera, out vec3 primary, out vec3 secondary,
         out float primaryIncidence, out float secondaryIncidence) {
-    // 首个交点满足 axis.y cos(phi) + across.y sin(phi) = 0，且 phi 位于 0 到 pi 之间。
-    // axis.y 是相机相对盘面仰角的正弦值；渲染器保证该值不为 0。
-    float axisHeight = camera.axis.y >= 0.0 ? max(camera.axis.y, 1.0e-4) : min(camera.axis.y, -1.0e-4);
-    float firstCrossing = 0.5 * PI + atan(camera.across.y / axisHeight);
-    vec2 ray = advanceOrbit(camera.ray, firstCrossing);
-    primary = crossingPoint(camera, ray, firstCrossing);
+    float firstCrossing;
+    vec2 ray;
+    primary = firstDiskCrossing(camera, firstCrossing, ray);
     primaryIncidence = crossingIncidence(camera, ray, firstCrossing);
-    ray = advanceOrbit(ray, PI);
-    secondary = crossingPoint(camera, ray, firstCrossing + PI);
+    secondary = secondDiskCrossing(camera, firstCrossing, ray);
     secondaryIncidence = crossingIncidence(camera, ray, firstCrossing + PI);
 }
 

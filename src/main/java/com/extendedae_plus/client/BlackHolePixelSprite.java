@@ -1,6 +1,5 @@
 package com.extendedae_plus.client;
 
-import com.extendedae_plus.ExtendedAEPlus;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -27,8 +26,7 @@ import static com.extendedae_plus.util.Logger.EAP$LOGGER;
  * 淡出因此天然落在像素尺度上。头部黑洞另有一张自己的精灵，贴到屏幕上，见
  * BlackHoleLensRenderer。两张精灵大小不同，各为一个实例，着色器则共用。</p>
  *
- * <p>精灵分两遍绘制：第一遍按调色板绘制原始精灵，第二遍清理孤立杂色像素并加上描边与光晕，
- * 二者都需读取相邻纹素，故只能在独立的一遍中完成。</p>
+ * <p>第一遍按调色板绘制盘面和阴影。第二遍读取相邻纹素，填补单纹素间隙并绘制描边与光晕。</p>
  */
 final class BlackHolePixelSprite {
 
@@ -82,41 +80,39 @@ final class BlackHolePixelSprite {
      * <p>绘制期间需切换到离屏目标，而 BlackHoleGlState 不含帧缓冲绑定与视口，故本方法自行保存
      * 二者，返回前原样恢复，调用方无需关心。</p>
      *
-     * @param view      从何处、朝哪个方向看黑洞
-     * @param starField 是否绘制精灵自带的、经透镜弯折的星空。天空中的黑洞需要该背景；头部黑洞覆盖在
-     *                  真实画面之上，且背景画面已由透镜通道扭曲，因此不包含星空背景。
+     * @param view 观察方向、相机距离及像平面坐标轴
      */
     @Nullable
-    TextureTarget draw(float time, BlackHoleView view, boolean starField) {
+    TextureTarget draw(float time, BlackHoleView view) {
         ShaderInstance sprite = spriteShader;
         ShaderInstance finish = finishShader;
-        if (sprite == null || finish == null || !ensureResources()) {
+        if (sprite == null || finish == null) {
             return null;
         }
-        TextureTarget raw = rawTarget;
-        TextureTarget finished = finishedTarget;
-        VertexBuffer activeQuad = quad;
 
         int drawFramebuffer = GlStateManager._getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int readFramebuffer = GlStateManager._getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int[] viewport = new int[4];
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
         try {
+            if (!ensureResources()) {
+                return null;
+            }
+            TextureTarget raw = rawTarget;
+            TextureTarget finished = finishedTarget;
+            VertexBuffer activeQuad = quad;
             // 两遍都直接写入成品像素，不与目标原有内容混合；alpha 是精灵的遮挡掩码，必须写入。
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
             RenderSystem.disableCull();
             RenderSystem.colorMask(true, true, true, true);
 
-            raw.clear(Minecraft.ON_OSX);
             raw.bindWrite(true);
             sprite.safeGetUniform("uTime").set(time);
             view.apply(sprite);
-            sprite.safeGetUniform("uStarField").set(starField ? 1.0F : 0.0F);
             activeQuad.bind();
             activeQuad.drawWithShader(new Matrix4f(), new Matrix4f(), sprite);
 
-            finished.clear(Minecraft.ON_OSX);
             finished.bindWrite(true);
             finish.setSampler("uSpriteTex", raw);
             finish.safeGetUniform("uSpriteTexels").set((float) width, (float) height);

@@ -1,6 +1,11 @@
 {
   "vertex": "extendedae_plus:black_hole_pixelated_composite",
   "fragment": "extendedae_plus:black_hole_pixelated_composite",
+  "blend": {
+    "func": "add",
+    "srcrgb": "one", "dstrgb": "1-srcalpha",
+    "srcalpha": "one", "dstalpha": "1-srcalpha"
+  },
   "attributes": ["Position", "UV0"],
   "samplers": [
     {"name": "uSpriteTex"}
@@ -19,6 +24,7 @@
       "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
     },
     {"name": "uSpriteTexels", "type": "float", "count": 2, "values": [140.0, 80.0]},
+    {"name": "uStampScale", "type": "float", "count": 2, "values": [1.0, 1.0]},
     {"name": "uTime", "type": "float", "count": 1, "values": [0.0]},
     {"name": "uVisibility", "type": "float", "count": 1, "values": [1.0]},
     {"name": "uHorizon", "type": "float", "count": 3, "values": [0.0, 0.0, 1.0]},

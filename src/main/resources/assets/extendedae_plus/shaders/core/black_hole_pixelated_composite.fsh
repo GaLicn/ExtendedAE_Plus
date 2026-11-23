@@ -71,11 +71,20 @@ void main() {
     // 当前屏幕像素下方的精灵纹素。
     vec2 texel = floor((vPlane / PLANE_HALF_EXTENT * 0.5 + 0.5) * uSpriteTexels);
 
+    // 按连续平面坐标计算地平线覆盖率，导数须在纹素裁剪前求值。
+    float height = dot(uHorizon.xy, vPlane) + uHorizon.z;
+    float aboveHorizon = clamp((height - uHorizonClip) / max(fwidth(height), 1.0e-6), 0.0, 1.0);
+
     // ---- 故障 ----
     // 平滑黑洞已接管的条带不再绘制像素精灵；故障期间部分条带按整数纹素横向错移。
-    float band = glitchBand(vPlane);
-    float pixelArt = showsSmooth(band) ? 0.0 : 1.0;
-    vec2 source = texel + vec2(glitchTear(band), 0.0);
+    vec2 source = texel;
+    if (uGlitch > 0.0 || uSmoothShare > 0.0) {
+        float band = glitchBand(vPlane);
+        if (showsSmooth(band)) {
+            discard;
+        }
+        source.x += glitchTear(band);
+    }
 
     vec4 sprite = spriteTexel(source);
     vec3 color = sprite.rgb;
@@ -94,18 +103,16 @@ void main() {
     // ---- 溶解 ----
     // 可见度超过某纹素对应的顺序阈值后，该纹素开始显示。每个纹素的顺序固定，因此精灵会连续组装，
     // 不会因逐游戏刻的亮度变化而闪烁。
-    float outwards = length((texel + 0.5) / uSpriteTexels - 0.5) * 2.0;
-    float order = mix(hashCell(texel, 233u), clamp(outwards, 0.0, 1.0), DISSOLVE_RADIAL_BIAS);
-    float shown = step(order, uVisibility * 1.001);
+    if (uVisibility < 1.0) {
+        float outwards = length((texel + 0.5) / uSpriteTexels - 0.5) * 2.0;
+        float order = mix(hashCell(texel, 233u), clamp(outwards, 0.0, 1.0), DISSOLVE_RADIAL_BIAS);
+        if (order > uVisibility * 1.001) {
+            discard;
+        }
+    }
 
-    // ---- 地平线 ----
-    // 按连续平面坐标而非纹素坐标执行测试，使黑洞在暗色低空之后沿平直边缘显现，避免阶梯状边缘。
-    float height = dot(uHorizon.xy, vPlane) + uHorizon.z;
-    float aboveHorizon = clamp((height - uHorizonClip) / max(fwidth(height), 1.0e-6), 0.0, 1.0);
-
-    float fade = pixelArt * shown * aboveHorizon;
-    color *= fade;
-    occlusion *= fade;
+    color *= aboveHorizon;
+    occlusion *= aboveHorizon;
     if (occlusion < 0.002 && max(color.r, max(color.g, color.b)) < 0.002) {
         discard;
     }
