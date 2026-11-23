@@ -8,10 +8,7 @@
 //
 // - 填补间隙：两个有光纹素之间仅隔一个透明天空或阴影纹素时（例如光子环与吸积盘内缘之间），
 //   以相邻有光纹素的颜色填充该间隙。否则，描边会在阴影边缘形成深色孤立点。
-// - 清理孤立纹素：若实色纹素的颜色与周围八个纹素均不同，则将其替换为邻域中出现次数最多的颜色，
-//   使每种颜色至少以两个相邻纹素构成色块。
-// - 描绘边缘：与阴影相邻的有光纹素统一使用明亮边缘色，使孔洞沿整圈与吸积盘区分开，即使邻近
-//   气体亮度较低也能保持辨识度。
+// - 描绘边缘：仅将紧邻阴影的高亮纹素提亮至环缘色，以保留遮挡阴影的前盘色阶。
 // - 描边与辉光：将轮廓外侧相邻的透明纹素填为深色描边，再将其外侧一圈填为较淡的辉光色，使亮度
 //   分两级衰减后结束，形成精灵自身的辉光。
 //
@@ -49,12 +46,7 @@ vec4 rawTexel(vec2 texel) {
     return texelFetch(uSpriteTex, ivec2(texel), 0);
 }
 
-bool sameColour(vec4 a, vec4 b) {
-    vec4 d = abs(a - b);
-    return max(max(d.r, d.g), max(d.b, d.a)) < 0.02;
-}
-
-// 会遮挡天空的实色纹素：吸积盘、光子环或黑色阴影。恒星和透明天空只增加光照，因此不参与清理。
+// 会遮挡天空的实色纹素：吸积盘、光子环或黑色阴影。透明天空不参与遮挡。
 bool isSolid(vec4 texel) {
     return texel.a >= 0.5;
 }
@@ -69,76 +61,32 @@ bool isShadow(vec4 texel) {
     return isSolid(texel) && !isLit(texel);
 }
 
-// 执行间隙填补和孤立纹素清理后的纹素。若未点亮纹素在上、下、左、右任一方向被有光纹素夹住，
-// 则替换为上方或右侧纹素的颜色。若实色纹素与周围八个纹素颜色均不同，则优先采用四个直接相邻
-// 纹素中至少有两个相同的颜色；若不存在，则采用左侧纹素的颜色。
-vec4 cleanTexel(vec2 texel) {
-    vec4 centre = rawTexel(texel);
+void main() {
+    vec2 texel = floor(gl_FragCoord.xy);
+    vec4 colour = rawTexel(texel);
     vec4 east = rawTexel(texel + vec2(1.0, 0.0));
     vec4 west = rawTexel(texel - vec2(1.0, 0.0));
     vec4 north = rawTexel(texel + vec2(0.0, 1.0));
     vec4 south = rawTexel(texel - vec2(0.0, 1.0));
-    if (!isLit(centre)) {
+    if (!isLit(colour)) {
         if (isLit(north) && isLit(south)) {
-            return north;
+            colour = north;
+        } else if (isLit(east) && isLit(west)) {
+            colour = east;
         }
-        if (isLit(east) && isLit(west)) {
-            return east;
+    }
+    if (isLit(colour) && (isShadow(east) || isShadow(west) || isShadow(north) || isShadow(south))) {
+        if (min(colour.r, min(colour.g, colour.b)) > 0.80) {
+            colour = vec4(RIM_COLOR, 1.0);
         }
-    }
-    if (!isSolid(centre)) {
-        return centre;
-    }
-    if (sameColour(centre, east) || sameColour(centre, west)
-            || sameColour(centre, north) || sameColour(centre, south)
-            || sameColour(centre, rawTexel(texel + vec2(1.0, 1.0)))
-            || sameColour(centre, rawTexel(texel + vec2(-1.0, 1.0)))
-            || sameColour(centre, rawTexel(texel + vec2(1.0, -1.0)))
-            || sameColour(centre, rawTexel(texel + vec2(-1.0, -1.0)))) {
-        return centre;
-    }
-    if (sameColour(east, north) || sameColour(east, south) || sameColour(east, west)) {
-        return east;
-    }
-    if (sameColour(north, south) || sameColour(north, west)) {
-        return north;
-    }
-    if (sameColour(south, west)) {
-        return south;
-    }
-    return west;
-}
-
-// 判断清理后的纹素是否属于需要描边的有光轮廓：必须为实色且非黑色，因此阴影本身不会被描边。
-float litAt(vec2 texel) {
-    return isLit(cleanTexel(texel)) ? 1.0 : 0.0;
-}
-
-bool shadowAt(vec2 texel) {
-    return isShadow(cleanTexel(texel));
-}
-
-void main() {
-    vec2 texel = floor(gl_FragCoord.xy);
-    vec4 colour = cleanTexel(texel);
-
-    if (isLit(colour) && (shadowAt(texel + vec2(1.0, 0.0)) || shadowAt(texel - vec2(1.0, 0.0))
-            || shadowAt(texel + vec2(0.0, 1.0)) || shadowAt(texel - vec2(0.0, 1.0)))) {
-        colour = vec4(RIM_COLOR, 1.0);
-    }
-
-    // 仅透明纹素使用描边色，使描边位于轮廓外侧，不覆盖轮廓本身或恒星。
-    if (!isSolid(colour) && max(colour.r, max(colour.g, colour.b)) < 0.05) {
-        float touching = max(max(litAt(texel + vec2(1.0, 0.0)), litAt(texel - vec2(1.0, 0.0))),
-                max(litAt(texel + vec2(0.0, 1.0)), litAt(texel - vec2(0.0, 1.0))));
-        if (touching > 0.0) {
+    } else if (!isSolid(colour)) {
+        if (isLit(east) || isLit(west) || isLit(north) || isLit(south)) {
             colour = vec4(OUTLINE_COLOR, 0.0);
-        } else {
-            float near = max(max(max(litAt(texel + vec2(2.0, 0.0)), litAt(texel - vec2(2.0, 0.0))),
-                    max(litAt(texel + vec2(0.0, 2.0)), litAt(texel - vec2(0.0, 2.0)))),
-                    max(max(litAt(texel + vec2(1.0, 1.0)), litAt(texel - vec2(1.0, 1.0))),
-                    max(litAt(texel + vec2(1.0, -1.0)), litAt(texel - vec2(1.0, -1.0)))));
-            colour = vec4(GLOW_COLOR * near, 0.0);
+        } else if (isLit(rawTexel(texel + vec2(2.0, 0.0))) || isLit(rawTexel(texel - vec2(2.0, 0.0)))
+                || isLit(rawTexel(texel + vec2(0.0, 2.0))) || isLit(rawTexel(texel - vec2(0.0, 2.0)))
+                || isLit(rawTexel(texel + vec2(1.0, 1.0))) || isLit(rawTexel(texel - vec2(1.0, 1.0)))
+                || isLit(rawTexel(texel + vec2(1.0, -1.0))) || isLit(rawTexel(texel - vec2(1.0, -1.0)))) {
+            colour = vec4(GLOW_COLOR, 0.0);
         }
     }
     fragColor = colour;
