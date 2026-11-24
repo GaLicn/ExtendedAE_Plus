@@ -2,9 +2,14 @@ package com.extendedae_plus.api.smartDoubling;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEItemKey;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.util.smartDoubling.PatternScaler;
 
 public interface ISmartDoublingHolder {
+    default SmartDoublingMode eap$getSmartDoublingMode() {
+        return SmartDoublingMode.MACHINE_AWARE;
+    }
+
     int eap$getProviderSmartDoublingLimit();
 
     void eap$setProviderSmartDoublingLimit(int limit);

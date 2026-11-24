@@ -36,7 +36,7 @@ public final class AdaptiveBatchPreparation {
 
     static @Nullable PreparedBatch reserve(IPatternDetails pattern, long multiplier,
             Map<AEKey, Long> perCraftInputs, KeyCounter[] oneCraftInputs, KeyCounter expectedOutputs,
-            KeyCounter expectedContainerItems, ICraftingInventory inventory) {
+            KeyCounter expectedContainerItems, ICraftingInventory inventory, boolean legacy) {
         KeyCounter[] scaledInputs;
         KeyCounter scaledOutputs;
         KeyCounter scaledContainerItems;
@@ -48,7 +48,8 @@ public final class AdaptiveBatchPreparation {
             return null;
         }
 
-        IPatternDetails scaledPattern = PatternScaler.createScaled(pattern, multiplier);
+        IPatternDetails scaledPattern = legacy ? PatternScaler.legacyBatch(pattern, multiplier, multiplier)
+                : PatternScaler.createScaled(pattern, multiplier);
         if (scaledPattern == null || !reserveAdditionalInputs(inventory, perCraftInputs, multiplier - 1L)) {
             return null;
         }
@@ -57,11 +58,12 @@ public final class AdaptiveBatchPreparation {
     }
 
     static long representableLimit(IPatternDetails pattern, long remainingCrafts) {
-        long limit = remainingCrafts;
         int configuredLimit = ModConfigs.SMART_SCALING_MAX_MULTIPLIER.get();
-        if (configuredLimit > 0) {
-            limit = Math.min(limit, configuredLimit);
-        }
+        return representableLimit(pattern, remainingCrafts, configuredLimit);
+    }
+
+    static long representableLimit(IPatternDetails pattern, long remainingCrafts, int configuredLimit) {
+        long limit = configuredLimit > 0 ? Math.min(remainingCrafts, configuredLimit) : remainingCrafts;
         for (var input : pattern.getInputs()) {
             if (input == null || input.getMultiplier() <= 0L) {
                 continue;

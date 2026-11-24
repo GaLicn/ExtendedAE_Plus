@@ -22,15 +22,18 @@ public final class ScaledProcessingPatternAdv extends ScaledProcessingPattern im
     private final LinkedHashMap<AEKey, Direction> dirMap;
 
     public ScaledProcessingPatternAdv(@NotNull IPatternDetails original, long multiplier) {
-        super(original, multiplier);
+        this(original, multiplier, 0);
+    }
+
+    public ScaledProcessingPatternAdv(@NotNull IPatternDetails original, long multiplier, long legacyBatchSize) {
+        super(original, multiplier, legacyBatchSize);
         this.dirMap = ((AdvProcessingPattern) original).getDirectionMap();
     }
 
     @Override
     public void pushInputsToExternalInventory(KeyCounter[] inputHolder, PatternInputSink sink) {
-        // 如果 sparseInputs 与 inputs 一一对应，则无需 reorder
-        if (((AdvProcessingPattern) this.original).getSparseInputs().size() == this.original.getInputs().length) {
-            // AEProcessingPattern 的默认逻辑
+        // 单份样板及与输入顺序一致的编码均可复用 AdvancedAE 的原生推送。
+        if (multiplier == 1 || ((AdvProcessingPattern) this.original).getSparseInputs().size() == this.original.getInputs().length) {
             this.original.pushInputsToExternalInventory(inputHolder, sink);
             return;
         }
@@ -57,6 +60,7 @@ public final class ScaledProcessingPatternAdv extends ScaledProcessingPattern im
     @Override
     protected List<GenericStack> getSparseInputs() {
         var original = ((AdvProcessingPattern) this.original).getSparseInputs();
+        if (multiplier == 1) return original;
         List<GenericStack> scaled = new ArrayList<>(original.size());
         for (GenericStack g : original) {
             if (g != null) {
@@ -71,6 +75,7 @@ public final class ScaledProcessingPatternAdv extends ScaledProcessingPattern im
     @Override
     public List<GenericStack> getSparseOutputs() {
         var original = ((AdvProcessingPattern) this.original).getSparseOutputs();
+        if (multiplier == 1) return original;
         List<GenericStack> scaled = new ArrayList<>(original.size());
         for (GenericStack g : original) {
             if (g != null) {
@@ -84,7 +89,8 @@ public final class ScaledProcessingPatternAdv extends ScaledProcessingPattern im
 
     @Override
     public boolean directionalInputsSet() {
-        return AdvancedAEScaledPatternBridge.hasAssignedSide((AdvProcessingPattern) this.original);
+        var pattern = (AdvProcessingPattern) this.original;
+        return getLegacyBatchSize() > 0 ? pattern.directionalInputsSet() : AdvancedAEScaledPatternBridge.hasAssignedSide(pattern);
     }
 
     @Override

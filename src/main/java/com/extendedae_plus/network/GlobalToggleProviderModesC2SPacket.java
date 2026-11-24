@@ -1,17 +1,16 @@
 package com.extendedae_plus.network;
 
+import appeng.api.config.Setting;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IInWorldGridNodeHost;
-import appeng.blockentity.crafting.PatternProviderBlockEntity;
-import appeng.helpers.patternprovider.PatternProviderLogic;
-import appeng.helpers.patternprovider.PatternProviderLogicHost;
-import appeng.parts.crafting.PatternProviderPart;
+import appeng.api.util.IConfigManager;
+import appeng.api.util.IConfigurableObject;
+import appeng.helpers.patternprovider.PatternContainer;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.api.config.EAPSettings;
-import com.glodblock.github.extendedae.common.parts.PartExPatternProvider;
-import com.glodblock.github.extendedae.common.tileentities.TileExPatternProvider;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -22,7 +21,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Set;
 
 /**
@@ -95,103 +95,53 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
         });
     }
 
-    /**
-     * 遍历当前 ME 网络中所有样板供应器（方块、零件、第三方实现），并应用切换操作
-     */
     private static int applyToAllPatternProviders(IGrid grid, GlobalToggleProviderModesC2SPacket message) {
-        int affectedCount = 0;
-        // 用 Set 去重，因为同一个 Logic 实例可能被多种方式收集到
-        Set<PatternProviderLogic> uniqueLogics = new HashSet<>();
-
-        // 1. AE2 原生的方块实体形式（Pattern Provider BlockEntity）
-        collectLogicsFromMachineSet(grid.getMachines(PatternProviderBlockEntity.class), uniqueLogics);
-        collectLogicsFromMachineSet(grid.getActiveMachines(PatternProviderBlockEntity.class), uniqueLogics);
-
-        // 2. AE2 原生的电缆零件形式（Pattern Provider Part）
-        collectLogicsFromMachineSet(grid.getMachines(PatternProviderPart.class), uniqueLogics);
-        collectLogicsFromMachineSet(grid.getActiveMachines(PatternProviderPart.class), uniqueLogics);
-
-        // 3. 任何实现了 PatternProviderLogicHost 接口的机器（包括 ExtendedAE 自己的扩展）
-        collectLogicsFromMachineSet(grid.getMachines(PatternProviderLogicHost.class), uniqueLogics);
-        collectLogicsFromMachineSet(grid.getActiveMachines(PatternProviderLogicHost.class), uniqueLogics);
-
-        // 4. ExtendedAE 的 ExPatternProvider（方块与零件）
-        //    注意 AE2 的 getMachines 按 owner 的精确类匹配，用接口查询查不到，故直接按 EAE 类型收集
-        collectLogicsFromMachineSet(grid.getMachines(PartExPatternProvider.class), uniqueLogics);
-        collectLogicsFromMachineSet(grid.getActiveMachines(PartExPatternProvider.class), uniqueLogics);
-        collectLogicsFromMachineSet(grid.getMachines(TileExPatternProvider.class), uniqueLogics);
-        collectLogicsFromMachineSet(grid.getActiveMachines(TileExPatternProvider.class), uniqueLogics);
-
-        // 真正执行切换
-        for (PatternProviderLogic logic : uniqueLogics) {
-            if (applyOperationToLogic(logic, message)) {
-                affectedCount++;
+        Set<IConfigManager> handled = Collections.newSetFromMap(new IdentityHashMap<>());
+        int affected = 0;
+        // AE2 按节点宿主的具体类建索引，按实现接口筛选可覆盖方块、面板和第三方供应器。
+        for (var machineClass : grid.getMachineClasses()) {
+            if (!PatternContainer.class.isAssignableFrom(machineClass)
+                    || !IConfigurableObject.class.isAssignableFrom(machineClass)) {
+                continue;
+            }
+            for (var machine : grid.getMachines(machineClass)) {
+                var manager = ((IConfigurableObject) machine).getConfigManager();
+                if (handled.add(manager) && message.applyTo(manager)) {
+                    affected++;
+                }
             }
         }
-        return affectedCount;
+        return affected;
     }
 
-    /**
-     * 工具方法：把一个 Set<? extends PatternProviderLogicHost> 中的 Logic 加入去重集合
-     */
-    private static void collectLogicsFromMachineSet(Set<? extends PatternProviderLogicHost> machineSet,
-                                                    Set<PatternProviderLogic> target) {
-        if (machineSet == null) return;
-        for (PatternProviderLogicHost host : machineSet) {
-            var logic = host.getLogic();
-            if (logic != null) {
-                target.add(logic);
+    private boolean applyTo(IConfigManager manager) {
+        boolean changed = applySwitch(manager, Settings.BLOCKING_MODE, blockingModeOperation);
+        changed |= applySwitch(manager, EAPSettings.ADVANCED_BLOCKING, advancedBlockingOperation);
+        if (smartDoublingOperation != Operation.NOOP && manager.hasSetting(EAPSettings.SMART_DOUBLING)) {
+            var current = SmartDoublingMode.get(manager);
+            var next = calculateTargetState(current != SmartDoublingMode.OFF, smartDoublingOperation)
+                    ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
+            if (current != next) {
+                SmartDoublingMode.set(manager, next);
+                changed = true;
             }
         }
+        return changed;
     }
 
-    /**
-     * 对单个 PatternProviderLogic 应用本次包里携带的三种操作
-     */
-    private static boolean applyOperationToLogic(PatternProviderLogic logic, GlobalToggleProviderModesC2SPacket message) {
-        if (logic == null) return false;
-        var configManager = logic.getConfigManager();
-        if (configManager == null) return false;
-
-        boolean anyChanged = false;
-
-        // 1. AE2 原生阻挡模式
-        if (message.blockingModeOperation != Operation.NOOP) {
-            boolean current = isBlockingModeEnabled(logic);
-            boolean target = calculateTargetState(current, message.blockingModeOperation);
-            configManager.putSetting(Settings.BLOCKING_MODE, target ? YesNo.YES : YesNo.NO);
-            anyChanged |= (current != target);
+    private static boolean applySwitch(IConfigManager manager, Setting<YesNo> setting, Operation operation) {
+        if (operation == Operation.NOOP || !manager.hasSetting(setting)) {
+            return false;
         }
-
-        // 2. 高级阻挡模式
-        if (message.advancedBlockingOperation != Operation.NOOP) {
-            boolean current = configManager.getSetting(EAPSettings.ADVANCED_BLOCKING) == YesNo.YES;
-            boolean target = calculateTargetState(current, message.advancedBlockingOperation);
-            configManager.putSetting(EAPSettings.ADVANCED_BLOCKING, target ? YesNo.YES : YesNo.NO);
-            anyChanged |= (current != target);
+        var current = manager.getSetting(setting);
+        var next = calculateTargetState(current == YesNo.YES, operation) ? YesNo.YES : YesNo.NO;
+        if (current == next) {
+            return false;
         }
-
-        // 3. 智能翻倍模式
-        if (message.smartDoublingOperation != Operation.NOOP) {
-            boolean current = configManager.getSetting(EAPSettings.SMART_DOUBLING) == YesNo.YES;
-            boolean target = calculateTargetState(current, message.smartDoublingOperation);
-            configManager.putSetting(EAPSettings.SMART_DOUBLING, target ? YesNo.YES : YesNo.NO);
-            anyChanged |= (current != target);
-        }
-
-        // 有改动时保存并让 AE2 同步到客户端
-        if (anyChanged) {
-            try {
-                logic.saveChanges();
-            } catch (Throwable ignored) {
-            }
-        }
-        return anyChanged;
+        manager.putSetting(setting, next);
+        return true;
     }
 
-    /**
-     * 根据当前状态和操作码计算目标状态
-     */
     private static boolean calculateTargetState(boolean currentValue, Operation operation) {
         return switch (operation) {
             case SET_TRUE -> true;
@@ -199,17 +149,6 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
             case TOGGLE -> !currentValue;
             case NOOP -> currentValue;
         };
-    }
-
-    /**
-     * 安全获取 AE2 原生阻挡模式状态（防止旧版本抛异常）
-     */
-    private static boolean isBlockingModeEnabled(PatternProviderLogic logic) {
-        try {
-            return logic.isBlocking();
-        } catch (Throwable t) {
-            return false;
-        }
     }
 
     @Override

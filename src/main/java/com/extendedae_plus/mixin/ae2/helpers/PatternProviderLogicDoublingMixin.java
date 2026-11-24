@@ -10,6 +10,7 @@ import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.util.ConfigManager;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.util.smartDoubling.PatternBatchLimits;
@@ -42,6 +43,11 @@ public abstract class PatternProviderLogicDoublingMixin implements ISmartDoublin
     @Shadow
     public abstract void saveChanges();
 
+
+    @Override
+    public SmartDoublingMode eap$getSmartDoublingMode() {
+        return SmartDoublingMode.get(this.configManager);
+    }
 
     @Override
     public int eap$getProviderSmartDoublingLimit() {
@@ -78,11 +84,12 @@ public abstract class PatternProviderLogicDoublingMixin implements ISmartDoublin
         // 供应器构建完成后注册智能翻倍设置。
         ConfigManager configManager = (ConfigManager) this.getConfigManager();
         configManager.registerSetting(EAPSettings.SMART_DOUBLING, YesNo.NO);
+        configManager.registerSetting(EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.MACHINE_AWARE);
     }
 
     @Inject(method = "configChanged", at = @At("HEAD"))
     private void eap$onConfigChanged(IConfigManager manager, Setting<?> setting, CallbackInfo ci) {
-        if (setting == EAPSettings.SMART_DOUBLING) {
+        if (setting == EAPSettings.SMART_DOUBLING || setting == EAPSettings.SMART_DOUBLING_MODE) {
             this.updatePatterns();
         }
     }
@@ -93,28 +100,17 @@ public abstract class PatternProviderLogicDoublingMixin implements ISmartDoublin
         this.eap$patternBatchLimits.write(tag, registries);
     }
 
-    @Inject(method = "readFromNBT", at = @At("TAIL"))
-    private void eap$readSmartDoublingFromNbt(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        // 将旧版布尔标签迁移至 AE2 设置。
-        if (tag.contains("epp_smart_doubling")) {
-            this.configManager.putSetting(EAPSettings.SMART_DOUBLING,
-                                          tag.getBoolean("epp_smart_doubling") ? YesNo.YES : YesNo.NO
-            );
-            tag.remove("epp_smart_doubling");
-        }
-    }
-
     @Inject(method = "readFromNBT", at = @At("HEAD"))
     private void eap$readBatchLimits(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
         // 读取样板库存可能触发重新发布，必须先恢复供应器与样板限额。
         this.eap$providerScalingLimit = tag.getInt(EAP_PROVIDER_SCALING_LIMIT);
         this.eap$patternBatchLimits = PatternBatchLimits.read(tag, registries);
+        SmartDoublingMode.migrate(this.configManager, tag);
     }
 
     @Inject(method = "updatePatterns", at = @At("TAIL"))
     private void eap$applySmartDoublingToPatterns(CallbackInfo ci) {
-        IConfigManager configManager = this.getConfigManager();
-        boolean allowScaling = configManager.getSetting(EAPSettings.SMART_DOUBLING) == YesNo.YES;
+        boolean allowScaling = this.eap$getSmartDoublingMode() != SmartDoublingMode.OFF;
         for (IPatternDetails details : this.patterns) {
             if (details instanceof ISmartDoublingAwarePattern aware) {
                 aware.eap$setAllowScaling(allowScaling);

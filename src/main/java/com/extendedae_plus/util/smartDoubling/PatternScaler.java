@@ -37,17 +37,24 @@ public final class PatternScaler {
         if (base instanceof IMolecularAssemblerSupportedPattern molecularPattern) {
             return new ScaledMolecularAssemblerPattern(molecularPattern, multiplier);
         }
+        return scaledProcessing(base, multiplier, 0);
+    }
 
-        // Advanced AE 扩展：桥接类返回 null 表示不是 AAE 样板，落到下面的普通样板。
+    /** 创建保留旧版计划批量的处理样板。CPU 中的单份任务和实际推送使用相同的组标识。 */
+    public static ScaledProcessingPattern legacyBatch(IPatternDetails base, long multiplier, long legacyBatchSize) {
+        if (legacyBatchSize <= 0) throw new IllegalArgumentException("legacyBatchSize must be > 0");
+        return scaledProcessing(base, multiplier, legacyBatchSize);
+    }
+
+    private static ScaledProcessingPattern scaledProcessing(IPatternDetails base, long multiplier, long legacyBatchSize) {
         if (ADV_AVAILABLE) {
-            IPatternDetails advPattern = AdvancedAEScaledPatternBridge.tryCreate(base, multiplier);
+            var advPattern = AdvancedAEScaledPatternBridge.tryCreate(base, multiplier, legacyBatchSize);
             if (advPattern != null) {
                 return advPattern;
             }
         }
 
-        // 回退原版
-        return new ScaledProcessingPattern(base, multiplier);
+        return new ScaledProcessingPattern(base, multiplier, legacyBatchSize);
     }
 
     /** 判断样板输入候选与产物是否存在回流键。 */

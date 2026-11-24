@@ -28,11 +28,12 @@ public final class CraftingTaskPatternNbt {
     private static final String NBT_TASKS = "tasks";
     private static final String NBT_CRAFTING_PROGRESS = "#craftingProgress";
     private static final String NBT_MULTIPLIER = "extendedae_plus:multiplier";
+    private static final String NBT_LEGACY_BATCH_SIZE = "extendedae_plus:legacy_batch_size";
     private static final String NBT_STRICT = "extendedae_plus:strict";
 
     private CraftingTaskPatternNbt() {}
 
-    /** 计划和旧存档按批记录进度，CPU 按基础配方计数，允许在库存或机器容量变化时重新分批。 */
+    /** CPU 按基础配方计数，旧版计划另保留整批与余数组的批量。 */
     public static <T> void expandProcessingBatches(Map<IPatternDetails, T> tasks,
             ToLongFunction<T> getCount, ObjLongConsumer<T> setCount) {
         var expanded = new ArrayList<Map.Entry<IPatternDetails, T>>();
@@ -40,9 +41,15 @@ public final class CraftingTaskPatternNbt {
         while (entries.hasNext()) {
             var entry = entries.next();
             if (entry.getKey() instanceof ScaledProcessingPattern scaled) {
+                long fixedSize = scaled.getLegacyBatchSize();
+                if (fixedSize > 0 && scaled.getMultiplier() == 1) {
+                    continue;
+                }
                 var progress = entry.getValue();
                 setCount.accept(progress, Math.multiplyExact(getCount.applyAsLong(progress), scaled.getMultiplier()));
-                expanded.add(Map.entry(scaled.getOriginal(), progress));
+                var base = scaled.getOriginal();
+                var task = fixedSize == 0 ? base : PatternScaler.legacyBatch(base, 1, fixedSize);
+                expanded.add(Map.entry(task, progress));
                 entries.remove();
             }
         }
@@ -71,6 +78,9 @@ public final class CraftingTaskPatternNbt {
             if (multiplier > 0) {
                 item.putLong(NBT_MULTIPLIER, multiplier);
             }
+            if (pattern instanceof ScaledProcessingPattern scaled && scaled.getLegacyBatchSize() > 0) {
+                item.putLong(NBT_LEGACY_BATCH_SIZE, scaled.getLegacyBatchSize());
+            }
             if (isStrict(pattern)) {
                 item.putBoolean(NBT_STRICT, true);
             }
@@ -92,7 +102,10 @@ public final class CraftingTaskPatternNbt {
         }
         long multiplier = item.contains(NBT_MULTIPLIER, Tag.TAG_LONG) ? item.getLong(NBT_MULTIPLIER) : 0;
         if (multiplier > 0) {
-            pattern = PatternScaler.createScaled(pattern, multiplier);
+            long fixedSize = item.contains(NBT_LEGACY_BATCH_SIZE, Tag.TAG_LONG) ? item.getLong(NBT_LEGACY_BATCH_SIZE) : 0;
+            pattern = fixedSize > 0 && !(pattern instanceof IMolecularAssemblerSupportedPattern)
+                    ? PatternScaler.legacyBatch(pattern, multiplier, fixedSize)
+                    : PatternScaler.createScaled(pattern, multiplier);
         }
         return pattern;
     }

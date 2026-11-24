@@ -2,6 +2,7 @@ package com.extendedae_plus.compat;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPatternAdv;
 import net.pedroksl.advanced_ae.common.patterns.AdvProcessingPattern;
 import org.jetbrains.annotations.Nullable;
@@ -45,8 +46,12 @@ public final class AdvancedAEScaledPatternBridge {
      * @return 不是 AdvancedAE 样板时返回 {@code null}，由调用方回退到普通样板
      */
     public static IPatternDetails tryCreate(IPatternDetails base, long multiplier) {
+        return tryCreate(base, multiplier, 0);
+    }
+
+    public static @Nullable ScaledProcessingPattern tryCreate(IPatternDetails base, long multiplier, long legacyBatchSize) {
         return base instanceof AdvProcessingPattern adv
-                ? new ScaledProcessingPatternAdv(adv, multiplier)
+                ? new ScaledProcessingPatternAdv(adv, multiplier, legacyBatchSize)
                 : null;
     }
 

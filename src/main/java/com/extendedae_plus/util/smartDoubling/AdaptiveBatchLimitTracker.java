@@ -16,6 +16,33 @@ import java.util.WeakHashMap;
 /** 按任务进度对象记录本轮尚未发配的供应器，跨 CPU 调度间隔保留均分份额。 */
 public final class AdaptiveBatchLimitTracker {
     private final Map<Object, Set<ICraftingProvider>> rounds = new WeakHashMap<>();
+    private final Map<Object, CycleLimit> legacyCycles = new WeakHashMap<>();
+
+    private record CycleLimit(long limit, int successes) {}
+
+    long legacyCycleLimit(Object task, long remaining) {
+        var learned = legacyCycles.get(task);
+        return learned == null ? remaining : Math.min(remaining, learned.limit());
+    }
+
+    /** 旧版回流批次遭拒后减半，在当前上限连续成功十六次后重新探测。 */
+    void recordLegacyCycle(Object task, long copies, boolean accepted) {
+        var learned = legacyCycles.get(task);
+        if (!accepted) {
+            if (copies > 1) {
+                long reduced = Math.max(1, copies / 2);
+                legacyCycles.put(task, new CycleLimit(learned == null ? reduced : Math.min(reduced, learned.limit()), 0));
+            }
+        } else if (learned != null && copies == learned.limit()) {
+            if (learned.successes() < 15) {
+                legacyCycles.put(task, new CycleLimit(copies, learned.successes() + 1));
+            } else if (copies >= Long.MAX_VALUE / 2) {
+                legacyCycles.remove(task);
+            } else {
+                legacyCycles.put(task, new CycleLimit(copies * 2, 0));
+            }
+        }
+    }
 
     long share(Object task, IPatternDetails pattern, ICraftingProvider selected, long remaining, CraftingService service) {
         if (!ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get()) return remaining;

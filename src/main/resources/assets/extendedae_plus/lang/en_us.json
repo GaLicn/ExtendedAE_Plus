@@ -8,6 +8,7 @@
   "gui.extendedae_plus.global.toggle_blocking": "Toggle Blocking Mode",
   "gui.extendedae_plus.global.toggle_adv_blocking": "Toggle Advanced Blocking",
   "gui.extendedae_plus.global.toggle_smart_doubling": "Toggle Smart Doubling",
+  "gui.extendedae_plus.global.doubling_mode_hint": "Enabling Smart Doubling globally selects machine-aware batching.",
   "gui.extendedae_plus.per_provider_limit.tooltip": "Per-material limit %s. For pattern limits, use /eap patternlimit",
   "command.extendedae_plus.patternlimit.usage": "Look at a provider, use /eap patternlimit <slot> [crafts per batch], then open the provider. Slots start at 1. Omit the limit to inspect it. Use 0 for automatic batches or 1 for one craft at a time.",
   "command.extendedae_plus.patternlimit.open": "Right-click the target provider.",
@@ -303,7 +304,9 @@
   "gui.tooltips.extendedae_plus.AdvancedBlockingDisabled": "Use vanilla blocking logic",
   "gui.tooltips.extendedae_plus.SmartDoubling": "Smart Doubling",
   "gui.tooltips.extendedae_plus.SmartDoublingEnabled": "Intelligently double processing patterns based on request quantity",
-  "gui.tooltips.extendedae_plus.SmartDoublingDisabled": "Distribute according to original pattern quantity",
+  "gui.tooltips.extendedae_plus.SmartDoublingDisabled": "Off. Send one craft at a time.",
+  "gui.tooltips.extendedae_plus.SmartDoublingMachineAware": "New mode. Send complete sets that fit in the available input slots.",
+  "gui.tooltips.extendedae_plus.SmartDoublingLegacy": "Legacy. Size batches by the requested quantity.",
 
   "extendedae_plus.message.mapping.reload_success": "Mapping reloaded.",
   "extendedae_plus.message.mapping.reload_fail": "Failed to reload mapping (%s).",

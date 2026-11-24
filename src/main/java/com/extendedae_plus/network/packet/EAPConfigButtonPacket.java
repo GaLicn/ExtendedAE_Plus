@@ -8,6 +8,7 @@ import appeng.core.network.ServerboundPacket;
 import appeng.menu.AEBaseMenu;
 import appeng.util.EnumCycler;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.util.ExtendedAELogger;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -43,7 +44,11 @@ public record EAPConfigButtonPacket(Setting<?> option, boolean rotationDirection
         if (player.containerMenu instanceof AEBaseMenu baseMenu) {
             if (baseMenu.getTarget() instanceof IConfigurableObject configurableObject) {
                 var cm = configurableObject.getConfigManager();
-                if (cm.hasSetting(option)) {
+                if (option == EAPSettings.SMART_DOUBLING_MODE && cm.hasSetting(option)) {
+                    var next = EnumCycler.rotateEnum(SmartDoublingMode.get(cm), rotationDirection,
+                            EAPSettings.SMART_DOUBLING_MODE.getValues());
+                    SmartDoublingMode.set(cm, next);
+                } else if (cm.hasSetting(option)) {
                     cycleSetting(cm, option);
                 } else {
                     ExtendedAELogger.LOGGER.info("Ignoring unsupported setting {} sent by client on {}", option, baseMenu.getTarget());

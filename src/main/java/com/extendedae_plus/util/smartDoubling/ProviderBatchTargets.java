@@ -12,6 +12,7 @@ import appeng.api.util.IConfigManager;
 import appeng.crafting.pattern.AEProcessingPattern;
 import appeng.helpers.patternprovider.PatternProviderTarget;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
@@ -57,7 +58,7 @@ public final class ProviderBatchTargets {
         if (requested <= 0) {
             return 0;
         }
-        if (settings.getSetting(EAPSettings.SMART_DOUBLING) != YesNo.YES) {
+        if (SmartDoublingMode.get(settings) != SmartDoublingMode.MACHINE_AWARE) {
             return 1;
         }
         if (!(provider.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
@@ -150,7 +151,7 @@ public final class ProviderBatchTargets {
 
     public static @Nullable Dispatch prepare(BlockEntity provider, IConfigManager settings, Direction side,
             IPatternDetails pattern, KeyCounter[] held) {
-        if (settings.getSetting(EAPSettings.SMART_DOUBLING) != YesNo.YES) {
+        if (SmartDoublingMode.get(settings) != SmartDoublingMode.MACHINE_AWARE) {
             return null;
         }
         IPatternDetails base = pattern;

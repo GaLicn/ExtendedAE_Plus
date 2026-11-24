@@ -7,8 +7,7 @@ import appeng.api.util.IConfigManager;
 import appeng.helpers.patternprovider.PatternProviderTarget;
 import com.extendedae_plus.api.smartDoubling.IMachineBatchProvider;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
-import com.extendedae_plus.api.config.EAPSettings;
-import appeng.api.config.YesNo;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
@@ -50,7 +49,8 @@ public abstract class AdvPatternProviderBatchDispatchMixin implements IMachineBa
     @WrapOperation(method = "pushPattern", at = @At(value = "INVOKE",
             target = "Lnet/pedroksl/advanced_ae/common/patterns/IAdvPatternDetails;directionalInputsSet()Z"))
     private boolean eap$hasAssignedFace(IAdvPatternDetails pattern, Operation<Boolean> original) {
-        if (configManager.getSetting(EAPSettings.SMART_DOUBLING) == YesNo.YES && pattern instanceof AdvProcessingPattern advanced) {
+        if (SmartDoublingMode.get(configManager) == SmartDoublingMode.MACHINE_AWARE
+                && pattern instanceof AdvProcessingPattern advanced) {
             return AdvancedAEScaledPatternBridge.hasAssignedSide(advanced);
         }
         return original.call(pattern);

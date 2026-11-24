@@ -56,7 +56,8 @@ public abstract class AdvCraftingCPULogicSmartDoublingMixin {
             target = "Lappeng/api/networking/crafting/ICraftingProvider;isBusy()Z"))
     private boolean eap$checkMachine(ICraftingProvider provider, Operation<Boolean> original,
             int maxPatterns, CraftingService service, IEnergyService energy, Level level) {
-        return original.call(provider) || (this.eap$batch != null && !this.eap$batch.select(provider, service, this.eap$rounds));
+        return original.call(provider) || (this.eap$batch != null
+                && !this.eap$batch.select(provider, service, energy, this.eap$rounds));
     }
 
     @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",
@@ -77,7 +78,7 @@ public abstract class AdvCraftingCPULogicSmartDoublingMixin {
         }
         boolean accepted = batch.push((scaled, held) -> VirtualCraftingHelper.withDispatch(this.cpu, pattern,
                 batch.copies(), () -> original.call(provider, scaled, held)));
-        if (accepted) batch.accepted(this.eap$rounds, provider);
+        batch.recordResult(this.eap$rounds, provider, accepted);
         return accepted;
     }
 

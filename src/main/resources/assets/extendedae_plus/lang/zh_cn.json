@@ -8,6 +8,7 @@
   "gui.extendedae_plus.global.toggle_blocking": "切换阻挡模式",
   "gui.extendedae_plus.global.toggle_adv_blocking": "切换高级阻挡",
   "gui.extendedae_plus.global.toggle_smart_doubling": "切换智能翻倍",
+  "gui.extendedae_plus.global.doubling_mode_hint": "全局开启智能翻倍时，供应器使用按机器容量发配模式。",
   "gui.extendedae_plus.per_provider_limit.tooltip": "单种材料发配上限 %s。样板设置请用 /eap patternlimit",
   "command.extendedae_plus.patternlimit.usage": "对准供应器输入 /eap patternlimit <槽号> [每批最多几份]，再打开供应器。槽号从 1 起，省略份数可查询。0 恢复自动，1 每次只发一份。",
   "command.extendedae_plus.patternlimit.open": "请右键打开刚才指向的供应器。",
@@ -302,7 +303,9 @@
   "gui.tooltips.extendedae_plus.AdvancedBlockingDisabled": "使用原版阻挡逻辑",
   "gui.tooltips.extendedae_plus.SmartDoubling": "智能翻倍",
   "gui.tooltips.extendedae_plus.SmartDoublingEnabled": "根据请求量对处理样板进行智能翻倍",
-  "gui.tooltips.extendedae_plus.SmartDoublingDisabled": "按原始样板数量进行发配",
+  "gui.tooltips.extendedae_plus.SmartDoublingDisabled": "关闭。每次发配一份配方。",
+  "gui.tooltips.extendedae_plus.SmartDoublingMachineAware": "新版翻倍。按输入槽的剩余容量发配完整配方。",
+  "gui.tooltips.extendedae_plus.SmartDoublingLegacy": "旧版翻倍。根据订单数量放大样板。",
 
   "extendedae_plus.message.mapping.reload_success": "映射已重载。",
   "extendedae_plus.message.mapping.reload_fail": "重载映射失败（%s）。",

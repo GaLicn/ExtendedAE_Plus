@@ -9,6 +9,7 @@ import appeng.core.localization.ButtonToolTips;
 import appeng.core.localization.LocalizationEnum;
 import appeng.util.EnumCycler;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.common.definitions.EAPText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -54,6 +55,12 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
             registerApp(Icon.BLOCKING_MODE_NO, EAPSettings.SMART_DOUBLING, YesNo.NO,
                     EAPText.SmartDoubling,
                     EAPText.SmartDoublingDisabled);
+            registerApp(Icon.BLOCKING_MODE_NO, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.OFF,
+                    EAPText.SmartDoubling, EAPText.SmartDoublingDisabled);
+            registerApp(Icon.BLOCKING_MODE_YES, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.MACHINE_AWARE,
+                    EAPText.SmartDoubling, EAPText.SmartDoublingMachineAware);
+            registerApp(Icon.SORT_BY_AMOUNT, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.LEGACY,
+                    EAPText.SmartDoubling, EAPText.SmartDoublingLegacy);
 
             registerApp(Icon.BLOCKING_MODE_YES, EAPSettings.ADVANCED_BLOCKING, YesNo.YES,
                     EAPText.AdvancedBlocking,
