@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
@@ -32,6 +33,15 @@ public abstract class ExecutingCraftingJobPatternNbtMixin {
     /** 读档循环中当前的任务条目：由 fromTag 记下，紧随其后的 decodePattern 消费。 */
     @Unique
     private @Nullable CompoundTag eap$pendingTask;
+
+    @Inject(method = {
+            "<init>(Lappeng/api/networking/crafting/ICraftingPlan;Lappeng/crafting/execution/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/CraftingLink;Ljava/lang/Integer;)V",
+            "<init>(Lnet/minecraft/nbt/CompoundTag;Lnet/minecraft/core/HolderLookup$Provider;Lappeng/crafting/execution/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/execution/CraftingCpuLogic;)V"
+    }, at = @At("RETURN"), require = 2)
+    private void eap$restoreRecipeCounts(CallbackInfo ci) {
+        CraftingTaskPatternNbt.expandProcessingBatches(this.tasks,
+                ExecutingCraftingJobTaskProgressAccessor::eap$getValue, ExecutingCraftingJobTaskProgressAccessor::eap$setValue);
+    }
 
     @Inject(method = "writeToNBT", at = @At("RETURN"))
     private void eap$writeTaskPatterns(HolderLookup.Provider registries, CallbackInfoReturnable<CompoundTag> cir) {

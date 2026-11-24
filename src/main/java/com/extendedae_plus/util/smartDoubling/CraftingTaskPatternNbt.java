@@ -11,7 +11,9 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Map;
+import java.util.function.ObjLongConsumer;
 import java.util.function.ToLongFunction;
 
 /**
@@ -29,6 +31,28 @@ public final class CraftingTaskPatternNbt {
     private static final String NBT_STRICT = "extendedae_plus:strict";
 
     private CraftingTaskPatternNbt() {}
+
+    /** 计划和旧存档按批记录进度，CPU 按基础配方计数，允许在库存或机器容量变化时重新分批。 */
+    public static <T> void expandProcessingBatches(Map<IPatternDetails, T> tasks,
+            ToLongFunction<T> getCount, ObjLongConsumer<T> setCount) {
+        var expanded = new ArrayList<Map.Entry<IPatternDetails, T>>();
+        var entries = tasks.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            if (entry.getKey() instanceof ScaledProcessingPattern scaled) {
+                var progress = entry.getValue();
+                setCount.accept(progress, Math.multiplyExact(getCount.applyAsLong(progress), scaled.getMultiplier()));
+                expanded.add(Map.entry(scaled.getOriginal(), progress));
+                entries.remove();
+            }
+        }
+        for (var entry : expanded) {
+            T existing = tasks.putIfAbsent(entry.getKey(), entry.getValue());
+            if (existing != null) {
+                setCount.accept(existing, Math.addExact(getCount.applyAsLong(existing), getCount.applyAsLong(entry.getValue())));
+            }
+        }
+    }
 
     /**
      * 按原格式重写任务列表并附加包装信息；没有需要保留的包装时保持原样。

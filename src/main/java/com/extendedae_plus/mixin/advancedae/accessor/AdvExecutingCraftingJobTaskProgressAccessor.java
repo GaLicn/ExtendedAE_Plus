@@ -8,4 +8,7 @@ public interface AdvExecutingCraftingJobTaskProgressAccessor {
 
     @Accessor("value")
     long eap$getAdvValue();
+
+    @Accessor("value")
+    void eap$setAdvValue(long value);
 }

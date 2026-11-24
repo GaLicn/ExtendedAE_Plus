@@ -42,6 +42,12 @@ public abstract class CraftingSimulationStateMixin {
             IPatternDetails details = entry.getKey();
             long totalAmount = entry.getValue();
 
+            // 处理样板的库存查询在服务端主线程执行，此处保留原始配方份数。
+            if (PatternScaler.isProcessingTask(details)) {
+                finalCrafts.put(details, totalAmount);
+                continue;
+            }
+
             // 非 AEProcessingPattern/AdvProcessingPattern 直接保留
             if (!(details instanceof ISmartDoublingAwarePattern aware)) {
                 finalCrafts.put(details, totalAmount);

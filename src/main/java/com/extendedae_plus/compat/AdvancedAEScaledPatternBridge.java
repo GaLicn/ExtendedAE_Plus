@@ -1,8 +1,13 @@
 package com.extendedae_plus.compat;
 
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.api.crafting.ScaledProcessingPatternAdv;
 import net.pedroksl.advanced_ae.common.patterns.AdvProcessingPattern;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Objects;
 
 import static com.extendedae_plus.util.ExtendedAELogger.LOGGER;
 
@@ -43,6 +48,19 @@ public final class AdvancedAEScaledPatternBridge {
         return base instanceof AdvProcessingPattern adv
                 ? new ScaledProcessingPatternAdv(adv, multiplier)
                 : null;
+    }
+
+    /** 无分面设置的高级样板使用单面库存，可按该面的物品槽计算容量。 */
+    public static @Nullable List<GenericStack> singleFaceInputs(IPatternDetails pattern) {
+        if (pattern instanceof AdvProcessingPattern advanced && !hasAssignedSide(advanced)) {
+            return advanced.getSparseInputs();
+        }
+        return null;
+    }
+
+    public static boolean hasAssignedSide(AdvProcessingPattern pattern) {
+        var sides = pattern.getDirectionMap();
+        return sides != null && sides.values().stream().anyMatch(Objects::nonNull);
     }
 
     private AdvancedAEScaledPatternBridge() {}

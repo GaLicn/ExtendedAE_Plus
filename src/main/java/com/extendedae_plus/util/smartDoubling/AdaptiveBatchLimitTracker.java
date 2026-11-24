@@ -1,74 +1,48 @@
 package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.networking.crafting.ICraftingProvider;
+import appeng.me.service.CraftingService;
+import com.extendedae_plus.api.smartDoubling.IMachineBatchProvider;
+import com.extendedae_plus.config.ModConfigs;
+import com.extendedae_plus.mixin.ae2.accessor.CraftingProviderListAccessor;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
-/** 跟踪单个 CPU 作业内各样板的自适应批量上限。 */
+/** 按任务进度对象记录本轮尚未发配的供应器，跨 CPU 调度间隔保留均分份额。 */
 public final class AdaptiveBatchLimitTracker {
-    private static final int PROBE_SUCCESS_THRESHOLD = 16;
+    private final Map<Object, Set<ICraftingProvider>> rounds = new WeakHashMap<>();
 
-    private final Map<IPatternDetails, Long> limits = new IdentityHashMap<>();
-    private final Map<IPatternDetails, Integer> successes = new IdentityHashMap<>();
-    private Object owner;
-
-    public void beginJob(Object job) {
-        if (this.owner != job) {
-            this.owner = job;
-            this.clearLimits();
+    long share(Object task, IPatternDetails pattern, ICraftingProvider selected, long remaining, CraftingService service) {
+        if (!ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get()) return remaining;
+        Set<ICraftingProvider> pending = rounds.get(task);
+        if (pending == null || !pending.contains(selected)) {
+            if (!(service.getProviders(pattern) instanceof CraftingProviderListAccessor registered)
+                    || registered.eap$getRegisteredProviders().size() <= 1) {
+                rounds.remove(task);
+                return remaining;
+            }
+            pending = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (var provider : registered.eap$getRegisteredProviders()) {
+                if (provider == selected || (!provider.isBusy() && (!(provider instanceof IMachineBatchProvider machine)
+                        || machine.eap$currentBatchCapacity(pattern, 1) != 0))) {
+                    pending.add(provider);
+                }
+            }
+            rounds.put(task, pending);
         }
+        return Math.ceilDiv(remaining, Math.max(1, pending.size()));
     }
 
-    public long getLimit(IPatternDetails pattern) {
-        return this.limits.getOrDefault(pattern, Long.MAX_VALUE);
-    }
-
-    public void recordRejected(IPatternDetails pattern, long multiplier) {
-        long reducedLimit = Math.max(1L, multiplier / 2L);
-        this.limits.merge(pattern, reducedLimit, Math::min);
-        this.successes.remove(pattern);
-    }
-
-    public void recordAccepted(IPatternDetails pattern, long multiplier) {
-        Long currentLimit = this.limits.get(pattern);
-        if (currentLimit == null) {
-            return;
+    void accepted(Object task, ICraftingProvider provider, boolean finished) {
+        Set<ICraftingProvider> pending = rounds.get(task);
+        if (pending != null) {
+            pending.remove(provider);
+            if (finished || pending.isEmpty()) rounds.remove(task);
         }
-
-        if (multiplier > currentLimit) {
-            this.limits.put(pattern, multiplier);
-            this.successes.remove(pattern);
-            return;
-        }
-        if (multiplier < currentLimit) {
-            return;
-        }
-
-        int successes = this.successes.getOrDefault(pattern, 0) + 1;
-        if (successes < PROBE_SUCCESS_THRESHOLD) {
-            this.successes.put(pattern, successes);
-            return;
-        }
-
-        long nextLimit = currentLimit > Long.MAX_VALUE / 2L ? Long.MAX_VALUE : currentLimit * 2L;
-        if (nextLimit == Long.MAX_VALUE) {
-            this.limits.remove(pattern);
-        } else {
-            this.limits.put(pattern, nextLimit);
-        }
-        this.successes.remove(pattern);
-    }
-
-    public void clearWhenIdle(Object job) {
-        if (job == null) {
-            this.owner = null;
-            this.clearLimits();
-        }
-    }
-
-    private void clearLimits() {
-        this.limits.clear();
-        this.successes.clear();
     }
 }

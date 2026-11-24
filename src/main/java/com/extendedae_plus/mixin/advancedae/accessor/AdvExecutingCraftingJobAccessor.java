@@ -12,7 +12,7 @@ import java.util.Map;
 public interface AdvExecutingCraftingJobAccessor {
 
     @Accessor("tasks")
-    Map<IPatternDetails, Object> eap$getAdvTasks();
+    Map<IPatternDetails, AdvExecutingCraftingJobTaskProgressAccessor> eap$getAdvTasks();
 
     @Accessor("finalOutput")
     GenericStack eap$getAdvFinalOutput();

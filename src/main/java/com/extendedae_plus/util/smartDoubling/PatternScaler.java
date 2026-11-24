@@ -8,6 +8,7 @@ import appeng.api.stacks.GenericStack;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
+import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import com.extendedae_plus.util.ModCheckUtils;
 import org.jetbrains.annotations.Nullable;
@@ -23,6 +24,10 @@ public final class PatternScaler {
             ModCheckUtils.isAAELoading() && AdvancedAEScaledPatternBridge.isAvailable();
 
     private PatternScaler() {}
+
+    public static boolean isProcessingTask(IPatternDetails pattern) {
+        return pattern instanceof ISmartDoublingAwarePattern && !(pattern instanceof IMolecularAssemblerSupportedPattern);
+    }
 
     /**
      * 创建缩放样板。

@@ -3,10 +3,10 @@ package com.extendedae_plus.util.smartDoubling;
 import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
-import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.crafting.execution.CraftingCpuHelper;
 import appeng.crafting.inv.ICraftingInventory;
+import com.extendedae_plus.config.ModConfigs;
 import com.extendedae_plus.util.smartDoubling.AdaptiveBatchInventoryCache.InputTemplate;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -14,52 +14,29 @@ import org.jetbrains.annotations.Nullable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 为不同 CPU 派发器准备同一套自回收样板批次。 */
+/** 根据 CPU 实际取得的一份材料，计算可预留的完整份数。 */
 public final class AdaptiveBatchPreparation {
     private AdaptiveBatchPreparation() {}
 
-    public static @Nullable PreparedBatch prepare(
-            IPatternDetails pattern,
-            long remainingCrafts,
-            int patternLimit,
-            int configuredLimit,
-            long learnedLimit,
-            @Nullable AEKey finalOutput,
-            KeyCounter[] oneCraftInputs,
-            KeyCounter expectedOutputs,
-            KeyCounter expectedContainerItems,
-            ICraftingInventory inventory,
-            Level level,
-            Map<IPatternDetails, Long> taskCrafts) {
-        if (remainingCrafts <= 1L || !PatternScaler.hasInputOutputOverlap(pattern)
-                || PatternScaler.hasFinalOutputFeedback(pattern, finalOutput)) {
-            return null;
-        }
-
-        Map<AEKey, Long> perCraftInputs = aggregateInputs(oneCraftInputs);
-        if (perCraftInputs.isEmpty()) {
-            return null;
-        }
-
+    static long availableCopies(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
+            ICraftingInventory inventory, Level level, Map<IPatternDetails, Long> taskCrafts) {
+        if (perCraftInputs.isEmpty()) return 1;
+        if (limit <= 1) return 1;
         AdaptiveBatchInventoryCache inventoryCache = new AdaptiveBatchInventoryCache(inventory, level);
-        long limit = getRepresentableBatchLimit(pattern, remainingCrafts,
-                patternLimit, configuredLimit, learnedLimit);
         long multiplier = limitBatchByInventory(limit, inventoryCache, perCraftInputs, Map.of());
-        if (multiplier <= 1L) {
-            return null;
-        }
-
-        if (taskCrafts.size() > 1) {
+        if (multiplier > 1 && taskCrafts.size() > 1) {
             Map<AEKey, Long> reservedInputs = collectOtherTaskInputs(
                     taskCrafts, pattern, inventoryCache);
             if (!reservedInputs.isEmpty()) {
                 multiplier = limitBatchByInventory(multiplier, inventoryCache, perCraftInputs, reservedInputs);
             }
         }
-        if (multiplier <= 1L) {
-            return null;
-        }
+        return multiplier;
+    }
 
+    static @Nullable PreparedBatch reserve(IPatternDetails pattern, long multiplier,
+            Map<AEKey, Long> perCraftInputs, KeyCounter[] oneCraftInputs, KeyCounter expectedOutputs,
+            KeyCounter expectedContainerItems, ICraftingInventory inventory) {
         KeyCounter[] scaledInputs;
         KeyCounter scaledOutputs;
         KeyCounter scaledContainerItems;
@@ -79,17 +56,12 @@ public final class AdaptiveBatchPreparation {
         return new PreparedBatch(scaledPattern, scaledInputs, scaledOutputs, scaledContainerItems, multiplier);
     }
 
-    private static long getRepresentableBatchLimit(IPatternDetails pattern, long remainingCrafts,
-            int patternLimit, int configuredLimit, long learnedLimit) {
+    static long representableLimit(IPatternDetails pattern, long remainingCrafts) {
         long limit = remainingCrafts;
-        if (patternLimit > 0) {
-            limit = Math.min(limit, patternLimit);
-        }
+        int configuredLimit = ModConfigs.SMART_SCALING_MAX_MULTIPLIER.get();
         if (configuredLimit > 0) {
             limit = Math.min(limit, configuredLimit);
         }
-        limit = Math.min(limit, learnedLimit);
-
         for (var input : pattern.getInputs()) {
             if (input == null || input.getMultiplier() <= 0L) {
                 continue;
@@ -170,7 +142,7 @@ public final class AdaptiveBatchPreparation {
         return reserved;
     }
 
-    private static Map<AEKey, Long> aggregateInputs(KeyCounter[] inputHolder) {
+    static Map<AEKey, Long> aggregateInputs(KeyCounter[] inputHolder) {
         Map<AEKey, Long> result = new LinkedHashMap<>();
         try {
             for (var counter : inputHolder) {

@@ -4,6 +4,7 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
+import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import net.minecraft.core.Direction;
 import net.pedroksl.advanced_ae.common.patterns.AdvProcessingPattern;
 import net.pedroksl.advanced_ae.common.patterns.IAdvPatternDetails;
@@ -83,7 +84,7 @@ public final class ScaledProcessingPatternAdv extends ScaledProcessingPattern im
 
     @Override
     public boolean directionalInputsSet() {
-        return this.dirMap != null && !this.dirMap.isEmpty();
+        return AdvancedAEScaledPatternBridge.hasAssignedSide((AdvProcessingPattern) this.original);
     }
 
     @Override
