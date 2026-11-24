@@ -2,6 +2,7 @@ package com.extendedae_plus.mixin.jei.accessor;
 
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
+import mezz.jei.gui.overlay.ingredients.IngredientGridWithNavigation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -12,4 +13,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface BookmarkOverlayAccessor {
     @Accessor("bookmarkList")
     BookmarkList eap$getBookmarkList();
+
+    @Accessor(value = "contents", remap = false)
+    IngredientGridWithNavigation eap$getContents();
 }

@@ -155,9 +155,11 @@
     "jei.BookmarkOverlayMixin",
     "jei.EncodePatternTransferHandlerMixin",
     "jei.EncodingHelperMixin",
+    "jei.IngredientGridMixin",
     "jei.IngredientListRendererMixin",
     "jei.accessor.BookmarkOverlayAccessor",
     "jei.accessor.BookmarkListAccessor",
+    "jei.accessor.IngredientGridWithNavigationAccessor",
     "jei.accessor.RecipeBookmarkAccessor"
   ],
   "injectors": {

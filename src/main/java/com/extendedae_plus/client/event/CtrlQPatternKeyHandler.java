@@ -45,34 +45,29 @@ public final class CtrlQPatternKeyHandler {
 
 	@SubscribeEvent
 	public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {
-		Screen screen = event.getScreen();
-		if (screen == null) {
-			return;
+		if (tryCreatePattern(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
+			event.setCanceled(true);
+		}
+	}
+
+	public static void onScreenMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
+		if (tryCreatePattern(InputConstants.Type.MOUSE.getOrCreate(event.getButton()))) {
+			event.setCanceled(true);
+		}
+	}
+
+	private static boolean tryCreatePattern(InputConstants.Key input) {
+		if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(input)
+				|| ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI) || JeiRuntimeCompat.getRuntime() == null) {
+			return false;
 		}
 
-		int keyCode = event.getKeyCode();
 		boolean isAllowSubstitutes = Screen.hasShiftDown();
 		boolean isFluidSubstitutes = Screen.hasAltDown();
-		// isActiveAndMatches 才会校验修饰键（Ctrl）与冲突上下文；KeyMapping.matches 对裸键也会命中
-		if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(
-				InputConstants.Type.KEYSYM.getOrCreate(keyCode))) {
-			return;
-		}
-
-		// 双查看器仲裁：EMI 在场时由 EmiCtrlQHandler 接管（与 InputEvents 的分派优先级一致）。
-		if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
-			return;
-		}
-
-		if (JeiRuntimeCompat.getRuntime() == null) {
-			return;
-		}
-
 		Optional<RecipeBookmark<?, ?>> recipeBookmark = JeiRuntimeCompat.getRecipeBookmarkUnderMouse();
 		if (recipeBookmark.isPresent()) {
 			handleRecipeBookmark(recipeBookmark.get(), isAllowSubstitutes, isFluidSubstitutes);
-			event.setCanceled(true);
-			return;
+			return true;
 		}
 
 		var hoveredLayout = JeiRuntimeCompat.getRecipeLayoutForHoveredOutput();
@@ -86,7 +81,7 @@ public final class CtrlQPatternKeyHandler {
 				if (mc.player != null) {
 					mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.hover_item_first"), true);
 				}
-				return;
+				return false;
 			}
 
 			List<RecipeInfo> recipes = RecipeFinderUtil.findRecipesByIngredient(ingredient.get());
@@ -98,7 +93,7 @@ public final class CtrlQPatternKeyHandler {
 			if (mc.player != null) {
 				mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
 			}
-			return;
+			return false;
 		}
 
 		List<ItemStack> selectedIngredients = selectIngredientsWithJeiPriority(selected);
@@ -112,7 +107,7 @@ public final class CtrlQPatternKeyHandler {
 			isAllowSubstitutes,
 			isFluidSubstitutes
 		));
-		event.setCanceled(true);
+		return true;
 	}
 
 	private static void handleRecipeBookmark(RecipeBookmark<?, ?> recipeBookmark, boolean isAllowSubstitutes, boolean isFluidSubstitutes) {

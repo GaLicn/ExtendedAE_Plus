@@ -17,6 +17,7 @@ public final class JeiClientBootstrap {
 		// TMRV 会冒充 jei modId 却缺少实现类，所以不能用 isLoaded(MODID_JEI)。
 		if (ModCheckUtils.isRealJeiLoaded()) {
 			NeoForge.EVENT_BUS.addListener(CtrlQPatternKeyHandler::onScreenKeyPressed);
+			NeoForge.EVENT_BUS.addListener(CtrlQPatternKeyHandler::onScreenMousePressed);
 		}
 		// Ctrl+Q 快速创建样板的 EMI 分支：仅引用 dev.emi 惰性解析类，EMI 在场时注册。
 		if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {

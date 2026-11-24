@@ -1,6 +1,5 @@
 package com.extendedae_plus.client;
 
-import com.extendedae_plus.ExtendedAEPlus;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -34,6 +33,23 @@ public final class ModKeybindings {
 		KeyConflictContext.GUI,
 		InputConstants.Type.KEYSYM,
 		GLFW.GLFW_KEY_F,
+		"key.categories.extendedae_plus"
+	);
+
+	public static final KeyMapping JEI_PULL_KEY = new KeyMapping(
+		"key.extendedae_plus.jei_pull",
+		KeyConflictContext.GUI,
+		KeyModifier.SHIFT,
+		InputConstants.Type.MOUSE,
+		GLFW.GLFW_MOUSE_BUTTON_LEFT,
+		"key.categories.extendedae_plus"
+	);
+
+	public static final KeyMapping JEI_CRAFT_KEY = new KeyMapping(
+		"key.extendedae_plus.jei_craft",
+		KeyConflictContext.GUI,
+		InputConstants.Type.MOUSE,
+		GLFW.GLFW_MOUSE_BUTTON_MIDDLE,
 		"key.categories.extendedae_plus"
 	);
 

@@ -31,6 +31,10 @@ public class ExtendedAEPlusClient {
 			event.register(ModKeybindings.CREATE_PATTERN_KEY);
 			event.register(ModKeybindings.FILL_SEARCH_KEY);
 			event.register(ModKeybindings.FORCE_CRAFT_KEY);
+			if (ModCheckUtils.isRealJeiLoaded() && !ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
+				event.register(ModKeybindings.JEI_PULL_KEY);
+				event.register(ModKeybindings.JEI_CRAFT_KEY);
+			}
 		});
 	}
 

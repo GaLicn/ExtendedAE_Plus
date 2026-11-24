@@ -1,5 +1,7 @@
 package com.extendedae_plus.compat.jei;
 
+import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkListAccessor;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkOverlayAccessor;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
@@ -25,6 +27,7 @@ import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
 import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import java.util.Collections;
@@ -157,6 +160,20 @@ public final class JeiRuntimeCompat {
 	public static Object getTypedIngredientValue(Object typed) {
 		if (typed instanceof ITypedIngredient<?> typedIngredient) {
 			return typedIngredient.getIngredient();
+		}
+		return null;
+	}
+
+	public static GenericStack toGenericStack(ITypedIngredient<?> typed) {
+		Object ingredient = typed.getIngredient();
+		if (ingredient instanceof ItemStack stack && !stack.isEmpty()) {
+			return GenericStack.fromItemStack(stack);
+		}
+		if (ingredient instanceof FluidStack stack && !stack.isEmpty()) {
+			return GenericStack.fromFluidStack(stack);
+		}
+		if (ModList.get().isLoaded("appmek") && ModList.get().isLoaded("mekanism")) {
+			return AppliedMekanisticsCompat.fromJeiIngredient(ingredient);
 		}
 		return null;
 	}
