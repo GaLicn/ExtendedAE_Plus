@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" E ", "ECE", " E "],
+  "key": {
+    "E": { "item": "mysticalagriculture:inferium_essence" },
+    "C": { "type": "forge:nbt", "item": "matc:inferium_crystal", "nbt": { "Damage": 0 } }
+  },
+  "result": { "item": "minecraft:amethyst_shard" }
+}

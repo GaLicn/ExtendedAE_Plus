@@ -1,0 +1,65 @@
+def comparisonJar = providers.gradleProperty('wornToolDevJar').map { file(it) }
+def productionClasspath = sourceSets.main.runtimeClasspath
+if (comparisonJar.isPresent()) {
+    productionClasspath = (productionClasspath - sourceSets.main.output) + files(comparisonJar)
+}
+
+sourceSets {
+    wornToolGameTest {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        // Just Enough Characters 在构造器中引用客户端搜索类，专用 GameTest 服务器无法加载该模组。
+        runtimeClasspath += productionClasspath.filter { !it.name.startsWith('just-enough-characters-') }
+    }
+}
+
+loom.createRemapConfigurations(sourceSets.wornToolGameTest)
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://api.modrinth.com/maven' }
+        }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    def modDir = layout.buildDirectory.dir('issue176-mods').get().asFile
+    [
+        'matc-1.6.0.jar': 'mystical-agriculture-tiered-crystals:4cno74AQ',
+        'MysticalAgriculture-1.20.1-7.0.24.jar': 'mystical-agriculture:EEilTecF',
+        'Cucumber-1.20.1-7.0.16.jar': 'cucumber:xnLznSfT'
+    ].each { filename, coordinate ->
+        def localMod = new File(modDir, filename)
+        modWornToolGameTestRuntimeOnly(localMod.isFile() ? files(localMod) : "maven.modrinth:${coordinate}")
+    }
+}
+
+loom.runs {
+    wornToolGameTest {
+        environment 'gametestserver'
+        forgeTemplate 'gameTestServer'
+        source sourceSets.wornToolGameTest
+        runDir providers.gradleProperty('wornToolRunDir').getOrElse('build/worn-tool-gametest')
+        property 'forge.enabledGameTestNamespaces', providers.gradleProperty('wornToolNamespaces').getOrElse('minecraft,worn_tool_test')
+        mods {
+            if (!comparisonJar.isPresent()) {
+                extendedae_plus { sourceSet sourceSets.main }
+            }
+            worn_tool_test { sourceSet sourceSets.wornToolGameTest }
+        }
+    }
+}
+
+tasks.named('runWornToolGameTest') {
+    def report = file("${loom.runs.wornToolGameTest.runDir}/worn-tool-results.xml")
+    doFirst {
+        report.parentFile.mkdirs()
+        report.text = ''
+    }
+    doLast {
+        if (!report.text || new XmlSlurper().parse(report).testsuite.testcase.isEmpty()) {
+            throw new GradleException("Forge 未生成包含测试用例的 GameTest 报告：${report}")
+        }
+    }
+}
