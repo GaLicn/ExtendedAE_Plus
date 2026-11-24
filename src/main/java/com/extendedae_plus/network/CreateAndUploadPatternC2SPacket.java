@@ -108,13 +108,12 @@ public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 			RecipeHolder<?> recipeHolder = recipeOpt.get();
 
 			IGrid grid = CtrlQPendingUploadUtil.findPlayerGrid(player);
-			if (grid == null) {
-				player.displayClientMessage(Component.translatable("message.extendedae_plus.no_network"), false);
-				return;
-			}
-
-			if (!consumeBlankPattern(player, grid)) {
-				player.displayClientMessage(Component.translatable("message.extendedae_plus.no_blank_pattern"), false);
+			boolean takenFromNetwork = grid != null && consumeBlankPattern(player, grid);
+			if (!takenFromNetwork && !CreateCtrlQPatternC2SPacket.consumeBlankPatternFromInventory(player)) {
+				String messageKey = grid == null
+					? "message.extendedae_plus.no_network"
+					: "message.extendedae_plus.no_blank_pattern";
+				player.displayClientMessage(Component.translatable(messageKey), false);
 				return;
 			}
 
@@ -128,16 +127,15 @@ public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 				player
 			);
 			if (pattern.isEmpty()) {
-				refundBlankPattern(player, grid);
+				if (!takenFromNetwork || !refundBlankPattern(player, grid)) {
+					player.getInventory().placeItemBackInInventory(AEItems.BLANK_PATTERN.stack());
+				}
 				player.displayClientMessage(Component.translatable("message.extendedae_plus.pattern_creation_failed"), false);
 				return;
 			}
 
-			boolean uploaded = MatrixUploadUtil.uploadPatternToMatrix(player, pattern, grid);
-			if (!uploaded) {
-				if(!player.getInventory().add(pattern)){
-					player.drop(pattern.copy(),false);
-				}
+			if (grid == null || !MatrixUploadUtil.uploadPatternToMatrix(player, pattern, grid)) {
+				player.getInventory().placeItemBackInInventory(pattern);
 			}
 		});
 	}
@@ -162,17 +160,17 @@ public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 		return extracted > 0;
 	}
 
-	private static void refundBlankPattern(ServerPlayer player, IGrid grid) {
+	private static boolean refundBlankPattern(ServerPlayer player, IGrid grid) {
 		AEItemKey blankPatternKey = AEItemKey.of(AEItems.BLANK_PATTERN.stack());
 		IEnergyService energy = grid.getEnergyService();
 		MEStorage storage = grid.getStorageService().getInventory();
-		StorageHelper.poweredInsert(
+		return StorageHelper.poweredInsert(
 			energy,
 			storage,
 			blankPatternKey,
 			1,
 			new PlayerSource(player)
-		);
+		) > 0;
 	}
 
 	private static ItemStack createPattern(

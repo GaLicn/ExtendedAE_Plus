@@ -3,14 +3,16 @@ package com.extendedae_plus.compat.emi;
 import appeng.api.integrations.emi.EmiStackConverter;
 import appeng.api.integrations.emi.EmiStackConverters;
 import appeng.api.stacks.GenericStack;
+import appeng.integration.modules.emi.EmiStackHelper;
 import com.extendedae_plus.util.RecipeInfo;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiRecipe;
-import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import org.jetbrains.annotations.Nullable;
 
@@ -49,30 +51,41 @@ public final class EmiRecipeCompat {
 	}
 
 	/**
-	 * EmiRecipe → RecipeInfo。
-	 * 合成配方：材料布局取自客户端同步的原版注册表（行主序、含空槽），保证 3x3 槽位保真；
-	 * 处理配方：材料/产物取自 EMI 栈（v1 仅支持物品栈，流体条目跳过）。
+	 * 读取 EMI 配方关联的 Minecraft 注册配方。该配方的 ID 用于服务端查找。
 	 */
-	public static RecipeInfo fromEmiRecipe(EmiRecipe recipe) {
-		if (recipe == null || recipe.getId() == null || recipe.getOutputs().isEmpty()) {
+	@Nullable
+	public static RecipeHolder<?> findBackingRecipe(EmiRecipe recipe) {
+		var level = Minecraft.getInstance().level;
+		if (level == null) {
+			return null;
+		}
+		RecipeHolder<?> backingRecipe = recipe.getBackingRecipe();
+		if (backingRecipe != null) {
+			return backingRecipe;
+		}
+		ResourceLocation recipeId = recipe.getId();
+		return recipeId == null ? null : level.getRecipeManager().byKey(recipeId).orElse(null);
+	}
+
+	@Nullable
+	public static RecipeInfo fromEmiRecipe(@Nullable EmiRecipe recipe) {
+		if (recipe == null) {
+			return null;
+		}
+		RecipeHolder<?> backingRecipe = findBackingRecipe(recipe);
+		return backingRecipe == null ? null : fromEmiRecipe(recipe, backingRecipe);
+	}
+
+	@Nullable
+	public static RecipeInfo fromEmiRecipe(EmiRecipe recipe, RecipeHolder<?> backingRecipe) {
+		List<GenericStack> outputs = EmiStackHelper.ofOutputs(recipe);
+		if (outputs.isEmpty()) {
 			return null;
 		}
 
-		var mc = Minecraft.getInstance();
-		if (mc.level == null) {
-			return null;
-		}
-
-		var holderOpt = mc.level.getRecipeManager().byKey(recipe.getId());
-		boolean crafting = holderOpt.isPresent() && holderOpt.get().value() instanceof CraftingRecipe;
-
-		GenericStack output = firstOutput(recipe);
-		if (output == null) {
-			return null;
-		}
-
+		boolean crafting = backingRecipe.value() instanceof CraftingRecipe;
 		List<List<GenericStack>> inputs;
-		if (crafting && holderOpt.get().value() instanceof ShapedRecipe shaped) {
+		if (crafting && backingRecipe.value() instanceof ShapedRecipe shaped) {
 			// 有序配方：getIngredients() 是宽×高的紧凑行主序，必须按宽度还原到 3x3 的真实槽位
 			// （如 1x3 竖条形的材料应位于槽位 0,3,6），否则 AE2 解码时 matches() 复验失败 → 无效样板。
 			var ingredients = shaped.getIngredients();
@@ -95,7 +108,7 @@ public final class EmiRecipeCompat {
 		} else if (crafting) {
 			// 无序合成：顺序无关，紧凑填充即可
 			inputs = new ArrayList<>();
-			for (var ingredient : ((CraftingRecipe) holderOpt.get().value()).getIngredients()) {
+			for (var ingredient : backingRecipe.value().getIngredients()) {
 				List<GenericStack> candidates = new ArrayList<>();
 				ItemStack[] items = ingredient.getItems();
 				if (items.length > 0 && !items[0].isEmpty()) {
@@ -107,30 +120,10 @@ public final class EmiRecipeCompat {
 				inputs.add(candidates);
 			}
 		} else {
-			inputs = new ArrayList<>();
-			for (EmiIngredient slot : recipe.getInputs()) {
-				List<GenericStack> candidates = new ArrayList<>();
-				for (EmiStack option : slot.getEmiStacks()) {
-					GenericStack gs = toGenericStack(option);
-					if (gs != null) {
-						candidates.add(gs);
-					}
-				}
-				inputs.add(candidates);
-			}
+			inputs = EmiStackHelper.ofInputs(recipe);
 		}
 
-		return new RecipeInfo(recipe, recipe.getId(), crafting, inputs, List.of(output));
-	}
-
-	private static GenericStack firstOutput(EmiRecipe recipe) {
-		for (EmiStack out : recipe.getOutputs()) {
-			GenericStack gs = toGenericStack(out);
-			if (gs != null) {
-				return gs;
-			}
-		}
-		return null;
+		return new RecipeInfo(recipe, backingRecipe.id(), crafting, inputs, outputs);
 	}
 
 	/**

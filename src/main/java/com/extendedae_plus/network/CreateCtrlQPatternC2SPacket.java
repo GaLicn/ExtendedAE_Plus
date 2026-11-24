@@ -24,7 +24,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
-import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.ArrayList;
@@ -137,7 +136,7 @@ public class CreateCtrlQPatternC2SPacket implements CustomPacketPayload {
 			}
 			RecipeHolder<?> recipeHolder = recipeOpt.get();
 
-			if (!consumeBlankPattern(player)) {
+			if (!consumeBlankPatternFromInventory(player) && !tryExtractFromNetwork(player)) {
 				player.displayClientMessage(Component.translatable("message.extendedae_plus.no_blank_pattern"), false);
 				return;
 			}
@@ -152,14 +151,15 @@ public class CreateCtrlQPatternC2SPacket implements CustomPacketPayload {
 				player
 			);
 			if (pattern.isEmpty()) {
-				player.getInventory().add(AEItems.BLANK_PATTERN.stack());
+				player.getInventory().placeItemBackInInventory(AEItems.BLANK_PATTERN.stack());
 				player.displayClientMessage(Component.translatable("message.extendedae_plus.pattern_creation_failed"), false);
 				return;
 			}
 
 			if (msg.openProviderSelector) {
+				CtrlQPendingUploadUtil.returnPendingCtrlQPatternToInventory(player);
 				CtrlQPendingUploadUtil.beginPendingCtrlQUpload(player, pattern);
-				PacketDistributor.sendToServer(RequestProvidersListC2SPacket.INSTANCE);
+				RequestProvidersListC2SPacket.sendPendingProviders(player, false);
 				return;
 			}
 
@@ -174,8 +174,7 @@ public class CreateCtrlQPatternC2SPacket implements CustomPacketPayload {
 		return TYPE;
 	}
 
-	private static boolean consumeBlankPattern(ServerPlayer player) {
-		//优先从背包消耗
+	static boolean consumeBlankPatternFromInventory(ServerPlayer player) {
 		Inventory inventory = player.getInventory();
 		for (int i = 0; i < inventory.getContainerSize(); i++) {
 			ItemStack stack = inventory.getItem(i);
@@ -183,10 +182,6 @@ public class CreateCtrlQPatternC2SPacket implements CustomPacketPayload {
 				stack.shrink(1);
 				return true;
 			}
-		}
-		//没有再从终端消耗
-		if (tryExtractFromNetwork(player)) {
-			return true;
 		}
 		return false;
 	}

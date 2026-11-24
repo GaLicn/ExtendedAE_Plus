@@ -43,24 +43,9 @@ public class RequestProvidersListC2SPacket implements CustomPacketPayload {
         ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
 
-            // Ctrl+Q pending 模式：不依赖编码终端，直接基于玩家网络给出列表（负数索引 ID）
+            // Ctrl+Q 的待上传样板从玩家连接的网络获取候选供应器。
             if (CtrlQPendingUploadUtil.hasPendingCtrlQPattern(player)) {
-                List<PatternContainer> containers = CtrlQPendingUploadUtil.listAvailableProvidersFromPlayerNetwork(player);
-                List<Long> idxIds = new ArrayList<>();
-                List<Component> names = new ArrayList<>();
-                List<Integer> slots = new ArrayList<>();
-                for (int i = 0; i < containers.size(); i++) {
-                    var c = containers.get(i);
-                    if (c == null) continue;
-                    int empty = ProviderUploadUtil.getAvailableSlots(c);
-                    // 槽满但还能装扩容卡的也列出：上传时会自动从网络取卡扩容
-                    if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(c)) continue;
-                    long encodedId = -1L - i;
-                    idxIds.add(encodedId);
-                    names.add(ProviderUploadUtil.getProviderDisplayNameComponent(c));
-                    slots.add(empty);
-                }
-                player.connection.send(new ProvidersListS2CPacket(idxIds, names, slots, msg.silent));
+                sendPendingProviders(player, msg.silent);
                 return;
             }
 
@@ -107,6 +92,24 @@ public class RequestProvidersListC2SPacket implements CustomPacketPayload {
             }
             player.connection.send(new ProvidersListS2CPacket(idxIds, names, slots, msg.silent));
         });
+    }
+
+    static void sendPendingProviders(ServerPlayer player, boolean silent) {
+        List<PatternContainer> containers = CtrlQPendingUploadUtil.listAvailableProvidersFromPlayerNetwork(player);
+        List<Long> ids = new ArrayList<>();
+        List<Component> names = new ArrayList<>();
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < containers.size(); i++) {
+            PatternContainer container = containers.get(i);
+            if (container == null) continue;
+            int empty = ProviderUploadUtil.getAvailableSlots(container);
+            // 具备扩容条件的供应器在槽位已满时仍可接收样板。
+            if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(container)) continue;
+            ids.add(-1L - i);
+            names.add(ProviderUploadUtil.getProviderDisplayNameComponent(container));
+            slots.add(empty);
+        }
+        player.connection.send(new ProvidersListS2CPacket(ids, names, slots, silent));
     }
 
     @Override

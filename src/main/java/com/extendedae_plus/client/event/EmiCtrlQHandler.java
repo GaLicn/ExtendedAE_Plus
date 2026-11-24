@@ -10,7 +10,9 @@ import com.extendedae_plus.network.CreateCtrlQPatternC2SPacket;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.RecipeFinderUtil;
 import com.extendedae_plus.util.RecipeInfo;
+import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.bom.BoM;
 import dev.emi.emi.bom.MaterialNode;
 import dev.emi.emi.bom.MaterialTree;
@@ -20,6 +22,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -30,6 +33,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static com.extendedae_plus.util.ExtendedAELogger.LOGGER;
 
 /**
  * Ctrl+Q 快速创建样板（EMI 路径）。
@@ -63,22 +68,28 @@ public final class EmiCtrlQHandler {
 			return;
 		}
 
+		EmiRecipe bookmark = EmiHelper.getRecipeBookmarkUnderMouse();
+		if (bookmark != null) {
+			event.setCanceled(true);
+			try {
+				handleRecipeBookmark(bookmark, isAllowSubstitutes, isFluidSubstitutes);
+			} catch (RuntimeException e) {
+				LOGGER.warn("无法根据 EMI 配方书签创建样板", e);
+				displayMessage("message.extendedae_plus.pattern_creation_failed");
+			}
+			return;
+		}
+
 		// 严格模式：仅 EMI 自有区域，避免对背包等标准槽位的物品也触发全局快捷键
 		ItemStack hovered = EmiHelper.getSidebarItemStackUnderMouse();
 		if (hovered.isEmpty()) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.hover_item_first"), true);
-			}
+			displayMessage("message.extendedae_plus.hover_item_first");
 			return;
 		}
 
 		List<RecipeInfo> recipes = EmiRecipeCompat.findRecipesByOutput(hovered);
 		if (recipes.isEmpty()) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
-			}
+			displayMessage("message.extendedae_plus.no_recipes_found");
 			return;
 		}
 
@@ -87,18 +98,61 @@ public final class EmiCtrlQHandler {
 			return;
 		}
 
-		List<ItemStack> selectedIngredients = selected.selectBestInputs(Map.of());
-		List<ItemStack> selectedOutputs = convertOutputsToItemStacks(selected);
+		sendCreatePattern(selected, false, isAllowSubstitutes, isFluidSubstitutes);
+		event.setCanceled(true);
+	}
 
+	private static void handleRecipeBookmark(EmiRecipe bookmark, boolean isAllowSubstitutes, boolean isFluidSubstitutes) {
+		RecipeHolder<?> backingRecipe = EmiRecipeCompat.findBackingRecipe(bookmark);
+		if (backingRecipe == null) {
+			displayMessage("message.extendedae_plus.recipe_not_found");
+			return;
+		}
+		RecipeInfo selected = EmiRecipeCompat.fromEmiRecipe(bookmark, backingRecipe);
+		if (selected == null) {
+			displayMessage("message.extendedae_plus.pattern_creation_failed");
+			return;
+		}
+
+		if (selected.isCraftingRecipe()) {
+			sendCreateAndUploadPattern(selected, isAllowSubstitutes, isFluidSubstitutes);
+			return;
+		}
+
+		RecipeTypeNameConfig.setLastProcessingName(RecipeTypeNameConfig.mapRecipeTypeToSearchKey(backingRecipe.value()));
+		sendCreatePattern(selected, true, isAllowSubstitutes, isFluidSubstitutes);
+	}
+
+	private static void displayMessage(String key) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null) {
+			mc.player.displayClientMessage(Component.translatable(key), true);
+		}
+	}
+
+	private static void sendCreatePattern(
+			RecipeInfo selected, boolean openProviderSelector, boolean isAllowSubstitutes, boolean isFluidSubstitutes
+	) {
 		PacketDistributor.sendToServer(new CreateCtrlQPatternC2SPacket(
 			selected.getRecipeId(),
 			selected.isCraftingRecipe(),
-			selectedIngredients,
-			selectedOutputs,
+			selected.selectBestInputs(Map.of()),
+			convertOutputsToItemStacks(selected),
+			openProviderSelector,
 			isAllowSubstitutes,
 			isFluidSubstitutes
 		));
-		event.setCanceled(true);
+	}
+
+	private static void sendCreateAndUploadPattern(RecipeInfo selected, boolean isAllowSubstitutes, boolean isFluidSubstitutes) {
+		PacketDistributor.sendToServer(new CreateAndUploadPatternC2SPacket(
+				selected.getRecipeId(),
+				selected.isCraftingRecipe(),
+				selected.selectBestInputs(Map.of()),
+				convertOutputsToItemStacks(selected),
+				isAllowSubstitutes,
+				isFluidSubstitutes
+		));
 	}
 
 	private static List<ItemStack> convertOutputsToItemStacks(RecipeInfo recipeInfo) {
@@ -146,14 +200,7 @@ public final class EmiCtrlQHandler {
 			if (info == null || info.getRecipeId() == null || !seen.add(info.getRecipeId())) {
 				continue;
 			}
-			PacketDistributor.sendToServer(new CreateAndUploadPatternC2SPacket(
-				info.getRecipeId(),
-				info.isCraftingRecipe(),
-				info.selectBestInputs(Map.of()),
-				convertOutputsToItemStacks(info),
-				isAllowSubstitutes,
-				isFluidSubstitutes
-			));
+			sendCreateAndUploadPattern(info, isAllowSubstitutes, isFluidSubstitutes);
 			sent++;
 		}
 

@@ -1,6 +1,5 @@
 package com.extendedae_plus.util;
 
-import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import net.minecraft.resources.ResourceLocation;
@@ -89,10 +88,7 @@ public class RecipeInfo {
 		if (stack.what() instanceof AEItemKey itemKey) {
 			return itemKey.toStack((int) stack.amount());
 		}
-		if (stack.what() instanceof AEFluidKey) {
-			return GenericStack.wrapInItemStack(stack);
-		}
-		return ItemStack.EMPTY;
+		return GenericStack.wrapInItemStack(stack);
 	}
 }
 
