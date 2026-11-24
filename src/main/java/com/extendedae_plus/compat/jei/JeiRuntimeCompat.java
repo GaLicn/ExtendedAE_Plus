@@ -4,11 +4,14 @@ import com.extendedae_plus.mixin.jei.accessor.BookmarkListAccessor;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkOverlayAccessor;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.inputs.RecipeSlotUnderMouse;
 import mezz.jei.api.ingredients.IIngredientHelper;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.neoforge.NeoForgeTypes;
 import mezz.jei.api.recipe.IRecipeManager;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.runtime.IJeiRuntime;
 import mezz.jei.common.Internal;
@@ -18,6 +21,8 @@ import mezz.jei.gui.input.IClickableIngredientInternal;
 import mezz.jei.gui.overlay.IngredientListOverlay;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.elements.IElement;
+import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
+import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -82,17 +87,30 @@ public final class JeiRuntimeCompat {
 		return recipeManager.getRecipeCategory((RecipeType) type).getTitle().getString();
 	}
 
+	public static Optional<IRecipeLayoutDrawable<?>> getRecipeLayoutForHoveredOutput() {
+		IJeiRuntime jeiRuntime = getRuntime();
+		if (!(jeiRuntime != null && jeiRuntime.getRecipesGui() instanceof RecipesGui recipesGui)) {
+			return Optional.empty();
+		}
+
+		double mouseX = getGuiMouseX();
+		double mouseY = getGuiMouseY();
+		return recipesGui.getRecipeLayoutUnderMouse(mouseX, mouseY)
+			.filter(layout -> getOverlayIngredientUnderMouse(jeiRuntime).isEmpty())
+			.<IRecipeLayoutDrawable<?>>map(IRecipeLayoutWithButtons::getRecipeLayout)
+			.filter(layout -> layout.getSlotUnderMouse(mouseX, mouseY)
+				.map(RecipeSlotUnderMouse::slot)
+				.filter(slot -> slot.getRole() == RecipeIngredientRole.OUTPUT && slot.getDisplayedItemStack().isPresent())
+				.isPresent());
+	}
+
 	public static Optional<ITypedIngredient<?>> getIngredientUnderMouse() {
 		IJeiRuntime jeiRuntime = runtime;
 		if (jeiRuntime == null) {
 			return Optional.empty();
 		}
-		Optional<ITypedIngredient<?>> ingredient = jeiRuntime.getIngredientListOverlay().getIngredientUnderMouse();
-		if (ingredient.isPresent()) {
-			return ingredient;
-		}
-		ingredient = jeiRuntime.getBookmarkOverlay().getIngredientUnderMouse();
-		return ingredient.isPresent() ? ingredient : getRecipeIngredientUnderMouse(jeiRuntime);
+		return getOverlayIngredientUnderMouse(jeiRuntime)
+			.or(() -> getRecipeIngredientUnderMouse(jeiRuntime));
 	}
 
 	public static Optional<ITypedIngredient<?>> getIngredientUnderMouse(double mouseX, double mouseY) {
@@ -106,6 +124,11 @@ public final class JeiRuntimeCompat {
 		}
 		ingredient = getIngredientUnderMouse(jeiRuntime.getBookmarkOverlay(), mouseX, mouseY);
 		return ingredient.isPresent() ? ingredient : getRecipeIngredientUnderMouse(jeiRuntime);
+	}
+
+	private static Optional<ITypedIngredient<?>> getOverlayIngredientUnderMouse(IJeiRuntime jeiRuntime) {
+		return jeiRuntime.getIngredientListOverlay().getIngredientUnderMouse()
+			.or(() -> jeiRuntime.getBookmarkOverlay().getIngredientUnderMouse());
 	}
 
 	private static Optional<ITypedIngredient<?>> getRecipeIngredientUnderMouse(IJeiRuntime jeiRuntime) {

@@ -60,7 +60,7 @@ public final class RecipeFinderUtil {
 
 		// 1) Crafting recipes
 		try {
-			collectRecipes(recipeManager, RecipeTypes.CRAFTING, outputFocus, focusFactory, true, results);
+			collectRecipes(recipeManager, RecipeTypes.CRAFTING, outputFocus, focusFactory, results);
 		} catch (RuntimeException e) {
 			LOGGER.warn("[RecipeFinder] Error searching crafting recipes", e);
 		}
@@ -75,7 +75,7 @@ public final class RecipeFinderUtil {
 					// JEI 的 getAllRecipeTypes 只暴露通配符类型，这里统一抹成 Object 交给泛型辅助方法处理。
 					@SuppressWarnings("unchecked")
 					RecipeType<Object> typedType = (RecipeType<Object>) recipeType;
-					collectRecipes(recipeManager, typedType, outputFocus, focusFactory, false, results);
+					collectRecipes(recipeManager, typedType, outputFocus, focusFactory, results);
 				} catch (RuntimeException e) {
 					// 单个分类失败不影响其余配方类型的检索，但留日志便于定位具体分类。
 					LOGGER.debug("[RecipeFinder] Skipped recipe type {}", recipeType, e);
@@ -96,7 +96,6 @@ public final class RecipeFinderUtil {
 		RecipeType<T> recipeType,
 		IFocus<?> outputFocus,
 		IFocusFactory focusFactory,
-		boolean isCrafting,
 		List<RecipeInfo> results
 	) {
 		IRecipeCategory<T> category = recipeManager.getRecipeCategory(recipeType);
@@ -106,7 +105,7 @@ public final class RecipeFinderUtil {
 			.forEach(recipeObj -> recipeManager
 				.createRecipeLayoutDrawable(category, recipeObj, focusFactory.getEmptyFocusGroup())
 				.ifPresent(layout -> {
-					RecipeInfo info = extractRecipeInfo(category, recipeObj, layout, isCrafting);
+					RecipeInfo info = extractRecipeInfo(layout);
 					if (info != null) {
 						results.add(info);
 					}
@@ -125,13 +124,10 @@ public final class RecipeFinderUtil {
 		return recipes.get(0);
 	}
 
-	private static <T> RecipeInfo extractRecipeInfo(
-		IRecipeCategory<T> category,
-		T recipeObj,
-		IRecipeLayoutDrawable<T> layout,
-		boolean isCrafting
-	) {
+	public static <T> RecipeInfo extractRecipeInfo(IRecipeLayoutDrawable<T> layout) {
 		try {
+			IRecipeCategory<T> category = layout.getRecipeCategory();
+			T recipeObj = layout.getRecipe();
 			// JEI 默认实现从 RecipeHolder.id() 取 ID，非原版配方可在自己的分类里覆写，
 			// 直接走接口即可，不需要反射推断实现类的字段名。
 			ResourceLocation recipeId = category.getRegistryName(recipeObj);
@@ -169,6 +165,7 @@ public final class RecipeFinderUtil {
 				}
 			}
 
+			boolean isCrafting = RecipeTypes.CRAFTING.equals(category.getRecipeType());
 			return new RecipeInfo(recipeObj, recipeId, isCrafting, inputs, outputs);
 		} catch (Throwable t) {
 			return null;

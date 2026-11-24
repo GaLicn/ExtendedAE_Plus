@@ -75,26 +75,29 @@ public final class CtrlQPatternKeyHandler {
 			return;
 		}
 
-		Optional<ITypedIngredient<?>> ingredient = castTypedIngredient(JeiRuntimeCompat.getIngredientUnderMouse());
-		if (ingredient.isEmpty()) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.hover_item_first"), true);
+		var hoveredLayout = JeiRuntimeCompat.getRecipeLayoutForHoveredOutput();
+		RecipeInfo selected;
+		if (hoveredLayout.isPresent()) {
+			selected = RecipeFinderUtil.extractRecipeInfo(hoveredLayout.get());
+		} else {
+			Optional<ITypedIngredient<?>> ingredient = JeiRuntimeCompat.getIngredientUnderMouse();
+			if (ingredient.isEmpty()) {
+				Minecraft mc = Minecraft.getInstance();
+				if (mc.player != null) {
+					mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.hover_item_first"), true);
+				}
+				return;
 			}
-			return;
+
+			List<RecipeInfo> recipes = RecipeFinderUtil.findRecipesByIngredient(ingredient.get());
+			selected = RecipeFinderUtil.selectBestRecipe(recipes);
 		}
 
-		List<RecipeInfo> recipes = RecipeFinderUtil.findRecipesByIngredient(ingredient.get());
-		if (recipes.isEmpty()) {
+		if (selected == null || selected.getRecipeId() == null) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.player != null) {
 				mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
 			}
-			return;
-		}
-
-		RecipeInfo selected = RecipeFinderUtil.selectBestRecipe(recipes);
-		if (selected == null || selected.getRecipeId() == null) {
 			return;
 		}
 
