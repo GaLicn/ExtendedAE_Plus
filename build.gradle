@@ -265,3 +265,7 @@ tasks.register('adaptiveBatchReservationBenchmark', JavaExec) {
 tasks.named('test') {
     dependsOn tasks.named('adaptiveBatchReservationBenchmark')
 }
+
+if (providers.gradleProperty('wornToolGameTest').isPresent()) {
+    apply from: 'src/test/worn-tool-gametest.gradle'
+}

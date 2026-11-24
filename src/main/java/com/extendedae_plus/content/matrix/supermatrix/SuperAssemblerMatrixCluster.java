@@ -291,14 +291,12 @@ public class SuperAssemblerMatrixCluster {
             return false;
         }
 
-        // 真正接单前才消费 AE 传入的输入计数，避免分类失败时污染输入。
-        if (!fillCraftingGrid(pattern, inputHolder, new ItemStack[9])) {
-            return false;
-        }
-
         var job = AcceptedJob.create(pattern, consumedGrid, this.core);
         if (job == null) {
             return false;
+        }
+        for (var counter : inputHolder) {
+            counter.clear();
         }
         long dispatchAmount = getDispatchAmount(pattern);
 
