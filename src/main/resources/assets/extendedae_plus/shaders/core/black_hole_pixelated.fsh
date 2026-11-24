@@ -123,7 +123,7 @@ const float SPIRAL_WINDING = 2.5;
 // 可增强转动表现，但会使色块更小、更密集。
 const float DENSITY_BASE = 0.66;
 const float DENSITY_GAIN = 0.34;
-const float SKY_CLUSTER_CONTRAST = 0.74;
+const float SKY_CLUSTER_CONTRAST = 0.16;
 // 旋转。内缘气体每隔 INNER_TURN_SECONDS 秒旋转一周，角速度向外按 (inner radius / r) 的
 // ROTATION_FALLOFF 次幂衰减，使吸积盘整体旋转、内侧快于外侧，并避免不同转速区域之间出现接缝。
 const float INNER_TURN_SECONDS = 10.0;
@@ -262,14 +262,12 @@ vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, bool sk
     float lighting = mix(0.69, 0.90, closeness) + innerBelt * (0.22 + 0.72 * nearSide)
             + hotSector * (0.32 + 1.16 * innerBelt) + shoulder * (0.65 + 0.80 * hotSector);
     float level = 1.0 - exp(-radiance * density * beaming * lighting);
-    float grain;
+    float grain = 0.095 * smoothstep(0.57, 0.83, gas) - 0.055 * (1.0 - smoothstep(0.20, 0.46, gas));
     if (skyPrimary) {
         vec2 texel = floor(gl_FragCoord.xy);
         vec2 cluster = vec2(floor((texel.x + mod(texel.y, 2.0)) * 0.5), texel.y);
-        float clusterGas = gas + SKY_CLUSTER_CONTRAST * (hashCell(cluster, 83u) - 0.5);
-        grain = 0.19 * smoothstep(0.53, 0.74, clusterGas) - 0.23 * (1.0 - smoothstep(0.26, 0.47, clusterGas));
-    } else {
-        grain = 0.095 * smoothstep(0.57, 0.83, gas) - 0.055 * (1.0 - smoothstep(0.20, 0.46, gas));
+        float midtones = smoothstep(BAND_1, BAND_2, level) * (1.0 - smoothstep(BAND_4, BAND_5, level));
+        grain += SKY_CLUSTER_CONTRAST * midtones * (hashCell(cluster, 83u) - 0.5);
     }
     return vec3(max(level + grain, BAND_1), -diskDirection.x * motion, 1.0);
 }
