@@ -1,6 +1,7 @@
 package com.extendedae_plus.util.storage;
 
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.KeyCounter;
 import appeng.core.AELog;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMaps;
@@ -14,6 +15,7 @@ import net.minecraft.nbt.ListTag;
 
 import javax.annotation.Nullable;
 import java.math.BigInteger;
+import java.util.function.ObjLongConsumer;
 
 public class InfinityDataStorage {
     // 用于默认或占位场景
@@ -21,11 +23,13 @@ public class InfinityDataStorage {
 
     private static final BigInteger BI_LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
     private static final int LONG_MAX_BIT_LENGTH = Long.SIZE - 1;
+    private static final int LISTING_HISTORY_CAPACITY = 2048;
+    private static final int LISTING_HISTORY_MASK = LISTING_HISTORY_CAPACITY - 1;
 
     // 普通数量使用原生 long 保存，避免高频存取时反复创建 BigInteger
-    public final Object2LongMap<AEKey> longAmounts;
+    private final Object2LongMap<AEKey> longAmounts;
     // 单项数量超过 long 范围后，才转移到 BigInteger 存储
-    public final Object2ObjectMap<AEKey, BigInteger> bigAmounts;
+    private final Object2ObjectMap<AEKey, BigInteger> bigAmounts;
     // 总数未溢出时保存精确值；溢出后保存尚未合并到 BigInteger 基值的增量
     private long longItemCount;
     // 总数溢出后的基值。与 longItemCount 相加才是当前精确总数
@@ -34,6 +38,10 @@ public class InfinityDataStorage {
     // 大数基值和 long 增量合并后的读取缓存，下一次数量变更时失效
     @Nullable
     private BigInteger cachedItemCount;
+    private boolean listingObserved;
+    private long listingVersion;
+    @Nullable
+    private AEKey[] listingChanges;
 
     public InfinityDataStorage() {
         this(new Object2LongOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), BigInteger.ZERO);
@@ -80,6 +88,94 @@ public class InfinityDataStorage {
         return this.longAmounts.size() + this.bigAmounts.size();
     }
 
+    public void addAvailableStacks(KeyCounter out) {
+        boolean outputWasEmpty = out.isEmpty();
+        for (var entry : Object2LongMaps.fastIterable(this.longAmounts)) {
+            AEKey key = entry.getKey();
+            long amount = entry.getLongValue();
+            if (outputWasEmpty) {
+                out.add(key, amount);
+                continue;
+            }
+
+            long existing = out.get(key);
+            if (existing < Long.MAX_VALUE) {
+                out.set(key, existing > Long.MAX_VALUE - amount ? Long.MAX_VALUE : existing + amount);
+            }
+        }
+
+        for (var entry : Object2ObjectMaps.fastIterable(this.bigAmounts)) {
+            AEKey key = entry.getKey();
+            long existing = outputWasEmpty ? 0 : out.get(key);
+            if (existing < 0) {
+                BigInteger sum = entry.getValue().add(BigInteger.valueOf(existing));
+                out.set(key, sum.compareTo(BI_LONG_MAX) > 0 ? Long.MAX_VALUE : sum.longValue());
+            } else if (existing < Long.MAX_VALUE) {
+                out.set(key, Long.MAX_VALUE);
+            }
+        }
+    }
+
+    public long getListingVersion() {
+        this.listingObserved = true;
+        return this.listingVersion;
+    }
+
+    public long getListedAmount(AEKey key) {
+        long amount = this.longAmounts.getLong(key);
+        return amount == 0 && this.bigAmounts.containsKey(key) ? Long.MAX_VALUE : amount;
+    }
+
+    long combineListedAmount(AEKey key, long existing, long listed) {
+        if (existing < 0 && listed == Long.MAX_VALUE) {
+            var exact = this.bigAmounts.get(key);
+            if (exact != null) {
+                return exact.add(BigInteger.valueOf(existing)).min(BI_LONG_MAX).longValue();
+            }
+        }
+        return existing > Long.MAX_VALUE - listed ? Long.MAX_VALUE : existing + listed;
+    }
+
+    public boolean visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {
+        if (since < 0 || current < since || current != this.listingVersion) {
+            return false;
+        }
+
+        long changeCount = current - since;
+        if (changeCount == 0) {
+            return true;
+        }
+
+        AEKey[] changes = this.listingChanges;
+        if (changes == null || changeCount > LISTING_HISTORY_CAPACITY) {
+            return false;
+        }
+
+        for (int offset = 1; offset <= changeCount; offset++) {
+            AEKey key = changes[(int) (since + offset) & LISTING_HISTORY_MASK];
+            visitor.accept(key, this.getListedAmount(key));
+        }
+        return true;
+    }
+
+    private void recordListingChange(AEKey key) {
+        if (!this.listingObserved || this.listingVersion < 0) {
+            return;
+        }
+        if (this.listingVersion == Long.MAX_VALUE) {
+            this.listingVersion = Long.MIN_VALUE;
+            this.listingChanges = null;
+            return;
+        }
+
+        AEKey[] changes = this.listingChanges;
+        if (changes == null) {
+            changes = this.listingChanges = new AEKey[LISTING_HISTORY_CAPACITY];
+        }
+        long version = ++this.listingVersion;
+        changes[(int) version & LISTING_HISTORY_MASK] = key;
+    }
+
     // 增加物品数量。普通数量和总数未溢出时完全使用 long 快速路径
     public void insert(AEKey key, long amount) {
         if (amount <= 0) {
@@ -104,6 +200,7 @@ public class InfinityDataStorage {
         }
 
         this.addToItemCount(amount);
+        this.recordListingChange(key);
     }
 
     // 模拟提取只读取一个数量 Map，不进行 BigInteger 运算或库存状态更新。
@@ -140,6 +237,7 @@ public class InfinityDataStorage {
                 this.longAmounts.put(key, currentAmount - extractedAmount);
             }
             this.subtractFromItemCount(extractedAmount);
+            this.recordListingChange(key);
             return extractedAmount;
         }
 
@@ -163,6 +261,7 @@ public class InfinityDataStorage {
             this.bigAmounts.put(key, remainingAmount);
         }
         this.subtractFromItemCount(amount);
+        this.recordListingChange(key);
         return amount;
     }
 
