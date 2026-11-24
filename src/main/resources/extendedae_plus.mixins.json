@@ -106,7 +106,10 @@
     "neoecoae.accessor.ECOCraftingCPULogicAccessor",
     "neoecoae.accessor.ECOExecutingCraftingJobAccessor",
     "neoecoae.accessor.ECOTaskProgressAccessor",
-    "neoecoae.compat.PatternProviderLogicVirtualCompletionMixin"
+    "neoecoae.compat.PatternProviderLogicVirtualCompletionMixin",
+    "neoecoae.storage.InfinityCellListingMixin",
+    "neoecoae.storage.DriveBlockEntityListingMixin",
+    "neoecoae.storage.StorageServiceNotificationMixin"
   ],
   "client": [
     "accessor.AbstractContainerScreenAccessor",

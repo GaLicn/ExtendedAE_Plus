@@ -1,16 +1,38 @@
 package com.extendedae_plus.mixin;
 
+import com.extendedae_plus.util.ModCheckUtils;
+import com.google.common.base.Suppliers;
+import net.neoforged.fml.loading.LoadingModList;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import java.io.IOException;
+import java.lang.reflect.ClassFileFormatVersion;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 	private static final String MIXIN_PACKAGE = "com.extendedae_plus.mixin.";
+	private static final String NEOECOAE_STORAGE_API = "cn/dancingsnow/neoecoae/storage/";
+	private static final String LISTING_VERSION = NEOECOAE_STORAGE_API + "StorageListingVersion";
+	private static final String LISTING_DELTA = NEOECOAE_STORAGE_API + "StorageListingDelta";
+	private static final Set<String> LISTING_VERSION_METHODS = Set.of(
+			"neoecoae$listingIdentity()Ljava/lang/Object;", "neoecoae$listingVersion()J");
+	private static final Set<String> LISTING_DELTA_METHODS = Set.of(
+			"neoecoae$listedAmount(Lappeng/api/stacks/AEKey;)J",
+			"neoecoae$visitListingChanges(JJLjava/util/function/Consumer;)Z",
+			"neoecoae$visitListingChanges(JJLjava/util/function/ObjLongConsumer;)Z");
+	private static final Supplier<Boolean> NEOECOAE_LISTING_SUPPORTED =
+			Suppliers.memoize(ExtendedAEPlusMixinPlugin::supportsNeoECOAEListing);
 
 	private static final String CRAFT_CONFIRM_MENU_GO_BACK_MIXIN =
 			MIXIN_PACKAGE + "ae2.menu.CraftConfirmMenuGoBackMixin";
@@ -72,6 +94,62 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		return isClassPresent("cn.dancingsnow.neoecoae.NeoECOAE");
 	}
 
+	private static boolean supportsNeoECOAEListing() {
+		try {
+			var modFile = LoadingModList.get().getModFileById(ModCheckUtils.MODID_ECO).getFile();
+			var version = readListingInterface(modFile.findResource(LISTING_VERSION + ".class"));
+			int constantFlags = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL;
+			boolean hasUnknownVersion = version.fields.stream().anyMatch(field -> field.name.equals("UNKNOWN")
+					&& field.desc.equals("J") && (field.access & constantFlags) == constantFlags
+					&& Long.valueOf(Long.MIN_VALUE).equals(field.value));
+			if (!hasUnknownVersion || !matchesListingInterface(version, LISTING_VERSION, List.of(),
+					LISTING_VERSION_METHODS, Set.of())) {
+				return false;
+			}
+			var delta = readListingInterface(modFile.findResource(LISTING_DELTA + ".class"));
+			return matchesListingInterface(delta, LISTING_DELTA, List.of(LISTING_VERSION),
+					LISTING_DELTA_METHODS, LISTING_VERSION_METHODS);
+		} catch (IOException | RuntimeException | LinkageError ignored) {
+			return false;
+		}
+	}
+
+	private static ClassNode readListingInterface(Path path) throws IOException {
+		try (var input = Files.newInputStream(path)) {
+			var reader = new ClassReader(input);
+			if (reader.readInt(0) != 0xCAFEBABE
+					|| Integer.compareUnsigned(reader.readInt(4), ClassFileFormatVersion.latest().major()) > 0) {
+				throw new IOException("Unsupported ECO listing class file: " + path);
+			}
+			var api = new ClassNode();
+			reader.accept(api, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+			return api;
+		}
+	}
+
+	private static boolean matchesListingInterface(ClassNode api, String name, List<String> parents,
+	                                               Set<String> requiredMethods, Set<String> inheritedMethods) {
+		int interfaceFlags = Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT;
+		int typeMask = interfaceFlags | Opcodes.ACC_ANNOTATION | Opcodes.ACC_FINAL | Opcodes.ACC_ENUM;
+		if (!name.equals(api.name) || !"java/lang/Object".equals(api.superName) || !parents.equals(api.interfaces)
+				|| (api.access & typeMask) != interfaceFlags || api.permittedSubclasses != null) {
+			return false;
+		}
+		var missing = new HashSet<>(requiredMethods);
+		for (var method : api.methods) {
+			String signature = method.name + method.desc;
+			if (requiredMethods.contains(signature) || inheritedMethods.contains(signature)) {
+				if ((method.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC)) != Opcodes.ACC_PUBLIC) {
+					return false;
+				}
+				missing.remove(signature);
+			} else if ((method.access & Opcodes.ACC_ABSTRACT) != 0) {
+				return false;
+			}
+		}
+		return missing.isEmpty();
+	}
+
 	private static boolean isAe2WtLibPresent() {
 		return isClassPresent("de.mari_023.ae2wtlib.api.registration.WTDefinition");
 	}
@@ -101,6 +179,9 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "advancedae.") && !isAdvancedAePresent()) {
 			return false;
+		}
+		if (mixinClassName.startsWith(MIXIN_PACKAGE + "neoecoae.storage.")) {
+			return ModCheckUtils.isECOLoading() && NEOECOAE_LISTING_SUPPORTED.get();
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "neoecoae.")) {
 			// 新版 ECO 在自己的投料事务中处理虚拟卡记账，旧 api.me 实现类和 getLogic 已迁移。
