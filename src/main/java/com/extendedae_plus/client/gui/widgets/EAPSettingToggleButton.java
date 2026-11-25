@@ -65,10 +65,10 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
             registerApp(NewIcon.SMART_DOUBLING_LEGACY, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.LEGACY,
                     EAPText.SmartDoubling, EAPText.SmartDoublingLegacy);
 
-            registerApp(Icon.BLOCKING_MODE_YES, EAPSettings.ADVANCED_BLOCKING, YesNo.YES,
+            registerApp(NewIcon.SMART_BLOCKING_ON, EAPSettings.ADVANCED_BLOCKING, YesNo.YES,
                     EAPText.AdvancedBlocking,
                     EAPText.AdvancedBlockingEnabled);
-            registerApp(Icon.BLOCKING_MODE_NO, EAPSettings.ADVANCED_BLOCKING, YesNo.NO,
+            registerApp(NewIcon.SMART_BLOCKING_OFF, EAPSettings.ADVANCED_BLOCKING, YesNo.NO,
                     EAPText.AdvancedBlocking,
                     EAPText.AdvancedBlockingDisabled);
 
