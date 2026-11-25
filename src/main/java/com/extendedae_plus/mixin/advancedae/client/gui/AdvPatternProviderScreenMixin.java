@@ -29,7 +29,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Collections;
 import java.util.List;
 
-import static com.extendedae_plus.util.GuiUtil.createToggle;
+import static com.extendedae_plus.util.GuiUtil.createSmartBlockingToggle;
+import static com.extendedae_plus.util.GuiUtil.createSmartDoublingToggle;
 import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
 /**
@@ -81,7 +82,7 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
     @Unique
     private void eap$createWidgets() {
         // 高级阻挡
-        this.eap$AdvancedBlockingToggle = createToggle(
+        this.eap$AdvancedBlockingToggle = createSmartBlockingToggle(
                 eap$AdvancedBlockingEnabled,
                 () -> ModNetwork.CHANNEL.sendToServer(new ToggleAdvancedBlockingC2SPacket()),
                 () -> {
@@ -96,7 +97,7 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
         this.addToLeftToolbar(this.eap$AdvancedBlockingToggle);
 
         // 智能翻倍
-        this.eap$SmartDoublingToggle = createToggle(
+        this.eap$SmartDoublingToggle = createSmartDoublingToggle(
                 eap$SmartDoublingEnabled,
                 () -> ModNetwork.CHANNEL.sendToServer(new ToggleSmartDoublingC2SPacket()),
                 () -> {
