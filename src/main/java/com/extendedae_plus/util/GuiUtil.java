@@ -4,12 +4,16 @@ import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.stacks.GenericStack;
+import appeng.client.gui.Icon;
 import appeng.client.gui.me.patternaccess.PatternContainerRecord;
 import appeng.client.gui.me.patternaccess.PatternSlot;
+import appeng.client.gui.style.Blitter;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.core.AEConfig;
+import com.extendedae_plus.gui.NewIcon;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -208,6 +212,69 @@ public class GuiUtil {
             @Override
             public List<Component> getTooltipMessage() {
                 return tooltipSupplier.get();
+            }
+        };
+    }
+
+    /**
+     * 智能翻倍开关：关闭为红色斜杠，开启为手动上限的铅笔
+     */
+    public static SettingToggleButton<YesNo> createSmartDoublingToggle(boolean initial,
+                                                                       Runnable onClick,
+                                                                       Supplier<List<Component>> tooltipSupplier) {
+        return createIconToggle(initial, onClick, tooltipSupplier,
+                NewIcon.SMART_DOUBLING_LEGACY, NewIcon.SMART_DOUBLING_OFF);
+    }
+
+    /**
+     * 智能阻挡开关：关闭为灰色加红色斜杠，开启为同种配方的 A 穿墙、B 被挡住
+     */
+    public static SettingToggleButton<YesNo> createSmartBlockingToggle(boolean initial,
+                                                                       Runnable onClick,
+                                                                       Supplier<List<Component>> tooltipSupplier) {
+        return createIconToggle(initial, onClick, tooltipSupplier,
+                NewIcon.SMART_BLOCKING_ON, NewIcon.SMART_BLOCKING_OFF);
+    }
+
+    /**
+     * 行为与 {@link #createToggle} 相同，图标按开关状态换成自定义贴图
+     */
+    private static SettingToggleButton<YesNo> createIconToggle(boolean initial,
+                                                               Runnable onClick,
+                                                               Supplier<List<Component>> tooltipSupplier,
+                                                               Blitter onIcon,
+                                                               Blitter offIcon) {
+        return new SettingToggleButton<>(
+                Settings.BLOCKING_MODE,
+                initial ? YesNo.YES : YesNo.NO,
+                (btn, backwards) -> onClick.run()
+        ) {
+            @Override
+            public List<Component> getTooltipMessage() {
+                return tooltipSupplier.get();
+            }
+
+            @Override
+            protected Icon getIcon() {
+                // 只让 AE2 画底板，图标在 renderWidget 里叠上去
+                return Icon.TOOLBAR_BUTTON_BACKGROUND;
+            }
+
+            @Override
+            public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partial) {
+                super.renderWidget(guiGraphics, mouseX, mouseY, partial);
+                if (!this.visible || this.isHalfSize()) {
+                    return;
+                }
+                Blitter blitter = (getCurrentValue() == YesNo.YES ? onIcon : offIcon).copy();
+                if (!this.active) {
+                    blitter.opacity(0.5f);
+                }
+                // 与 IconButton 绘制图标时的位置和渲染状态保持一致
+                RenderSystem.disableDepthTest();
+                RenderSystem.enableBlend();
+                blitter.dest(getX(), getY()).blit(guiGraphics);
+                RenderSystem.enableDepthTest();
             }
         };
     }
