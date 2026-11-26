@@ -48,6 +48,9 @@ const float SKY_SHADOW_RADIUS = 1.20;
 const float SKY_RETURN_WIDTH = 0.45;
 const float SKY_FRONT_LIFT = 0.31;
 const float SKY_UPPER_FOLD = 0.28;
+// 阴影上方远侧弧的厚度（纹素）：SKY_CROWN_BASE_TEXELS 为弧的基础厚度，SKY_CROWN_EXTRA_TEXELS
+// 为正上方额外加厚的量。上弧过细时阴影不像被吸积盘包住，而像压在一条横带上。
+const float SKY_CROWN_BASE_TEXELS = 2.65;
 const float SKY_CROWN_EXTRA_TEXELS = 1.2;
 // 远侧吸积盘亮度比例；远侧位于黑洞后方，其光线受引力弯曲至阴影上方和下方。该比例小于 1
 // 时，两个弧形结构比近侧更窄且更暗。衰减仅取决于盘面位置，因此会在整个远侧范围内平滑
@@ -57,7 +60,7 @@ const float FAR_SIDE_BRIGHTNESS = 0.8;
 // 远侧吸积盘第二幅成像（即远侧另一面）的亮度比例。该成像经引力弯曲至阴影下方，可从阴影
 // 描边的下部透出。亮度较高时会从下方填充黑色阴影，使其不再呈现孔洞效果；降低亮度可使其
 // 在光子环下方仅形成窄边。
-const float UNDERSIDE_BRIGHTNESS = 0.45;
+const float UNDERSIDE_BRIGHTNESS = 0.36;
 
 // ---- 亮度 ----
 // 吸积盘亮度及其随半径向外衰减的幂指数；幂指数越大，内环越亮、外环越暗。
@@ -80,12 +83,13 @@ const float INNER_RISE_SPEED = 2.5;
 
 // ---- 色带 ----
 // 经过色调映射后的亮度达到相应阈值时，纹素提升至调色板的下一色阶。低于 BAND_1 的气体
-// 不绘制，因此吸积盘边缘保持硬边，可由后续通道添加描边。
+// 不绘制，因此吸积盘边缘保持硬边，可由后续通道添加描边。BAND_4、BAND_5 取得较高，使近白色
+// 只出现在最热的内环，前盘亮带保留冷、紫、暖三色的层次，而不是整条刷成白色。
 const float BAND_1 = 0.28;
 const float BAND_2 = 0.50;
 const float BAND_3 = 0.66;
-const float BAND_4 = 0.82;
-const float BAND_5 = 0.94;
+const float BAND_4 = 0.86;
+const float BAND_5 = 0.97;
 
 // ---- 调色板 ----
 // 每组色阶由外缘深色过渡至接近白色的核心色。冷色阶绘制蓝移的朝向观察者侧，暖色阶绘制
@@ -123,7 +127,6 @@ const float SPIRAL_WINDING = 2.5;
 // 可增强转动表现，但会使色块更小、更密集。
 const float DENSITY_BASE = 0.66;
 const float DENSITY_GAIN = 0.34;
-const float SKY_CLUSTER_CONTRAST = 0.16;
 // 旋转。内缘气体每隔 INNER_TURN_SECONDS 秒旋转一周，角速度向外按 (inner radius / r) 的
 // ROTATION_FALLOFF 次幂衰减，使吸积盘整体旋转、内侧快于外侧，并避免不同转速区域之间出现接缝。
 const float INNER_TURN_SECONDS = 10.0;
@@ -216,8 +219,8 @@ float angleFootprint(vec2 p) {
 
 // 计算单幅吸积盘成像的亮度（经色调映射后，x）、沿视线方向的运动方向（y，-1 表示远离观察者，
 // 1 表示朝向观察者），以及纹素是否位于吸积盘上（z）。p 为 viewedPoint 给出的盘面坐标；
-// angleTexel 和 radiusTexel 分别为极角与半径的逐纹素变化量，gain 为成像亮度比例。天空主盘使用交错排列的双纹素色簇。
-vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, bool skyPrimary) {
+// angleTexel 和 radiusTexel 分别为极角与半径的逐纹素变化量，gain 为成像亮度比例。
+vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain) {
     float r = length(p);
     // 仅使用纹素中心判定纹素是否位于吸积盘内，以形成精灵式硬边。当成像被压缩至不足一个纹素宽时，
     // span 会将判定范围扩展至最多半个纹素，使细弧保持连续，避免断裂。
@@ -262,13 +265,8 @@ vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, bool sk
     float lighting = mix(0.69, 0.90, closeness) + innerBelt * (0.22 + 0.72 * nearSide)
             + hotSector * (0.32 + 1.16 * innerBelt) + shoulder * (0.65 + 0.80 * hotSector);
     float level = 1.0 - exp(-radiance * density * beaming * lighting);
-    float grain = 0.095 * smoothstep(0.57, 0.83, gas) - 0.055 * (1.0 - smoothstep(0.20, 0.46, gas));
-    if (skyPrimary) {
-        vec2 texel = floor(gl_FragCoord.xy);
-        vec2 cluster = vec2(floor((texel.x + mod(texel.y, 2.0)) * 0.5), texel.y);
-        float midtones = smoothstep(BAND_1, BAND_2, level) * (1.0 - smoothstep(BAND_4, BAND_5, level));
-        grain += SKY_CLUSTER_CONTRAST * midtones * (hashCell(cluster, 83u) - 0.5);
-    }
+    // 气体团块对色阶的轻微推移。幅度过大时，色阶边界附近的纹素会逐个跳色，在亮带里形成零碎杂点。
+    float grain = 0.0475 * smoothstep(0.57, 0.83, gas) - 0.0275 * (1.0 - smoothstep(0.20, 0.46, gas));
     return vec3(max(level + grain, BAND_1), -diskDirection.x * motion, 1.0);
 }
 
@@ -302,7 +300,7 @@ vec4 diskColor(vec3 disk) {
 }
 
 vec4 skyUpperRim(vec2 direction, float depth, vec3 innerArc) {
-    float width = 2.65 - 0.85 * direction.x + direction.y
+    float width = SKY_CROWN_BASE_TEXELS - 0.85 * direction.x + direction.y
             + SKY_CROWN_EXTRA_TEXELS * direction.y * direction.y;
     if (depth >= width) {
         return vec4(0.0);
@@ -368,12 +366,12 @@ void main() {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    vec3 primaryDisk = diskSample(primaryPoint, primaryAngleTexel, primaryRadiusTexel, 1.0, sky);
+    vec3 primaryDisk = diskSample(primaryPoint, primaryAngleTexel, primaryRadiusTexel, 1.0);
     if (skyRear) {
         if (primaryDisk.z <= 0.0 || shadowDepth < texel) {
             vec3 innerArc = vec3(0.0);
             if (shadowDepth < 2.0 * texel) {
-                innerArc = diskSample(secondaryPoint, secondaryAngleTexel, secondaryRadiusTexel, UNDERSIDE_BRIGHTNESS, false);
+                innerArc = diskSample(secondaryPoint, secondaryAngleTexel, secondaryRadiusTexel, UNDERSIDE_BRIGHTNESS);
             }
             fragColor = skyUpperRim(vPlane / planeRadius, shadowDepth / texel, innerArc);
             return;
@@ -388,7 +386,7 @@ void main() {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
     } else {
         vec4 secondary = diskColor(diskSample(secondaryPoint, secondaryAngleTexel, secondaryRadiusTexel,
-                UNDERSIDE_BRIGHTNESS, false));
+                UNDERSIDE_BRIGHTNESS));
         fragColor = secondary.a <= 0.0 && shadowDepth < texel ? vec4(RING_COLOR, 1.0) : secondary;
     }
 }
