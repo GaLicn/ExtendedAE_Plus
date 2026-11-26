@@ -18,6 +18,7 @@ import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
@@ -193,10 +194,10 @@ public final class ModItems {
             "spatial_core",
             () -> new Item(new Item.Properties())
     );
-    // 吞噬核心。实现 Equipable 以支持右键装备到头部槽位，装备后由客户端渲染器绘制黑洞。
+    // 吞噬核心。实现 Equipable 以支持潜行右键装备到头部槽位，装备后由客户端渲染器绘制黑洞。
     public static final RegistryObject<InfinityCoreItem> INFINITY_CORE = ITEMS.register(
             "infinity_core",
-            () -> new InfinityCoreItem(new Item.Properties())
+            () -> new InfinityCoreItem(new Item.Properties().rarity(Rarity.EPIC))
     );
     public static final RegistryObject<Item> OBLIVION_SINGULARITY = ITEMS.register(
             "oblivion_singularity",
