@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" # ", "#X#", " # "],
+  "key": {
+    "#": { "item": "mysticalagriculture:inferium_essence" },
+    "X": { "item": "mysticalagriculture:infusion_crystal" }
+  },
+  "result": { "item": "minecraft:quartz", "count": 4 }
+}

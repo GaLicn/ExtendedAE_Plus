@@ -32,19 +32,8 @@ public final class AdaptiveBatchPreparation {
             return null;
         }
 
-        AdaptiveBatchInventoryCache inventoryCache = new AdaptiveBatchInventoryCache(inventory, level);
         long limit = getRepresentableBatchLimit(pattern, remainingCrafts, patternLimit, configuredLimit, learnedLimit);
-        long multiplier = limitBatchByInventory(limit, inventoryCache, perCraftInputs, Map.of());
-        if (multiplier <= 1L) {
-            return null;
-        }
-
-        if (taskCrafts.size() > 1) {
-            Map<AEKey, Long> reservedInputs = collectOtherTaskInputs(taskCrafts, pattern, inventoryCache);
-            if (!reservedInputs.isEmpty()) {
-                multiplier = limitBatchByInventory(multiplier, inventoryCache, perCraftInputs, reservedInputs);
-            }
-        }
+        long multiplier = availableCrafts(pattern, limit, perCraftInputs, taskCrafts, inventory, level);
         if (multiplier <= 1L) {
             return null;
         }
@@ -65,6 +54,16 @@ public final class AdaptiveBatchPreparation {
             return null;
         }
         return new PreparedBatch(scaledPattern, scaledInputs, scaledOutputs, scaledContainerItems, multiplier);
+    }
+
+    /** 首份已经取出，追加份数仅使用扣除其他任务预留量后的库存。 */
+    public static long availableCrafts(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
+            Map<IPatternDetails, Long> taskCrafts, ICraftingInventory inventory, Level level) {
+        var cache = new AdaptiveBatchInventoryCache(inventory, level);
+        long available = limitBatchByInventory(limit, cache, perCraftInputs, Map.of());
+        if (available <= 1 || taskCrafts.size() <= 1) return available;
+        var reserved = collectOtherTaskInputs(taskCrafts, pattern, cache);
+        return reserved.isEmpty() ? available : limitBatchByInventory(available, cache, perCraftInputs, reserved);
     }
 
     private static long getRepresentableBatchLimit(IPatternDetails pattern, long remainingCrafts,
@@ -165,7 +164,7 @@ public final class AdaptiveBatchPreparation {
         return result;
     }
 
-    private static boolean reserveAdditionalInputs(ICraftingInventory inventory,
+    public static boolean reserveAdditionalInputs(ICraftingInventory inventory,
             Map<AEKey, Long> perCraftInputs, long copies) {
         KeyCounter extracted = new KeyCounter();
         try {

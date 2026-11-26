@@ -5,12 +5,15 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import appeng.crafting.execution.CraftingCpuHelper;
 import appeng.crafting.inv.ListCraftingInventory;
 import appeng.crafting.pattern.AECraftingPattern;
+import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.content.matrix.HybridCoreBlockEntity;
+import com.extendedae_plus.content.matrix.supermatrix.MatrixToolBatch;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCluster;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixWallBlockEntity;
 import com.extendedae_plus.init.ModBlocks;
@@ -22,18 +25,22 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GlobalTestReporter;
 import net.minecraft.gametest.framework.JUnitLikeTestReporter;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.Nullable;
 
 import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -82,6 +89,97 @@ public class WornToolGameTests {
         fixture.assertStock(ItemStack.EMPTY, 1, 2);
         require(fixture.extract() == null, "水晶损毁后仍能取料");
         fixture.assertStock(ItemStack.EMPTY, 1, 2);
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void toolBatchStopsAtActualBreak(GameTestHelper helper) {
+        var crystal = item("mysticalagriculture:infusion_crystal");
+        var fixture = new MatrixRecipe(helper, "worn_tool_test:prudentium_essence", essenceGrid(crystal), true);
+        fixture.seedStock(damaged(crystal, crystal.getMaxDamage() - 2), 10);
+        require(fixture.assertBatch(10, 3, 3) == null, "水晶耗尽后仍登记了返还物");
+        require(fixture.stock.list.get(AEItemKey.of(fixture.grid[1])) == 28, "水晶损毁后仍扣除了后续精华");
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void toolBatchPreservesMultiStackDelivery(GameTestHelper helper) {
+        var crystal = item("mysticalagriculture:infusion_crystal");
+        var fixture = new MatrixRecipe(helper, "worn_tool_test:multi_output", essenceGrid(crystal), true);
+        fixture.seedStock(damaged(crystal, 7), 20);
+        require(AEItemKey.of(damaged(crystal, 27)).equals(fixture.assertBatch(40, 20, 80)),
+                "库存只够 20 份时水晶的最终磨损值错误");
+        require(contents(fixture.stock.list).isEmpty(), "实际扣料与可供执行的 20 份不符");
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void toolBatchPreservesEnchantedCrystal(GameTestHelper helper) {
+        var crystal = item("mysticalagriculture:infusion_crystal");
+        crystal.enchant(Enchantments.UNBREAKING, 2);
+        var fixture = new MatrixRecipe(helper, "worn_tool_test:prudentium_essence", essenceGrid(crystal), true);
+        fixture.seedStock(damaged(crystal, 7), 10);
+        var returned = fixture.assertBatch(10, 10, 10);
+        require(returned != null, "耐久充足的附魔水晶未返还");
+        int damage = returned.toStack().getDamageValue();
+        require(damage >= 7 && damage <= 17 && returned.equals(AEItemKey.of(damaged(crystal, damage))),
+                "附魔水晶的磨损超出十次使用范围或其他物品数据发生变化");
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void matrixSharesSlotsAcrossRunningJobs(GameTestHelper helper) {
+        var crystal = item("mysticalagriculture:infusion_crystal");
+        var fixture = new MatrixRecipe(helper, "worn_tool_test:prudentium_essence", essenceGrid(crystal), true);
+        var coalGrid = new ItemStack[9];
+        Arrays.setAll(coalGrid, slot -> new ItemStack(Items.COAL));
+        var coal = new MatrixRecipe(helper, "minecraft:coal_block", coalGrid, false);
+        var matrix = fixture.matrix;
+        fixture.seedStock(crystal, 1);
+        require(matrix.pushPattern(fixture.strict, fixture.extract()), "矩阵未接受单份工具任务");
+        coal.queueScaled(matrix, 500);
+        matrix.tick(1);
+        require(matrix.getAvailableExecutions() == 11, "运行中的 500 份普通合成和单份工具任务未占用 501 个槽位");
+
+        fixture.seedStock(damaged(crystal, 12), 7);
+        fixture.dispatchBatch(7, 7, 7);
+        fixture.seedStock(damaged(crystal, 50), 10);
+        fixture.dispatchBatch(10, 4, 4);
+        require(matrix.getAvailableExecutions() == 0, "同一核心并发的两笔工具批未占满剩余 11 个槽位");
+        fixture.seedStock(damaged(crystal, 80), 1);
+        var refused = fixture.extract();
+        var before = Arrays.stream(refused).map(WornToolGameTests::contents).toList();
+        require(!matrix.pushPattern(fixture.strict, refused)
+                && before.equals(Arrays.stream(refused).map(WornToolGameTests::contents).toList()), "满载矩阵仍接收或扣除了输入");
+        coal.queueScaled(matrix, 512);
+        matrix.tick(9);
+        require(matrix.getAvailableExecutions() == 501, "普通合成完成后未正确释放槽位");
+        matrix.tick(1);
+        require(matrix.getAvailableExecutions() == 0, "已排队的普通任务未按剩余容量开工");
+        matrix.tick(9);
+        matrix.tick(1);
+        require(fixture.stock.list.get(coal.output) == 1001, "工具批占用期间，普通队列第二批应交付 501 份");
+
+        var host = matrix.getCore();
+        var saved = host.saveWithoutMetadata();
+        var entries = saved.getList("toolBatches", Tag.TAG_COMPOUND);
+        require(entries.size() == 2, "同一核心的两笔工具批未独立保存");
+        var legacy = saved.copy();
+        legacy.remove("toolBatches");
+        legacy.merge(entries.getCompound(0));
+        var formerHost = new SuperAssemblerMatrixWallBlockEntity(host.getBlockPos(), host.getBlockState());
+        formerHost.setLevel(fixture.level);
+        formerHost.loadTag(legacy);
+        require(formerHost.saveWithoutMetadata().getList("toolBatches", Tag.TAG_COMPOUND).size() == 1,
+                "旧存档中的一笔工具批未完整迁移");
+        var reformed = new SuperAssemblerMatrixCluster(host.getBlockPos(), host.getBlockPos().above());
+        reformed.addPart(host);
+        reformed.addPart(formerHost);
+        reformed.addPart(matrix.getPatternCores().get(0));
+        require(reformed.getAvailableExecutions() == 512 - 11 - 7, "结构重组后遗漏了非主核心保留的工具批");
+        legacy.putLong("toolBatchReadyAt", fixture.level.getGameTime());
+        formerHost.loadTag(legacy);
+        require(reformed.getAvailableExecutions() == 512 - 11, "已到交付时间的旧工具批仍然占用并行");
         helper.succeed();
     }
 
@@ -338,6 +436,60 @@ public class WornToolGameTests {
 
         KeyCounter[] extract() {
             return CraftingCpuHelper.extractPatternInputs(strict, stock, level, new KeyCounter(), new KeyCounter());
+        }
+
+        void queueScaled(SuperAssemblerMatrixCluster target, int crafts) {
+            stock.insert(AEItemKey.of(grid[0]), 9L * crafts, Actionable.MODULATE);
+            var scaled = new ScaledMolecularAssemblerPattern(strict, crafts);
+            var inputs = CraftingCpuHelper.extractPatternInputs(scaled, stock, level, new KeyCounter(), new KeyCounter());
+            require(inputs != null && target.pushPattern(scaled, inputs), "矩阵未接收倍率样板");
+        }
+
+        @Nullable AEItemKey dispatchBatch(int requested, int expectedCrafts, int outputCount) {
+            var outputs = new KeyCounter();
+            var remainders = new KeyCounter();
+            var inputs = CraftingCpuHelper.extractPatternInputs(strict, stock, level, outputs, remainders);
+            require(inputs != null, "CPU 未能提取批次的第一份材料");
+            remainders.set(AEItemKey.of(Items.STICK), 0);
+            var offer = MatrixToolBatch.offer((StrictMolecularAssemblerPattern) strict, inputs, stock,
+                    outputs, remainders, requested, Map.of(strict, (long) requested), Long::longValue, output);
+            require(offer != null, "批次未能识别实际使用的水晶");
+            var host = matrix.getCore();
+            host.setCore(true);
+            host.eap$setSuperMatrixCluster(matrix);
+            int accepted = host.pushWithToolBatch(offer, () -> host.pushPattern(strict, inputs));
+            require(accepted == expectedCrafts && Arrays.stream(inputs).allMatch(KeyCounter::isEmpty),
+                    "发配的逻辑份数或首份材料的扣除结果错误");
+            require(contents(outputs).equals(Map.of(output, (long) outputCount)), "CPU 登记的批次产物总量错误");
+            var finalKey = remainders.getFirstKey(AEItemKey.class);
+            require(contents(remainders).equals(finalKey == null ? Map.of() : Map.of(finalKey, 1L)),
+                    "CPU 登记了多余的水晶或其他返还物");
+            return finalKey;
+        }
+
+        @Nullable AEItemKey assertBatch(int requested, int expectedCrafts, int outputCount) {
+            var finalKey = dispatchBatch(requested, expectedCrafts, outputCount);
+            var host = matrix.getCore();
+            var saved = host.saveWithoutMetadata();
+            var restored = new SuperAssemblerMatrixWallBlockEntity(host.getBlockPos(), host.getBlockState());
+            restored.loadTag(saved);
+            var pending = restored.saveWithoutMetadata().getList("toolBatches", Tag.TAG_COMPOUND)
+                    .getCompound(0).getList("toolBatchReturns", Tag.TAG_COMPOUND);
+            require(new GenericStack(output, outputCount).equals(GenericStack.readTag(pending.getCompound(1))),
+                    "存档恢复后待交付的产物数量错误");
+            var drops = new ArrayList<ItemStack>();
+            restored.addAdditionalDrops(level, host.getBlockPos(), drops);
+            var dropped = new KeyCounter();
+            for (var stack : drops) dropped.add(AEItemKey.of(stack), stack.getCount());
+            var expected = new KeyCounter();
+            expected.add(output, outputCount);
+            if (finalKey != null) expected.add(finalKey, 1);
+            require(contents(dropped).equals(contents(expected)), "拆除恢复后的核心未能返还全部物品");
+            restored.clearContent();
+            drops.clear();
+            restored.addAdditionalDrops(level, host.getBlockPos(), drops);
+            require(drops.isEmpty(), "清空后的核心重复交付了物品");
+            return finalKey;
         }
 
         void assertRejected(ItemStack candidate, boolean rawAccepts) {
