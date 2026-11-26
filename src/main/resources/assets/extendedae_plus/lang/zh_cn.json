@@ -99,6 +99,12 @@
   "tooltip.extendedae_plus.infinity_core.singularity": "§7— 头顶将具象化出§5绝对黑暗的奇点。§7",
   "tooltip.extendedae_plus.infinity_core.night_sky": "§7— 夜幕降临，§9天穹将为之撕裂。§7",
   "tooltip.extendedae_plus.infinity_core.description": "§d“绝对存储的雏形。在它面前，时间与空间不过是可以随意揉捏的玩具。”§r",
+  "tooltip.extendedae_plus.infinity_core.toggle": "§e右键切换黑洞显示模式",
+  "tooltip.extendedae_plus.infinity_core.mode": "§7当前模式：%s",
+  "tooltip.extendedae_plus.infinity_core.mode.both": "§a天空与头顶",
+  "tooltip.extendedae_plus.infinity_core.mode.sky": "§b仅天空",
+  "tooltip.extendedae_plus.infinity_core.mode.head": "§d仅头顶",
+  "tooltip.extendedae_plus.infinity_core.mode.changed": "§7黑洞显示模式：%s",
   
   "extendedae_plus.tooltip.swap_processing_outputs": "主副切换",
   "extendedae_plus.tooltip.restore_processing_ratio": "恢复比例",

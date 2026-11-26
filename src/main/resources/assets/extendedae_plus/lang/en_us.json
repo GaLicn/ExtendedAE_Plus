@@ -101,6 +101,12 @@
   "tooltip.extendedae_plus.infinity_core.singularity": "§7— A singularity of §5absolute darkness§7 manifests above your head.",
   "tooltip.extendedae_plus.infinity_core.night_sky": "§7— At nightfall, the §9firmament will split§7 around it.",
   "tooltip.extendedae_plus.infinity_core.description": "§d\"The nascent form of absolute storage. Before it, time and space are toys to be kneaded at will.\"§r",
+  "tooltip.extendedae_plus.infinity_core.toggle": "§eRight-click to switch black-hole display mode",
+  "tooltip.extendedae_plus.infinity_core.mode": "§7Current mode: %s",
+  "tooltip.extendedae_plus.infinity_core.mode.both": "§aSky and above head",
+  "tooltip.extendedae_plus.infinity_core.mode.sky": "§bSky only",
+  "tooltip.extendedae_plus.infinity_core.mode.head": "§dAbove head only",
+  "tooltip.extendedae_plus.infinity_core.mode.changed": "§7Black-hole display mode: %s",
   
   "extendedae_plus.tooltip.swap_processing_outputs": "Swap Primary/Secondary Outputs",
   "extendedae_plus.tooltip.restore_processing_ratio": "Restore Simplified Ratio",

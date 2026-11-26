@@ -1,6 +1,9 @@
 package com.extendedae_plus.client;
 
 import com.extendedae_plus.ExtendedAEPlus;
+import com.extendedae_plus.compat.CuriosInfinityCoreLocator;
+import com.extendedae_plus.items.InfinityCoreItem;
+import com.extendedae_plus.util.ModCheckUtils;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -17,6 +20,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -121,11 +125,18 @@ public final class BlackHoleSkyRenderer {
             return;
         }
 
+        if (!ModCheckUtils.isLoaded(ModCheckUtils.MODID_CURIOS) || minecraft.player == null) {
+            return;
+        }
         // 随星空淡入，随降雨淡出。
         float partialTick = event.getPartialTick();
         float visibility = Mth.clamp(level.getStarBrightness(partialTick) * 2.0F, 0.0F, 1.0F)
                 * (1.0F - level.getRainLevel(partialTick));
-        if (visibility <= 0.001F || !ensureModel()) {
+        if (visibility <= 0.001F) {
+            return;
+        }
+        ItemStack core = CuriosInfinityCoreLocator.find(minecraft.player);
+        if (core.isEmpty() || !InfinityCoreItem.rendersSky(core) || !ensureModel()) {
             return;
         }
 

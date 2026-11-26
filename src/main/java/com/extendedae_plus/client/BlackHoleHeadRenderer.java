@@ -1,6 +1,7 @@
 package com.extendedae_plus.client;
 
 import com.extendedae_plus.init.ModItems;
+import com.extendedae_plus.items.InfinityCoreItem;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
@@ -61,6 +62,9 @@ public final class BlackHoleHeadRenderer implements ICurioRenderer {
             float ageInTicks,
             float netHeadYaw,
             float headPitch) {
+        if (!InfinityCoreItem.rendersHead(stack)) {
+            return;
+        }
         if (!(renderLayerParent.getModel() instanceof HeadedModel headedModel)) {
             return;
         }
