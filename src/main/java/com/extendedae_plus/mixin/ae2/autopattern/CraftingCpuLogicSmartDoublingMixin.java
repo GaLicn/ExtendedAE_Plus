@@ -11,10 +11,15 @@ import appeng.me.service.CraftingService;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor;
+import com.extendedae_plus.config.ModConfigs;
+import com.extendedae_plus.content.matrix.supermatrix.MatrixToolBatch;
+import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixBlockEntity;
 import com.extendedae_plus.util.VirtualCraftingHelper;
+import com.extendedae_plus.util.crafting.StrictMolecularAssemblerPattern;
 import com.extendedae_plus.util.smartDoubling.AdaptiveBatchLimitTracker;
 import com.extendedae_plus.util.smartDoubling.CpuBatchDispatch;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.world.level.Level;
@@ -35,19 +40,53 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
     @Shadow @Final private CraftingCPUCluster cluster;
     @Unique private final AdaptiveBatchLimitTracker eap$rounds = new AdaptiveBatchLimitTracker();
     @Unique @Nullable private CpuBatchDispatch eap$batch;
+    @Unique @Nullable private MatrixToolBatch eap$toolBatch;
+    @Unique private int eap$remainingDispatches;
+    @Unique private boolean eap$dispatchingTool;
+    @Unique private long eap$acceptedCopies;
+
+    @Inject(method = "executeCrafting", at = @At("HEAD"))
+    private void eap$beginDispatch(int maxPatterns, CraftingService service, IEnergyService energy, Level level,
+            CallbackInfoReturnable<Integer> cir) {
+        this.eap$remainingDispatches = maxPatterns;
+        this.eap$dispatchingTool = false;
+    }
+
+    // 当前任务完成时 CPU 直接进入下一项，外层迭代也须检查本轮剩余额度。
+    @ModifyExpressionValue(method = "executeCrafting", at = @At(value = "INVOKE",
+            target = "Ljava/util/Iterator;hasNext()Z", ordinal = 0))
+    private boolean eap$hasDispatchCapacity(boolean hasNext) {
+        return hasNext && (!this.eap$dispatchingTool || this.eap$remainingDispatches > 0);
+    }
 
     @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",
             target = "Lappeng/crafting/execution/CraftingCpuHelper;extractPatternInputs(Lappeng/api/crafting/IPatternDetails;Lappeng/crafting/inv/ICraftingInventory;Lnet/minecraft/world/level/Level;Lappeng/api/stacks/KeyCounter;Lappeng/api/stacks/KeyCounter;)[Lappeng/api/stacks/KeyCounter;"))
     private KeyCounter[] eap$takeOneCraft(IPatternDetails pattern, ICraftingInventory inventory, Level level,
             KeyCounter outputs, KeyCounter containers, Operation<KeyCounter[]> original) {
-        KeyCounter[] one = original.call(pattern, inventory, level, outputs, containers);
         this.eap$batch = null;
+        this.eap$toolBatch = null;
+        this.eap$acceptedCopies = 1;
+        var toolPattern = pattern instanceof StrictMolecularAssemblerPattern strict
+                && ModConfigs.SMART_SCALING_CYCLE_BATCHING_ENABLE.get() && strict.hasReusableToolInput() ? strict : null;
+        if (toolPattern != null) this.eap$dispatchingTool = true;
+        if (this.eap$dispatchingTool && this.eap$remainingDispatches <= 0) return null;
+
+        KeyCounter[] one = original.call(pattern, inventory, level, outputs, containers);
         if (one != null && this.job != null) {
             var job = (ExecutingCraftingJobAccessor) (Object) this.job;
             var finalOutput = job.eap$getFinalOutput();
-            this.eap$batch = CpuBatchDispatch.start(pattern, one, outputs, containers, inventory, level,
-                    job.eap$getTasks(), ExecutingCraftingJobTaskProgressAccessor::eap$getValue,
-                    finalOutput == null ? null : finalOutput.what());
+            var tasks = job.eap$getTasks();
+            if (toolPattern != null) {
+                var task = tasks.get(pattern);
+                if (task != null && !containers.isEmpty()) {
+                    this.eap$toolBatch = MatrixToolBatch.offer(toolPattern, one, inventory, outputs, containers,
+                            Math.min(task.eap$getValue(), this.eap$remainingDispatches), tasks,
+                            ExecutingCraftingJobTaskProgressAccessor::eap$getValue, finalOutput == null ? null : finalOutput.what());
+                }
+            } else {
+                this.eap$batch = CpuBatchDispatch.start(pattern, one, outputs, containers, inventory, level,
+                        tasks, ExecutingCraftingJobTaskProgressAccessor::eap$getValue, finalOutput == null ? null : finalOutput.what());
+            }
         }
         return one;
     }
@@ -72,13 +111,26 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
             target = "Lappeng/api/networking/crafting/ICraftingProvider;pushPattern(Lappeng/api/crafting/IPatternDetails;[Lappeng/api/stacks/KeyCounter;)Z"))
     private boolean eap$pushBatch(ICraftingProvider provider, IPatternDetails pattern, KeyCounter[] inputs,
             Operation<Boolean> original) {
-        var batch = this.eap$batch;
-        if (batch == null) {
-            return VirtualCraftingHelper.withDispatch(this.cluster, pattern, 1, () -> original.call(provider, pattern, inputs));
+        if (this.eap$toolBatch != null && provider instanceof SuperAssemblerMatrixBlockEntity matrix) {
+            int crafts = matrix.pushWithToolBatch(this.eap$toolBatch, () -> VirtualCraftingHelper.withDispatch(
+                    this.cluster, pattern, 1, () -> original.call(provider, pattern, inputs)));
+            this.eap$remainingDispatches -= crafts;
+            if (crafts > 0) this.eap$acceptedCopies = crafts;
+            return crafts > 0;
         }
-        boolean accepted = batch.push((scaled, held) -> VirtualCraftingHelper.withDispatch(this.cluster, pattern,
-                batch.copies(), () -> original.call(provider, scaled, held)));
-        batch.recordResult(this.eap$rounds, provider, accepted);
+        var batch = this.eap$batch;
+        boolean accepted;
+        if (batch == null) {
+            accepted = VirtualCraftingHelper.withDispatch(this.cluster, pattern, 1, () -> original.call(provider, pattern, inputs));
+        } else {
+            accepted = batch.push((scaled, held) -> VirtualCraftingHelper.withDispatch(this.cluster, pattern,
+                    batch.copies(), () -> original.call(provider, scaled, held)));
+            batch.recordResult(this.eap$rounds, provider, accepted);
+        }
+        if (accepted) {
+            this.eap$remainingDispatches--;
+            this.eap$acceptedCopies = batch == null ? 1 : batch.copies();
+        }
         return accepted;
     }
 
@@ -86,12 +138,13 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
             target = "Lappeng/crafting/execution/ExecutingCraftingJob$TaskProgress;value:J",
             opcode = Opcodes.GETFIELD, ordinal = 1))
     private long eap$subtractAcceptedCopies(long previous) {
-        return this.eap$batch == null ? previous : previous - (this.eap$batch.copies() - 1);
+        return previous - (this.eap$acceptedCopies - 1);
     }
 
-    @Inject(method = "executeCrafting", at = @At("RETURN"))
-    private void eap$releaseInputs(int maxPatterns, CraftingService service, IEnergyService energy, Level level,
-            CallbackInfoReturnable<Integer> cir) {
+    @ModifyReturnValue(method = "executeCrafting", at = @At("RETURN"))
+    private int eap$finishDispatch(int pushedPatterns, int maxPatterns) {
         this.eap$batch = null;
+        this.eap$toolBatch = null;
+        return Math.max(pushedPatterns, maxPatterns - this.eap$remainingDispatches);
     }
 }

@@ -21,6 +21,12 @@ public final class AdaptiveBatchPreparation {
     static long availableCopies(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
             ICraftingInventory inventory, Level level, Map<IPatternDetails, Long> taskCrafts) {
         if (perCraftInputs.isEmpty()) return 1;
+        return availableCrafts(pattern, limit, perCraftInputs, taskCrafts, inventory, level);
+    }
+
+    /** 首份材料已被提取，追加份数仅使用扣除其他任务预留量后的库存。 */
+    public static long availableCrafts(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
+            Map<IPatternDetails, Long> taskCrafts, ICraftingInventory inventory, Level level) {
         if (limit <= 1) return 1;
         AdaptiveBatchInventoryCache inventoryCache = new AdaptiveBatchInventoryCache(inventory, level);
         long multiplier = limitBatchByInventory(limit, inventoryCache, perCraftInputs, Map.of());
@@ -180,7 +186,7 @@ public final class AdaptiveBatchPreparation {
         return result;
     }
 
-    private static boolean reserveAdditionalInputs(ICraftingInventory inventory,
+    public static boolean reserveAdditionalInputs(ICraftingInventory inventory,
             Map<AEKey, Long> perCraftInputs, long copies) {
         KeyCounter extracted = new KeyCounter();
         try {

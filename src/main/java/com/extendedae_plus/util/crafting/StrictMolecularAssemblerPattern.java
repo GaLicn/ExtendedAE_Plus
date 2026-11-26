@@ -36,7 +36,7 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
     /** 首次查询时才计算：供应者补查每次都会临时包装样板，不必为它跑配方返还计算。 */
     private @Nullable Boolean sequentialCrafting;
     private boolean allowScaling = true;
-    private int multiplierLimit = DEFAULT_SUPER_MATRIX_BATCH_SIZE;
+    private int multiplierLimit;
 
     private StrictMolecularAssemblerPattern(IMolecularAssemblerSupportedPattern delegate) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
@@ -123,6 +123,24 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
         return this.allowScaling && !this.sequentialCrafting;
     }
 
+    /** 返回可独立复用的单格工具位置，多个格位共享同一压缩输入时保留逐份发配。 */
+    public int getReusableToolSlot(AEItemKey returned) {
+        if (this.allowScaling) {
+            for (var input : this.strictInputs) {
+                if (input.matchesReusableTool(returned)) return input.slot;
+            }
+        }
+        return -1;
+    }
+
+    public boolean hasReusableToolInput() {
+        if (!this.allowScaling) return false;
+        for (var input : this.strictInputs) {
+            if (input.reusableTool.get() != null) return true;
+        }
+        return false;
+    }
+
     @Override
     public void eap$setAllowScaling(boolean allow) {
         this.allowScaling = allow;
@@ -130,12 +148,17 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
 
     @Override
     public int eap$getMultiplierLimit() {
-        return this.multiplierLimit;
+        return this.multiplierLimit > 0 ? this.multiplierLimit : DEFAULT_SUPER_MATRIX_BATCH_SIZE;
+    }
+
+    /** 耐久工具的默认批量由 CPU 和矩阵的可用并行数决定，显式倍率限制仍然生效。 */
+    public int getToolBatchLimit() {
+        return this.multiplierLimit > 0 ? this.multiplierLimit : Integer.MAX_VALUE;
     }
 
     @Override
     public void eap$setMultiplierLimit(int limit) {
-        this.multiplierLimit = limit <= 0 ? DEFAULT_SUPER_MATRIX_BATCH_SIZE : limit;
+        this.multiplierLimit = limit;
     }
 
     @Override
