@@ -4,7 +4,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import org.joml.Vector3f;
 
 /**
- * 黑洞着色器的相机，即 black_hole_geodesic.glsl 声明的四个 uView* uniform。
+ * 平滑透镜与像素贴片共用的黑洞相机参数。
  *
  * <p>坐标系固定在黑洞上，吸积盘位于其 xz 平面内。头部黑洞的盘面与地面平行，故其坐标轴就是世界
  * 坐标轴；天空中的黑洞则从无穷远处以固定角度观看，坐标轴可任取，见 {@link #farAway}。</p>
@@ -26,7 +26,7 @@ record BlackHoleView(Vector3f direction, float distance, Vector3f right, Vector3
                 new Vector3f(1.0F, 0.0F, 0.0F), new Vector3f(0.0F, cos, -sin));
     }
 
-    /** 写入引入 black_hole_geodesic.glsl 的着色器；每次绘制前都须调用。 */
+    /** 每次绘制前向当前着色器写入观察方向、距离和像平面基向量。 */
     void apply(ShaderInstance shader) {
         shader.safeGetUniform("uViewDirection").set(direction);
         shader.safeGetUniform("uViewDistance").set(distance);

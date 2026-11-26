@@ -107,7 +107,7 @@
   "tooltip.extendedae_plus.infinity_core.mode.sky": "§bSky only",
   "tooltip.extendedae_plus.infinity_core.mode.head": "§dAbove head only",
   "tooltip.extendedae_plus.infinity_core.mode.changed": "§7Black-hole display mode: %s",
-  
+
   "extendedae_plus.tooltip.swap_processing_outputs": "Swap Primary/Secondary Outputs",
   "extendedae_plus.tooltip.restore_processing_ratio": "Restore Simplified Ratio",
 
@@ -251,6 +251,7 @@
   "config.extendedae_plus.option.state_on": "On",
   "config.extendedae_plus.option.state_off": "Off",
   "config.extendedae_plus.option.showEncoderPatternPlayer": "Show Encoded Pattern Player",
+  "config.extendedae_plus.option.blackHoleMoonPhaseStyles": "Alternate Pixel and Realistic Black Holes by Moon Phase",
   "config.extendedae_plus.option.patternTerminalShowSlotsDefault": "Pattern Terminal Show Slots By Default",
   "config.extendedae_plus.option.extendedPatternProviderShowScalingControls": "Show Pattern Scaling Controls in Extended Pattern Provider",
   "config.extendedae_plus.option.uniqueProviderAutoUploadEnable": "Upload Directly on Unique Provider Match After Encoding",
