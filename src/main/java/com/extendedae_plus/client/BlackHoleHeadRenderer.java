@@ -24,12 +24,11 @@ import top.theillusivec4.curios.api.client.ICurioRenderer;
 /**
  * 把吞噬核心装备到头部槽位时，在头顶位置登记一个黑洞。
  *
- * <p>本类负责计算黑洞的世界坐标，并交由 {@link BlackHoleLensRenderer} 在场景渲染完成后以屏幕空间
- * 后处理重采样已渲染场景。二维贴片只能覆盖屏幕图像，无法扭曲其后方的地形与实体，因而不能完整表现
- * 引力透镜效果。</p>
+ * <p>本类计算黑洞的世界坐标，并交由 {@link BlackHoleLensRenderer} 在场景渲染后绘制。像素样式
+ * 直接绘制在中心深度，平滑样式通过屏幕空间后处理折射后方的地形与实体。</p>
  *
- * <p>黑洞是悬在头顶的立体对象，吸积盘与地面平行，透镜通道根据相机的真实位置追踪光线成像。观察
- * 位置变化时可见吸积盘的不同侧面；从下方观察时画面上下翻转；挡在黑洞前方的方块与实体会遮挡它。</p>
+ * <p>吸积盘与地面平行，相机位置决定可见盘面及其开合角度。位于黑洞前方的方块与实体通过深度测试
+ * 遮挡黑洞。</p>
  */
 public final class BlackHoleHeadRenderer implements ICurioRenderer {
 

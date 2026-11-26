@@ -1,13 +1,14 @@
 package com.extendedae_plus.client;
 
+import com.extendedae_plus.config.ModConfig;
 import net.minecraft.client.renderer.ShaderInstance;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 像素风格黑洞的故障时间表。
  *
- * <p>像素风格黑洞在故障期间呈现画面撕裂效果。故障会在像素黑洞与原版平滑黑洞之间切换，保持一段
- * 时间后再恢复月相对应的主样式。样式替换按故障进度逐条带进行，条带与撕裂的计算见
- * black_hole_glitch.glsl。</p>
+ * <p>默认仅在像素盘面内部产生短暂的条带错位。启用月相样式后，故障可在像素与平滑样式之间逐条带
+ * 过渡，随后恢复月相对应的主样式。条带的计算见 black_hole_glitch.glsl。</p>
  *
  * <p>时间表仅取决于着色器时间，因此可按帧直接计算，无需保存状态。渲染器可据此跳过当前帧不可见
  * 的黑洞，避免无效绘制；故障不会改变黑洞的空间位置。</p>
@@ -37,6 +38,7 @@ final class BlackHoleGlitch {
      */
     record State(boolean bursting, float smoothShare) {
         static final State PIXELATED = new State(false, 0.0F);
+        static final State PIXEL_GLITCH = new State(true, 0.0F);
         static final State SMOOTH = new State(false, 1.0F);
 
         /** 写入 black_hole_glitch.glsl 声明的 uniform；引入该文件的着色器每次绘制前都须调用。 */
@@ -48,19 +50,19 @@ final class BlackHoleGlitch {
         }
     }
 
-    static State at(float time) {
+    private static State patternAt(float time, boolean alternateStyles) {
         int window = (int) Math.floor(time / WINDOW_SECONDS);
         if (hash(window, 1, 223) >= CHANCE) {
             return State.PIXELATED;
         }
-        boolean switching = hash(window, 2, 239) < SWITCH_CHANCE;
+        boolean switching = alternateStyles && hash(window, 2, 239) < SWITCH_CHANCE;
         float length = span(switching);
         float since = sinceStart(time, window, switching);
         if (since < 0.0F || since > length) {
             return State.PIXELATED;
         }
         if (!switching) {
-            return new State(true, 0.0F);
+            return State.PIXEL_GLITCH;
         }
         // 第一次故障中平滑黑洞逐条带接管，第二次故障中逐条带交还。
         if (since < BURST_SECONDS) {
@@ -73,14 +75,22 @@ final class BlackHoleGlitch {
     }
 
     /**
-     * 根据月相决定主样式；偶数月相以像素黑洞为主，奇数月相以真实黑洞为主。
+     * 选择当前帧可绘制的样式。仅在启用月相切换且平滑着色器可用时允许显示平滑样式。
      *
      * @param time      着色器时间，单位为秒
      * @param moonPhase 当前月相编号，范围为 0 至 7
+     * @param hasPixelShader 像素着色器是否加载成功
+     * @param hasSmoothShader 平滑着色器是否加载成功
+     * @return 当前故障状态，无可用样式时返回 null
      */
-    static State at(float time, int moonPhase) {
-        State state = at(time);
-        if ((moonPhase & 1) == 0) {
+    @Nullable
+    static State at(float time, int moonPhase, boolean hasPixelShader, boolean hasSmoothShader) {
+        boolean alternateStyles = hasSmoothShader && ModConfig.INSTANCE.blackHoleMoonPhaseStyles;
+        if (!hasPixelShader) {
+            return alternateStyles ? State.SMOOTH : null;
+        }
+        State state = patternAt(time, alternateStyles);
+        if (!alternateStyles || (moonPhase & 1) == 0) {
             return state;
         }
         return new State(state.bursting(), 1.0F - state.smoothShare());

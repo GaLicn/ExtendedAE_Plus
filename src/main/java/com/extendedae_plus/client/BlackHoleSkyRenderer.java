@@ -40,10 +40,6 @@ import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 @Mod.EventBusSubscriber(modid = ExtendedAEPlus.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class BlackHoleSkyRenderer {
 
-    // 黑洞的绘制风格：true 为像素风格（先绘制离屏像素精灵，再贴到天空），部分故障会临时切换到
-    // 原版平滑风格，见 BlackHoleGlitch；false 则始终为原版平滑风格。
-    static final boolean USE_PIXELATED_SHADER = true;
-
     // 黑洞位置在午夜（正北方向）的仰角。随星空转动，故黄昏自东北升起、黎明自西北落下。
     private static final float MIDNIGHT_ELEVATION_DEGREES = 50.0F;
     // 黑洞位置处于 LevelRenderer.renderSky 随时角转动的坐标系内。故障只改变渲染样式，不改变此位置。
@@ -66,7 +62,7 @@ public final class BlackHoleSkyRenderer {
     private static final BlackHoleView PIXEL_VIEW = BlackHoleView.farAway(PIXEL_DISK_TILT_DEGREES);
     private static final BlackHoleView REAL_VIEW = BlackHoleView.farAway(REAL_DISK_TILT_DEGREES);
     // 天空贴片半宽与半高，单位为阴影半径。必须与 black_hole.fsh 中的 PLANE_HALF_EXTENT 一致；
-    // 像素精灵也按此范围绘制，贴片着色器则由精灵的纹素数推得这一范围。
+    // 两种风格按相同的平面范围对齐故障条带。
     private static final float PLANE_HALF_WIDTH = 7.0F;
     private static final float PLANE_HALF_HEIGHT = 4.0F;
     private static final float PIXEL_STAMP_HALF_WIDTH = 4.0F;
@@ -83,7 +79,6 @@ public final class BlackHoleSkyRenderer {
 
     @Nullable
     private static ShaderInstance smoothShader;
-    // 像素风格贴片着色器，把离屏精灵贴到天空上。
     @Nullable
     private static ShaderInstance pixelatedShader;
     @Nullable
@@ -101,7 +96,7 @@ public final class BlackHoleSkyRenderer {
         pixelatedShader = shaderInstance;
     }
 
-    /** 供头部黑洞复用同一份贴片着色器，把它自己的像素精灵贴到屏幕上。 */
+    /** 天空与头部黑洞共用的像素贴片着色器。 */
     @Nullable
     static ShaderInstance pixelatedShader() {
         return pixelatedShader;
@@ -117,7 +112,7 @@ public final class BlackHoleSkyRenderer {
         ClientLevel level = minecraft.level;
         Camera camera = event.getCamera();
         if (level == null
-                || (USE_PIXELATED_SHADER ? pixelatedShader : smoothShader) == null
+                || (pixelatedShader == null && smoothShader == null)
                 || !camera.isInitialized()
                 || level.dimension() != Level.OVERWORLD
                 || level.effects().skyType() != DimensionSpecialEffects.SkyType.NORMAL
@@ -195,9 +190,11 @@ public final class BlackHoleSkyRenderer {
             return;
         }
         // 两种风格按条带比例混合；仅绘制当前帧占比大于零的风格，避免渲染不可见的黑洞。
-        BlackHoleGlitch.State glitch = USE_PIXELATED_SHADER
-                ? BlackHoleGlitch.at(time, moonPhase)
-                : BlackHoleGlitch.State.SMOOTH;
+        BlackHoleGlitch.State glitch = BlackHoleGlitch.at(time, moonPhase,
+                pixelatedShader != null && BlackHolePixelSprite.shadersAvailable(), smoothShader != null);
+        if (glitch == null) {
+            return;
+        }
 
         BlackHoleGlState state = BlackHoleGlState.capture();
         try {
@@ -208,7 +205,6 @@ public final class BlackHoleSkyRenderer {
 
             ShaderInstance pixelated = pixelatedShader;
             if (glitch.smoothShare() < 1.0F && pixelated != null) {
-                // 先把黑洞画进离屏精灵，贴片着色器只负责把精灵贴到天空并叠加故障与溶解效果。
                 TextureTarget sprite = SPRITE.draw(time, PIXEL_VIEW);
                 if (sprite != null) {
                     pixelated.setSampler("uSpriteTex", sprite);
@@ -216,8 +212,7 @@ public final class BlackHoleSkyRenderer {
                     float halfWidth = glitch.bursting() ? GLITCH_STAMP_HALF_WIDTH : PIXEL_STAMP_HALF_WIDTH;
                     pixelated.safeGetUniform("uStampScale").set(halfWidth / PLANE_HALF_WIDTH,
                             PIXEL_STAMP_HALF_HEIGHT / PLANE_HALF_HEIGHT);
-                    drawQuad(activeQuad, pixelated, modelView, projection, time, visibility, horizon, horizonClip,
-                            glitch);
+                    drawQuad(activeQuad, pixelated, modelView, projection, time, visibility, horizon, horizonClip, glitch);
                 }
             }
 
@@ -231,11 +226,10 @@ public final class BlackHoleSkyRenderer {
         }
     }
 
-    /** 以预乘混合把天空贴片画到天空上，并写入两个黑洞着色器共有的 uniform。 */
-    private static void drawQuad(VertexBuffer quad, ShaderInstance shaderInstance, Matrix4f modelView,
+    /** 写入共用的可见度和故障参数，并以预乘混合绘制贴片。 */
+    static void drawQuad(VertexBuffer quad, ShaderInstance shaderInstance, Matrix4f modelView,
             Matrix4f projection, float time, float visibility, Vector3f horizon, float horizonClip,
             BlackHoleGlitch.State glitch) {
-        // 精灵绘制会关闭混合，故混合状态须在每次贴到天空前重新设置。
         RenderSystem.enableBlend();
         // 预乘混合：rgb 为自身发出的光，alpha 为对背景星空的遮挡比例。
         RenderSystem.blendEquation(GL14.GL_FUNC_ADD);

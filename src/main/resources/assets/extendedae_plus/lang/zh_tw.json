@@ -71,7 +71,7 @@
   "tooltip.extendedae_plus.infinity_core.mode.sky": "§b僅天空",
   "tooltip.extendedae_plus.infinity_core.mode.head": "§d僅頭頂",
   "tooltip.extendedae_plus.infinity_core.mode.changed": "§7黑洞顯示模式：%s",
-  
+
   "extendedae_plus.tooltip.swap_processing_outputs": "主副切換",
   "extendedae_plus.tooltip.restore_processing_ratio": "恢復比例",
 
@@ -206,6 +206,7 @@
   "config.extendedae_plus.option.state_on": "開",
   "config.extendedae_plus.option.state_off": "關",
   "config.extendedae_plus.option.showEncoderPatternPlayer": "顯示樣板編碼玩家",
+  "config.extendedae_plus.option.blackHoleMoonPhaseStyles": "依月相切換像素與寫實黑洞",
   "config.extendedae_plus.option.patternTerminalShowSlotsDefault": "樣板終端預設顯示槽位",
   "config.extendedae_plus.option.smartScalingMaxMultiplier": "智慧倍增最大倍數",
   "config.extendedae_plus.option.smartScalingMaxMultiplier_with_range": "智慧倍增最大倍數",
