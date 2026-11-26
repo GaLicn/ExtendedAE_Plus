@@ -1,9 +1,11 @@
 package com.extendedae_plus.client.event;
 
+import appeng.api.implementations.items.IMemoryCard;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.ae.MemoryCardArea;
 import com.extendedae_plus.network.MemoryCardAreaC2SPacket;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -22,6 +24,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.jetbrains.annotations.Nullable;
@@ -87,7 +90,7 @@ public final class MemoryCardAreaClientHandler {
         if (!minecraft.options.keyUse.isDown()) {
             useHeld = false;
         }
-        var hand = getSelectionHand(minecraft);
+        var hand = getMemoryCardHand(minecraft);
         if (hand == null || minecraft.level == null || minecraft.player == null) {
             anchor = null;
             preview = null;
@@ -98,6 +101,17 @@ public final class MemoryCardAreaClientHandler {
             anchor = null;
         }
         var settings = MemoryCardArea.getSettings(card);
+        var controlDown = isControlDown(minecraft);
+        if (!controlDown && anchor == null) {
+            if (preview == null || preview.level() != minecraft.level || !preview.settings().equals(settings)) {
+                preview = null;
+            }
+            return;
+        }
+        if (!controlDown && preview != null && preview.level() == minecraft.level
+                && preview.settings().equals(settings)) {
+            return;
+        }
         var last = getPointedBlock(minecraft);
         if (last == null && anchor != null) {
             last = anchor.pos();
@@ -122,12 +136,28 @@ public final class MemoryCardAreaClientHandler {
     }
 
     @SubscribeEvent
+    public static void onItemTooltip(ItemTooltipEvent event) {
+        if (!(event.getItemStack().getItem() instanceof IMemoryCard)) {
+            return;
+        }
+        var tooltip = event.getToolTip();
+        if (MemoryCardArea.getSettings(event.getItemStack()) == null) {
+            tooltip.add(Component.translatable("extendedae_plus.memory_card_area.tooltip.empty")
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        tooltip.add(Component.translatable("extendedae_plus.memory_card_area.tooltip.select")
+                .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("extendedae_plus.memory_card_area.tooltip.persist")
+                .withStyle(ChatFormatting.GRAY));
+    }
+
+    @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || preview == null) {
             return;
         }
         var minecraft = Minecraft.getInstance();
-        var hand = getSelectionHand(minecraft);
+        var hand = getMemoryCardHand(minecraft);
         if (hand == null || minecraft.player == null || preview.level() != minecraft.level
                 || !preview.settings().equals(MemoryCardArea.getSettings(minecraft.player.getItemInHand(hand)))) {
             return;
@@ -166,13 +196,19 @@ public final class MemoryCardAreaClientHandler {
 
     @Nullable
     private static InteractionHand getSelectionHand(Minecraft minecraft) {
+        return isControlDown(minecraft) ? getMemoryCardHand(minecraft) : null;
+    }
+
+    private static boolean isControlDown(Minecraft minecraft) {
+        var window = minecraft.getWindow().getWindow();
+        return InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_CONTROL)
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_CONTROL);
+    }
+
+    @Nullable
+    private static InteractionHand getMemoryCardHand(Minecraft minecraft) {
         var player = minecraft.player;
         if (player == null || player.isSpectator() || player.isShiftKeyDown() || minecraft.screen != null) {
-            return null;
-        }
-        var window = minecraft.getWindow().getWindow();
-        if (!InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_CONTROL)
-                && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_CONTROL)) {
             return null;
         }
         var connection = minecraft.getConnection();
