@@ -23,14 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Mixin(EncodingHelper.class)
 public class EncodingHelperMixin {
-    // 客户端：注入优先使用JEI书签的物品，流体。
-    // getIngredientPriorities 是 AE2 的 EMI / JEI 两条集成共用的方法，而 TMRV 会注册一个冒充的 jei，
-    // 但其类路径上没有 mezz.jei.gui.*：一旦调用 JeiRuntimeCompat.getBookmarkList()，
-    // 就会在解析 BookmarkOverlay 时抛 NoClassDefFoundError（表现为 EMI 的 "Error handling widget input"）。
-    // 真 JEI 环境（含 EMI + JEI 共存）行为不变。
+    // getIngredientPriorities 由 AE2 的 EMI / JEI 集成共用；本注入仅在 JEI 专属集成启用时读取书签。
     @Inject(method = "getIngredientPriorities", at = @At("TAIL"), cancellable = true, remap = false)
     private static void epp$addJeiIngredientPriorities(MEStorageMenu menu, Comparator<GridInventoryEntry> comparator, CallbackInfoReturnable<Map<AEKey, Integer>> cir) {
-        if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_TMRV)) {
+        if (!ModCheckUtils.isJeiIntegrationEnabled()) {
             return;
         }
         Map<AEKey, Integer> result = cir.getReturnValue();

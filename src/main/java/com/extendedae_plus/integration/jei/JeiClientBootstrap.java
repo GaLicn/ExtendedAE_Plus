@@ -13,9 +13,8 @@ public final class JeiClientBootstrap {
 		NeoForge.EVENT_BUS.addListener(InputEvents::onMouseButtonPre);
 		NeoForge.EVENT_BUS.addListener(InputEvents::onMouseButtonReleasedPre);
 		NeoForge.EVENT_BUS.addListener(InputEvents::onKeyPressedPre);
-		// Ctrl+Q 配方书签直接引用 JEI 类，仅在真实 JEI 在场时注册；
-		// TMRV 会冒充 jei modId 却缺少实现类，所以不能用 isLoaded(MODID_JEI)。
-		if (ModCheckUtils.isRealJeiLoaded()) {
+		// Ctrl+Q 配方书签直接引用 JEI 类，仅在 JEI 专属集成启用时注册。
+		if (ModCheckUtils.isJeiIntegrationEnabled()) {
 			NeoForge.EVENT_BUS.addListener(CtrlQPatternKeyHandler::onScreenKeyPressed);
 			NeoForge.EVENT_BUS.addListener(CtrlQPatternKeyHandler::onScreenMousePressed);
 		}

@@ -49,6 +49,13 @@ public class ModCheckUtils {
         return isLoaded(MODID_JEI) && !isLoaded(MODID_TMRV);
     }
 
+    /**
+     * 是否启用本模组的 JEI 专属集成。EMI 在场时由 EMI 路径接管，避免访问 JEI 运行时。
+     */
+    public static boolean isJeiIntegrationEnabled() {
+        return isRealJeiLoaded() && !isLoaded(MODID_EMI);
+    }
+
     public static boolean isAppfluxLoading() {
         return ModCheckUtils.isLoaded(ModCheckUtils.MODID_APPFLUX);
     }

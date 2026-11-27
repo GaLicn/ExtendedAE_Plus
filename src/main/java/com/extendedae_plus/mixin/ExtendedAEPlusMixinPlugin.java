@@ -62,14 +62,6 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		});
 	}
 
-	private static boolean isJeiPresent() {
-		return isClassPresent("mezz.jei.api.IModPlugin");
-	}
-
-	private static boolean isEmiPresent() {
-		return isClassPresent("dev.emi.emi.api.EmiApi");
-	}
-
 	private static boolean isAdvancedAePresent() {
 		return isClassPresent("net.pedroksl.advanced_ae.AdvancedAE");
 	}
@@ -170,11 +162,12 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "appflux.") && !isAppfluxPresent()) {
 			return false;
 		}
-		if ((mixinClassName.startsWith(MIXIN_PACKAGE + "jei") || mixinClassName.equals(CRAFT_CONFIRM_MENU_GO_BACK_MIXIN))
-				&& !isJeiPresent()) {
+		if ((mixinClassName.startsWith(MIXIN_PACKAGE + "jei.") || mixinClassName.equals(CRAFT_CONFIRM_MENU_GO_BACK_MIXIN))
+				&& !ModCheckUtils.isJeiIntegrationEnabled()) {
 			return false;
 		}
-		if (mixinClassName.startsWith(MIXIN_PACKAGE + "emi.") && !isEmiPresent()) {
+		if (mixinClassName.startsWith(MIXIN_PACKAGE + "emi.")
+				&& !ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
 			return false;
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "advancedae.") && !isAdvancedAePresent()) {

@@ -58,7 +58,7 @@ public final class CtrlQPatternKeyHandler {
 
 	private static boolean tryCreatePattern(InputConstants.Key input) {
 		if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(input)
-				|| ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI) || JeiRuntimeCompat.getRuntime() == null) {
+				|| !ModCheckUtils.isJeiIntegrationEnabled() || JeiRuntimeCompat.getRuntime() == null) {
 			return false;
 		}
 

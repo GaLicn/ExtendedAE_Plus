@@ -66,9 +66,8 @@ public class CraftConfirmScreenMixin {
                 selectCpuButton.active = true;
             }
 
-            // TMRV 会冒充 modId 为 jei 的 stub，但不提供书签实现类；
-            // 此处后续逻辑会调用 addBookmark，必须用真实 JEI 判断。
-            if (!ModCheckUtils.isRealJeiLoaded()) {
+            // 书签按钮仅用于 JEI 专属集成，EMI 在场时保持原版取消按钮。
+            if (!ModCheckUtils.isJeiIntegrationEnabled()) {
                 return;
             }
 

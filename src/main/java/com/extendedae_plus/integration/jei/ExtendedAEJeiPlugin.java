@@ -5,6 +5,7 @@ import com.extendedae_plus.client.screen.SuperCircuitCutterScreen;
 import com.extendedae_plus.client.screen.SuperCrystalAssemblerScreen;
 import com.extendedae_plus.compat.jei.JeiRuntimeCompat;
 import com.extendedae_plus.init.ModItems;
+import com.extendedae_plus.util.ModCheckUtils;
 import com.glodblock.github.extendedae.xmod.jei.recipe.CircuitCutterCategory;
 import com.glodblock.github.extendedae.xmod.jei.recipe.CrystalAssemblerCategory;
 import mezz.jei.api.IModPlugin;
@@ -31,17 +32,25 @@ public class ExtendedAEJeiPlugin implements IModPlugin {
 
     @Override
     public void onRuntimeAvailable(@NotNull IJeiRuntime jeiRuntime) {
-        JeiRuntimeCompat.setRuntime(jeiRuntime);
+        if (ModCheckUtils.isJeiIntegrationEnabled()) {
+            JeiRuntimeCompat.setRuntime(jeiRuntime);
+        }
     }
 
     @Override
     public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
+        if (!ModCheckUtils.isJeiIntegrationEnabled()) {
+            return;
+        }
         registration.addRecipeCatalyst(ModItems.CRYSTAL_ASSEMBLER_PLUS.get(), CrystalAssemblerCategory.RECIPE_TYPE);
         registration.addRecipeCatalyst(ModItems.CIRCUIT_CUTTER_PLUS.get(), CircuitCutterCategory.RECIPE_TYPE);
     }
 
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
+        if (!ModCheckUtils.isJeiIntegrationEnabled()) {
+            return;
+        }
         registration.addGenericGuiContainerHandler(SuperCrystalAssemblerScreen.class,
                 new IGuiContainerHandler<SuperCrystalAssemblerScreen>() {
                     @Override

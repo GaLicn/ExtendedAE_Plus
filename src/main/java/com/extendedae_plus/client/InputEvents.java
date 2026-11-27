@@ -31,19 +31,17 @@ public final class InputEvents {
 
 	@SubscribeEvent
 	public static void onMouseButtonPre(ScreenEvent.MouseButtonPressed.Pre event) {
-		// 书签栏上的网络库存开关按钮与查看器来源无关：EMI + JEI 共存时 JEI 书签照常显示，
-		// 所以先于分派处理。类加载守卫：未安装 JEI 时不能触碰 JeiNetworkOverlayButton（它引用 JEI 的类）。
-		if (ModCheckUtils.isRealJeiLoaded()
+		// JEI 书签栏按钮仅在 JEI 专属集成启用时处理；EMI 在场时由 EMI 路径接管。
+		if (ModCheckUtils.isJeiIntegrationEnabled()
 				&& JeiNetworkOverlayButton.handleClick(event.getMouseX(), event.getMouseY(), event.getButton())) {
 			event.setCanceled(true);
 			return;
 		}
 
-		// 按查看器来源分派：对应模组的代码只在已安装该模组时执行，
-		// 避免另一模组的类在缺失时被加载/校验而触发 NoClassDefFoundError。
+		// 按查看器来源分派，并在分派前校验模组状态，避免访问未启用的可选实现。
 		if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
 			onMouseEmi(event);
-		} else if (ModCheckUtils.isRealJeiLoaded() && handleJeiInput(event.getScreen(),
+		} else if (ModCheckUtils.isJeiIntegrationEnabled() && handleJeiInput(event.getScreen(),
 				InputConstants.Type.MOUSE.getOrCreate(event.getButton()), event.getMouseX(), event.getMouseY())) {
 			event.setCanceled(true);
 		}
@@ -56,7 +54,7 @@ public final class InputEvents {
 			if (supportsSearch(screen) && ModKeybindings.FILL_SEARCH_KEY.matches(event.getKeyCode(), event.getScanCode())) {
 				onKeyEmi(event, screen);
 			}
-		} else if (ModCheckUtils.isRealJeiLoaded()) {
+		} else if (ModCheckUtils.isJeiIntegrationEnabled()) {
 			var minecraft = Minecraft.getInstance();
 			var window = minecraft.getWindow();
 			double mouseX = minecraft.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth();
