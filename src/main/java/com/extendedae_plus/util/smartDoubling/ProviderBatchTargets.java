@@ -1,9 +1,9 @@
 package com.extendedae_plus.util.smartDoubling;
 
-import appeng.api.AECapabilities;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.implementations.blockentities.ICraftingMachine;
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
@@ -18,12 +18,9 @@ import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.pattern.SmartBlockingMatcher;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashMap;
@@ -31,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.ObjLongConsumer;
 import java.util.function.Supplier;
 
 public final class ProviderBatchTargets {
@@ -64,7 +62,7 @@ public final class ProviderBatchTargets {
         if (!(provider.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
             return -1;
         }
-        Map<AEItemKey, Long> perCraft = inputs(pattern);
+        Map<AEKey, Long> perCraft = inputs(pattern);
         if (perCraft == null) {
             return -1;
         }
@@ -85,8 +83,8 @@ public final class ProviderBatchTargets {
                 best = Math.max(best, 1);
                 continue;
             }
-            var handler = itemHandler(level, target, face);
-            if (handler == null) {
+            var storage = MachineInputStorage.find(level, target, face, perCraft);
+            if (storage == null) {
                 if (findAdapter.apply(side) != null) {
                     best = Math.max(best, Math.min(1, requested));
                 }
@@ -99,7 +97,7 @@ public final class ProviderBatchTargets {
                     continue;
                 }
             }
-            best = Math.max(best, ItemBatchLayout.maxCopies(handler, perCraft, requested));
+            best = Math.max(best, storage.maxCopies(requested));
             if (best == requested) break;
         }
         return best;
@@ -114,15 +112,7 @@ public final class ProviderBatchTargets {
         return adapter.containsPatternInput(inputs);
     }
 
-    private static @Nullable IItemHandler itemHandler(ServerLevel level, BlockPos target, Direction face) {
-        // AE2 和 AdvancedAE 均优先选用 ME 存储接口。此类目标只公开总量，不能按旁路物品库存分配。
-        if (level.getCapability(AECapabilities.ME_STORAGE, target, face) != null) {
-            return null;
-        }
-        return level.getCapability(Capabilities.ItemHandler.BLOCK, target, face);
-    }
-
-    private static @Nullable Map<AEItemKey, Long> inputs(IPatternDetails pattern) {
+    private static @Nullable Map<AEKey, Long> inputs(IPatternDetails pattern) {
         List<GenericStack> sparse;
         if (pattern.getClass() == AEProcessingPattern.class) {
             sparse = ((AEProcessingPattern) pattern).getSparseInputs();
@@ -132,12 +122,13 @@ public final class ProviderBatchTargets {
             return null;
         }
         if (sparse == null) return null;
-        Map<AEItemKey, Long> inputs = new LinkedHashMap<>();
+        Map<AEKey, Long> inputs = new LinkedHashMap<>();
         for (var stack : sparse) {
             if (stack == null) {
                 continue;
             }
-            if (!(stack.what() instanceof AEItemKey key) || stack.amount() <= 0) {
+            var key = stack.what();
+            if (!(key instanceof AEItemKey || key instanceof AEFluidKey) || stack.amount() <= 0) {
                 return null;
             }
             long previous = inputs.getOrDefault(key, 0L);
@@ -160,29 +151,25 @@ public final class ProviderBatchTargets {
             multiplier = scaled.getMultiplier();
             base = scaled.getOriginal();
         }
-        Map<AEItemKey, Long> expected = inputs(base);
+        Map<AEKey, Long> expected = inputs(base);
         if (expected == null || !(provider.getLevel() instanceof ServerLevel level)) {
             return null;
         }
-        var handler = itemHandler(level, provider.getBlockPos().relative(side), side.getOpposite());
-        if (handler == null) {
-            // 多面供应器可能同时连接透明物品库存和 ME 存储。只有可验证的物品面可接收放大的批次。
-            return multiplier > 1 ? Dispatch.REJECTED : null;
-        }
-        Map<AEItemKey, Long> totals = new LinkedHashMap<>();
+        Map<AEKey, Long> totals = new LinkedHashMap<>();
         for (var entry : expected.entrySet()) {
-            if (entry.getValue() > Long.MAX_VALUE / multiplier) {
-                return Dispatch.REJECTED;
-            }
+            if (entry.getValue() > Long.MAX_VALUE / multiplier) return Dispatch.REJECTED;
             totals.put(entry.getKey(), entry.getValue() * multiplier);
         }
+        var storage = MachineInputStorage.find(level, provider.getBlockPos().relative(side), side.getOpposite(), totals);
+        if (storage == null) {
+            // 同一供应器可同时连接普通库存与 ME 存储。放大批次只派给已核实容量的方向。
+            return multiplier > 1 ? Dispatch.REJECTED : null;
+        }
         // 验证 CPU 当前实际预留的材料，覆盖重复输入和较早版本保存的任务。
-        Map<AEItemKey, Long> remaining = new LinkedHashMap<>(totals);
+        Map<AEKey, Long> remaining = new LinkedHashMap<>(totals);
         for (var input : held) {
             for (var entry : input) {
-                if (!(entry.getKey() instanceof AEItemKey key)) {
-                    return Dispatch.REJECTED;
-                }
+                var key = entry.getKey();
                 long amount = entry.getLongValue();
                 long needed = remaining.getOrDefault(key, 0L);
                 if (amount < 0 || amount > needed) {
@@ -198,12 +185,14 @@ public final class ProviderBatchTargets {
         if (!remaining.isEmpty()) {
             return Dispatch.REJECTED;
         }
-        var layout = ItemBatchLayout.plan(handler, totals);
-        return layout == null ? Dispatch.REJECTED : new Dispatch(handler, layout);
+        return storage.plan();
     }
 
     /** 空引用表示使用原生目标，拒绝标记表示本方向无法容纳已预留的批次。 */
-    public record Dispatch(IItemHandler handler, ItemBatchLayout layout) {
-        public static final Dispatch REJECTED = new Dispatch(null, null);
+    @FunctionalInterface
+    public interface Dispatch {
+        Dispatch REJECTED = remainder -> { throw new IllegalStateException("Rejected batch"); };
+
+        void commit(ObjLongConsumer<AEKey> remainder);
     }
 }

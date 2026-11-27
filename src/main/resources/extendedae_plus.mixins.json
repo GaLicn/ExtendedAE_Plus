@@ -42,6 +42,7 @@
     "ae2.accessor.CraftingProviderListAccessor",
     "ae2.accessor.ExecutingCraftingJobAccessor",
     "ae2.accessor.ExecutingCraftingJobTaskProgressAccessor",
+    "ae2.accessor.GenericStorageAccessor",
     "ae2.accessor.MEStorageMenuAccessor",
     "ae2.accessor.MEInventoryHandlerAccessor",
     "ae2.accessor.PatternAccessTermContainerTrackerAccessor",

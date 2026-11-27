@@ -74,7 +74,7 @@ public abstract class AdvPatternProviderBatchDispatchMixin implements IMachineBa
         if (dispatch == null) {
             original.call(pattern, held, sink);
         } else {
-            dispatch.layout().commit(dispatch.handler(), this::addToSendList);
+            dispatch.commit(this::addToSendList);
         }
     }
 }
