@@ -53,27 +53,30 @@ public final class ProviderBatchTargets {
         return type == providerClass || DISPATCH_OWNER.get(type) == providerClass;
     }
 
-    public static long capacity(BlockEntity provider, IConfigManager settings, ISmartDoublingHolder limits,
+    private static final ThreadLocal<Capacity> ACTIVE_CAPACITY = new ThreadLocal<>();
+
+    public static Capacity capacity(BlockEntity provider, IConfigManager settings, ISmartDoublingHolder limits,
             Supplier<Set<Direction>> sides, Function<Direction, PatternProviderTarget> findAdapter,
             boolean blocking, Set<AEKey> blockingInputs, IPatternDetails pattern, long requested) {
         if (requested <= 0) {
-            return 0;
+            return Capacity.withoutLayout(0);
         }
         if (SmartDoublingMode.get(settings) != SmartDoublingMode.MACHINE_AWARE) {
-            return 1;
+            return Capacity.withoutLayout(1);
         }
         if (!(provider.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
-            return -1;
+            return Capacity.withoutLayout(-1);
         }
         Map<AEKey, Long> perCraft = inputs(pattern);
         if (perCraft == null) {
-            return -1;
+            return Capacity.withoutLayout(-1);
         }
         int limit = limits.eap$getEffectiveSmartDoublingLimit(pattern);
         if (limit > 0) {
             requested = Math.min(requested, limit);
         }
         long best = 0;
+        Candidate candidate = null;
         for (Direction side : sides.get()) {
             var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
             if (target == null) {
@@ -98,11 +101,49 @@ public final class ProviderBatchTargets {
                     continue;
                 }
             }
-            long capacity = access.layout(perCraft).maxCopies(requested);
-            if (target.isCurrent()) best = Math.max(best, capacity);
+            var layout = access.layout(perCraft);
+            long capacity = layout.maxCopies(requested);
+            if (capacity > 0 && capacity >= best && target.isCurrent()) {
+                best = capacity;
+                candidate = new Candidate(provider, pattern, target, access, layout);
+            }
             if (best == requested) break;
         }
-        return best;
+        return new Capacity(best, candidate);
+    }
+
+    private record Candidate(BlockEntity provider, IPatternDetails pattern, Target target,
+            MachineInputStorage.Access access, MachineInputStorage layout) {}
+
+    public static final class Capacity {
+        private final long copies;
+        private final @Nullable Candidate candidate;
+
+        private Capacity(long copies, @Nullable Candidate candidate) {
+            this.copies = copies;
+            this.candidate = candidate;
+        }
+
+        public static Capacity withoutLayout(long copies) {
+            return new Capacity(copies, null);
+        }
+
+        public long copies() {
+            return copies;
+        }
+
+        /** 仅在 CPU 调用供应器的同步派发期间开放本次容量计算结果。 */
+        public boolean dispatch(BooleanSupplier send) {
+            if (candidate == null) return send.getAsBoolean();
+            var previous = ACTIVE_CAPACITY.get();
+            ACTIVE_CAPACITY.set(this);
+            try {
+                return send.getAsBoolean();
+            } finally {
+                if (previous == null) ACTIVE_CAPACITY.remove();
+                else ACTIVE_CAPACITY.set(previous);
+            }
+        }
     }
 
     private static boolean blocked(PatternProviderTarget adapter, IConfigManager settings, Set<AEKey> inputs,
@@ -194,7 +235,12 @@ public final class ProviderBatchTargets {
             return Dispatch.REJECTED;
         }
         if (!target.isCurrent()) return Dispatch.REJECTED;
-        var dispatch = access.layout(expected).plan(multiplier, target::isCurrent);
+        var active = ACTIVE_CAPACITY.get();
+        var candidate = active == null ? null : active.candidate;
+        var layout = candidate != null && candidate.provider == provider && candidate.pattern == base
+                && candidate.target.equals(target) && candidate.access.sameHandlers(access)
+                ? candidate.layout : access.layout(expected);
+        var dispatch = layout.plan(multiplier, target::isCurrent);
         return target.isCurrent() ? dispatch : Dispatch.REJECTED;
     }
 

@@ -16,11 +16,21 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.ObjLongConsumer;
 
 /** 根据各槽的真实可插入量分配整批输入，每个物理槽至多分给一种材料。 */
-record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) implements MachineInputStorage {
+final class SlotBatchLayout implements MachineInputStorage {
+    private final Slots storage;
+    private final Map<? extends AEKey, Long> materials;
+    private @Nullable Snapshot capacitySnapshot;
+    private long capacityRequest;
+
+    SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) {
+        this.storage = storage;
+        this.materials = materials;
+    }
+
     interface Slots {
         int size();
 
-        int offer(int slot, AEKey key, int requested);
+        void probeSlot(int slot, AEKey[] keys, int[] limits, int[] accepted);
 
         int insert(int slot, AEKey key, int amount, boolean simulate);
     }
@@ -35,10 +45,15 @@ record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) impl
             }
 
             @Override
-            public int offer(int slot, AEKey key, int requested) {
+            public void probeSlot(int slot, AEKey[] keys, int[] limits, int[] accepted) {
                 var current = inventory.getKey(slot);
-                if (current != null && !current.equals(key)) return 0;
-                return Math.clamp(inventory.getMaxAmount(key) - inventory.getAmount(slot), 0, requested);
+                long storedAmount = inventory.getAmount(slot);
+                for (int i = 0; i < keys.length; i++) {
+                    var key = keys[i];
+                    if (current != null && !current.equals(key)) continue;
+                    int offer = Math.clamp(inventory.getMaxAmount(key) - storedAmount, 0, limits[i]);
+                    accepted[i] = probe(amount -> insert(slot, key, amount, true), offer);
+                }
             }
 
             @Override
@@ -55,6 +70,8 @@ record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) impl
             return 0;
         }
         var snapshot = new Snapshot(storage, materials, requested);
+        capacitySnapshot = snapshot;
+        capacityRequest = requested;
         long high = snapshot.upperBound(requested);
         if (high == 0 || snapshot.allocate(high, null)) {
             return high;
@@ -73,6 +90,13 @@ record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) impl
 
     @Override
     public Dispatch plan(long copies, BooleanSupplier targetPresent) {
+        var snapshot = capacitySnapshot;
+        if (snapshot != null && copies <= capacityRequest) {
+            var placements = placements(snapshot, copies);
+            if (placements != null) {
+                return remainder -> commit(storage, placements, targetPresent, remainder);
+            }
+        }
         if (!targetPresent.getAsBoolean()) return Dispatch.REJECTED;
         var placements = placements(copies);
         return placements == null ? Dispatch.REJECTED : remainder -> commit(storage, placements, targetPresent, remainder);
@@ -161,13 +185,12 @@ record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) impl
             long nextCheck = 16;
             for (int index = 0; index < count; index++) {
                 int[] capacities = new int[keys.length];
+                storage.probeSlot(index, keys, probeLimits, capacities);
                 int alternatives = 0;
                 int maximum = 0;
                 for (int i = 0; i < keys.length; i++) {
-                    int offer = storage.offer(index, keys[i], probeLimits[i]);
-                    int accepted = probeSlot(storage, index, keys[i], offer);
+                    int accepted = capacities[i];
                     if (accepted > 0) {
-                        capacities[i] = accepted;
                         capacity[i] += accepted;
                         maximum = Math.max(maximum, accepted);
                         alternatives++;
@@ -186,10 +209,6 @@ record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) impl
                 }
             }
             sortSlots();
-        }
-
-        private static int probeSlot(Slots storage, int slot, AEKey key, int amount) {
-            return probe(probe -> storage.insert(slot, key, probe, true), amount);
         }
 
         private void sortSlots() {

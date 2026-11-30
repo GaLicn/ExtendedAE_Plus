@@ -12,6 +12,7 @@ import com.extendedae_plus.util.smartDoubling.PendingMachineBatch;
 import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets;
+import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Capacity;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -54,7 +55,14 @@ public abstract class AdvPatternProviderBatchDispatchMixin implements IMachineBa
 
     @Override
     public long eap$currentBatchCapacity(IPatternDetails base, long requested) {
-        if (!ProviderBatchTargets.usesItemDispatch(getClass(), AdvPatternProviderLogic.class)) return -1;
+        return eap$quoteBatch(base, requested).copies();
+    }
+
+    @Override
+    public Capacity eap$quoteBatch(IPatternDetails base, long requested) {
+        if (!ProviderBatchTargets.usesItemDispatch(getClass(), AdvPatternProviderLogic.class)) {
+            return Capacity.withoutLayout(-1);
+        }
         return ProviderBatchTargets.capacity(host.getBlockEntity(), configManager, (ISmartDoublingHolder) this,
                 this::getActiveSides, this::findAdapter, isBlocking(), patternInputs, base, requested);
     }

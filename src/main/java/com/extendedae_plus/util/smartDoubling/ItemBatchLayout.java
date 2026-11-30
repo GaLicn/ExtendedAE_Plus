@@ -39,14 +39,15 @@ public final class ItemBatchLayout {
             }
 
             @Override
-            public int offer(int slot, AEKey key, int requested) {
-                AEItemKey item = (AEItemKey) key;
+            public void probeSlot(int slot, AEKey[] keys, int[] limits, int[] accepted) {
                 ItemStack current = handler.getStackInSlot(slot);
                 int free = handler.getSlotLimit(slot) - current.getCount();
-                if (free <= 0 || (!current.isEmpty() && !item.matches(current)) || !handler.isItemValid(slot, item.toStack())) {
-                    return 0;
+                if (free <= 0) return;
+                for (int i = 0; i < keys.length; i++) {
+                    var item = (AEItemKey) keys[i];
+                    if ((!current.isEmpty() && !item.matches(current)) || !handler.isItemValid(slot, item.toStack())) continue;
+                    accepted[i] = SlotBatchLayout.probe(amount -> insert(slot, item, amount, true), Math.min(free, limits[i]));
                 }
-                return Math.min(free, requested);
             }
 
             @Override

@@ -41,6 +41,7 @@ public final class CpuBatchDispatch {
     private long available;
     private long copies = 1;
     private boolean legacy;
+    private @Nullable ProviderBatchTargets.Capacity capacity;
 
     private CpuBatchDispatch(IPatternDetails pattern, KeyCounter[] singleInputs, KeyCounter outputs,
             KeyCounter containers, ICraftingInventory inventory, Object task, long remaining, Level level,
@@ -93,6 +94,7 @@ public final class CpuBatchDispatch {
             AdaptiveBatchLimitTracker rounds) {
         copies = 1;
         legacy = false;
+        capacity = null;
         if (provider instanceof ISmartDoublingHolder holder) {
             var mode = holder.eap$getSmartDoublingMode();
             if (mode == SmartDoublingMode.OFF) return true;
@@ -104,9 +106,10 @@ public final class CpuBatchDispatch {
         if (!(provider instanceof IMachineBatchProvider machine)) return true;
         long ceiling = rounds.share(task, pattern, provider, remaining, service);
         ceiling = AdaptiveBatchPreparation.representableLimit(pattern, ceiling);
-        long capacity = machine.eap$currentBatchCapacity(pattern, ceiling);
-        if (capacity > 1) copies = Math.min(availableCopies(), capacity);
-        return capacity != 0;
+        capacity = machine.eap$quoteBatch(pattern, ceiling);
+        long limit = capacity.copies();
+        if (limit > 1) copies = Math.min(availableCopies(), limit);
+        return limit != 0;
     }
 
     private boolean selectLegacy(ISmartDoublingHolder holder, ICraftingProvider provider, CraftingService service,
@@ -151,11 +154,11 @@ public final class CpuBatchDispatch {
     }
 
     public boolean push(BiPredicate<IPatternDetails, KeyCounter[]> send) {
-        if (copies <= 1) return send.test(pattern, singleInputs);
+        if (copies <= 1) return send(send, pattern, singleInputs);
         var batch = AdaptiveBatchPreparation.reserve(pattern, copies, amounts, singleInputs, outputs, containers,
                 inventory, legacy);
         if (batch == null) return false;
-        if (!send.test(batch.pattern(), batch.inputs())) {
+        if (!send(send, batch.pattern(), batch.inputs())) {
             // 首份仍由 AE2 持有，拒绝的额外份数必须在尝试下一台供应器前归还。
             amounts.forEach((key, amount) -> inventory.insert(key, amount * (copies - 1), Actionable.MODULATE));
             return false;
@@ -165,6 +168,12 @@ public final class CpuBatchDispatch {
         containers.clear();
         containers.addAll(batch.containerItems());
         return true;
+    }
+
+    private boolean send(BiPredicate<IPatternDetails, KeyCounter[]> dispatch, IPatternDetails details,
+            KeyCounter[] inputs) {
+        return capacity == null ? dispatch.test(details, inputs)
+                : capacity.dispatch(() -> dispatch.test(details, inputs));
     }
 
     public long copies() {
