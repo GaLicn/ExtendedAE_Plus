@@ -18,15 +18,18 @@ import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.pattern.SmartBlockingMatcher;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.ObjLongConsumer;
 import java.util.function.Supplier;
@@ -70,21 +73,20 @@ public final class ProviderBatchTargets {
         if (limit > 0) {
             requested = Math.min(requested, limit);
         }
-        long best = -1;
+        long best = 0;
         for (Direction side : sides.get()) {
-            var target = provider.getBlockPos().relative(side);
-            if (!level.hasChunkAt(target)) {
+            var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
+            if (target == null) {
                 continue;
             }
-            Direction face = side.getOpposite();
-            var machine = ICraftingMachine.of(level, target, face);
+            var machine = ICraftingMachine.of(level, target.pos, target.face);
             if (machine != null && machine.acceptsPlans()) {
                 // 专用机器按原生契约整批接受或拒绝，其他侧面的物品库存仍需独立计算。
                 best = Math.max(best, 1);
                 continue;
             }
-            var storage = MachineInputStorage.find(level, target, face, perCraft);
-            if (storage == null) {
+            var access = target.access(perCraft);
+            if (access == null) {
                 if (findAdapter.apply(side) != null) {
                     best = Math.max(best, Math.min(1, requested));
                 }
@@ -93,11 +95,11 @@ public final class ProviderBatchTargets {
             if (blocking) {
                 var adapter = findAdapter.apply(side);
                 if (adapter == null || blocked(adapter, settings, blockingInputs, pattern)) {
-                    best = Math.max(0, best);
                     continue;
                 }
             }
-            best = Math.max(best, storage.maxCopies(requested));
+            long capacity = access.layout(perCraft).maxCopies(requested);
+            if (target.isCurrent()) best = Math.max(best, capacity);
             if (best == requested) break;
         }
         return best;
@@ -140,17 +142,21 @@ public final class ProviderBatchTargets {
         return inputs.isEmpty() ? null : inputs;
     }
 
+    static @Nullable Map<AEKey, Long> baseInputs(IPatternDetails pattern) {
+        return inputs(basePattern(pattern));
+    }
+
+    private static IPatternDetails basePattern(IPatternDetails pattern) {
+        return pattern instanceof ScaledProcessingPattern scaled ? scaled.getOriginal() : pattern;
+    }
+
     public static @Nullable Dispatch prepare(BlockEntity provider, IConfigManager settings, Direction side,
             IPatternDetails pattern, KeyCounter[] held) {
         if (SmartDoublingMode.get(settings) != SmartDoublingMode.MACHINE_AWARE) {
             return null;
         }
-        IPatternDetails base = pattern;
-        long multiplier = 1;
-        if (pattern instanceof ScaledProcessingPattern scaled) {
-            multiplier = scaled.getMultiplier();
-            base = scaled.getOriginal();
-        }
+        long multiplier = pattern instanceof ScaledProcessingPattern scaled ? scaled.getMultiplier() : 1;
+        var base = basePattern(pattern);
         Map<AEKey, Long> expected = inputs(base);
         if (expected == null || !(provider.getLevel() instanceof ServerLevel level)) {
             return null;
@@ -160,10 +166,12 @@ public final class ProviderBatchTargets {
             if (entry.getValue() > Long.MAX_VALUE / multiplier) return Dispatch.REJECTED;
             totals.put(entry.getKey(), entry.getValue() * multiplier);
         }
-        var storage = MachineInputStorage.find(level, provider.getBlockPos().relative(side), side.getOpposite(), totals);
-        if (storage == null) {
+        var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
+        if (target == null) return Dispatch.REJECTED;
+        var access = target.access(expected);
+        if (access == null) {
             // 同一供应器可同时连接普通库存与 ME 存储。放大批次只派给已核实容量的方向。
-            return multiplier > 1 ? Dispatch.REJECTED : null;
+            return multiplier > 1 || !target.isCurrent() ? Dispatch.REJECTED : null;
         }
         // 验证 CPU 当前实际预留的材料，覆盖重复输入和较早版本保存的任务。
         Map<AEKey, Long> remaining = new LinkedHashMap<>(totals);
@@ -185,7 +193,27 @@ public final class ProviderBatchTargets {
         if (!remaining.isEmpty()) {
             return Dispatch.REJECTED;
         }
-        return storage.plan();
+        if (!target.isCurrent()) return Dispatch.REJECTED;
+        var dispatch = access.layout(expected).plan(multiplier, target::isCurrent);
+        return target.isCurrent() ? dispatch : Dispatch.REJECTED;
+    }
+
+    /** 库存能力可能在机器的写入回调中失效，身份只在本次写入期间有效。 */
+    record Target(ServerLevel level, BlockPos pos, Direction face, @Nullable BlockEntity entity, BlockState state) {
+        static @Nullable Target find(ServerLevel level, BlockPos pos, Direction face) {
+            if (!level.hasChunkAt(pos)) return null;
+            var state = level.getBlockState(pos);
+            return state.isAir() ? null : new Target(level, pos, face, level.getBlockEntity(pos), state);
+        }
+
+        boolean isCurrent() {
+            return level.hasChunkAt(pos) && level.getBlockEntity(pos) == entity
+                    && (entity == null ? level.getBlockState(pos) == state : !entity.isRemoved());
+        }
+
+        @Nullable MachineInputStorage.Access access(Map<AEKey, Long> materials) {
+            return isCurrent() ? MachineInputStorage.find(level, pos, face, materials) : null;
+        }
     }
 
     /** 空引用表示使用原生目标，拒绝标记表示本方向无法容纳已预留的批次。 */

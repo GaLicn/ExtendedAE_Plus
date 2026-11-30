@@ -10,6 +10,7 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /** NeoForge 流体接口由机器自行选择目标罐。容量查询和实发均使用同一面的 fill。 */
 record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) implements MachineInputStorage {
@@ -25,20 +26,22 @@ record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) 
     }
 
     @Override
-    public Dispatch plan() {
-        var quote = quote(1);
-        if (quote.copies == 0) return Dispatch.REJECTED;
+    public Dispatch plan(long copies, BooleanSupplier targetPresent) {
+        var quote = quote(copies);
+        if (quote.copies < copies) return Dispatch.REJECTED;
         return remainder -> {
             // 仅争用同一空罐的流体需先注入 1 mB。独立过滤罐保留整笔写入，以满足机器的最低注入量。
             for (int i = quote.toPrime.nextSetBit(0); i >= 0; i = quote.toPrime.nextSetBit(i + 1)) {
                 var input = quote.order.get(i);
-                if (fill(input.key, 1, FluidAction.EXECUTE) == 0) remainder.accept(input.key, 1);
+                if (!targetPresent.getAsBoolean() || fill(input.key, 1, FluidAction.EXECUTE) == 0) {
+                    remainder.accept(input.key, 1);
+                }
             }
             for (int i = 0; i < quote.order.size(); i++) {
                 var input = quote.order.get(i);
-                int amount = Math.toIntExact(input.amount) - (quote.toPrime.get(i) ? 1 : 0);
+                int amount = Math.toIntExact(input.amount * copies) - (quote.toPrime.get(i) ? 1 : 0);
                 if (amount > 0) {
-                    int inserted = fill(input.key, amount, FluidAction.EXECUTE);
+                    int inserted = targetPresent.getAsBoolean() ? fill(input.key, amount, FluidAction.EXECUTE) : 0;
                     if (inserted < amount) remainder.accept(input.key, amount - inserted);
                 }
             }

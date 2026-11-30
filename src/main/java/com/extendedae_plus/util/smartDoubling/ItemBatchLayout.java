@@ -23,12 +23,12 @@ public final class ItemBatchLayout {
     }
 
     public static @Nullable ItemBatchLayout plan(IItemHandler handler, Map<AEItemKey, Long> totals) {
-        var placements = new SlotBatchLayout(slots(handler), totals).placements();
+        var placements = new SlotBatchLayout(slots(handler), totals).placements(1);
         return placements == null ? null : new ItemBatchLayout(placements);
     }
 
     public void commit(IItemHandler handler, ObjLongConsumer<AEKey> remainder) {
-        SlotBatchLayout.commit(slots(handler), placements, remainder);
+        SlotBatchLayout.commit(slots(handler), placements, () -> true, remainder);
     }
 
     static SlotBatchLayout.Slots slots(IItemHandler handler) {

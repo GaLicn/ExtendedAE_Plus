@@ -2,6 +2,7 @@ package com.extendedae_plus.mixin.ae2.helpers;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.util.IConfigManager;
 import appeng.helpers.patternprovider.PatternProviderLogic;
@@ -9,6 +10,7 @@ import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.helpers.patternprovider.PatternProviderTarget;
 import com.extendedae_plus.api.smartDoubling.IMachineBatchProvider;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
+import com.extendedae_plus.util.smartDoubling.PendingMachineBatch;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -17,11 +19,18 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
 import java.util.Set;
 
 @Mixin(value = PatternProviderLogic.class, remap = false)
@@ -29,8 +38,12 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
     @Shadow @Final private PatternProviderLogicHost host;
     @Shadow @Final private IConfigManager configManager;
     @Shadow @Final private Set<AEKey> patternInputs;
+    @Shadow @Final private List<GenericStack> sendList;
+    @Shadow private Direction sendDirection;
+    @Unique private PendingMachineBatch eap$pendingBatch;
 
     @Shadow public abstract boolean isBlocking();
+    @Shadow public abstract void saveChanges();
     @Shadow private Set<Direction> getActiveSides() { throw new AssertionError(); }
     @Shadow private PatternProviderTarget findAdapter(Direction side) { throw new AssertionError(); }
     @Shadow private void addToSendList(AEKey what, long amount) { throw new AssertionError(); }
@@ -61,6 +74,37 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
             original.call(pattern, held, sink);
         } else {
             dispatch.commit(this::addToSendList);
+            if (!this.sendList.isEmpty()) {
+                this.eap$pendingBatch = PendingMachineBatch.of(pattern);
+                this.saveChanges();
+            }
         }
+    }
+
+    @Inject(method = "sendStacksOut", at = @At("HEAD"), cancellable = true)
+    private void eap$retryMachineBatch(CallbackInfoReturnable<Boolean> cir) {
+        if (this.eap$pendingBatch == null || this.sendDirection == null) return;
+        boolean sent = this.eap$pendingBatch.retry(this.host.getBlockEntity(), this.sendDirection, this.sendList);
+        if (this.sendList.isEmpty()) {
+            this.sendDirection = null;
+            this.eap$pendingBatch = null;
+        }
+        if (sent) this.saveChanges();
+        cir.setReturnValue(sent);
+    }
+
+    @Inject(method = "writeToNBT", at = @At("TAIL"))
+    private void eap$writePendingBatch(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
+        if (this.eap$pendingBatch != null) this.eap$pendingBatch.write(tag, registries);
+    }
+
+    @Inject(method = "readFromNBT", at = @At("TAIL"))
+    private void eap$readPendingBatch(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
+        this.eap$pendingBatch = this.sendList.isEmpty() ? null : PendingMachineBatch.read(tag, registries);
+    }
+
+    @Inject(method = "clearContent", at = @At("TAIL"))
+    private void eap$clearPendingBatch(CallbackInfo ci) {
+        this.eap$pendingBatch = null;
     }
 }

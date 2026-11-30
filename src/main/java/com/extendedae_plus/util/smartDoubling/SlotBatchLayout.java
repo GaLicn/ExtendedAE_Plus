@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.function.ObjLongConsumer;
 
@@ -71,25 +72,30 @@ record SlotBatchLayout(Slots storage, Map<? extends AEKey, Long> materials) impl
     }
 
     @Override
-    public Dispatch plan() {
-        var placements = placements();
-        return placements == null ? Dispatch.REJECTED : remainder -> commit(storage, placements, remainder);
+    public Dispatch plan(long copies, BooleanSupplier targetPresent) {
+        if (!targetPresent.getAsBoolean()) return Dispatch.REJECTED;
+        var placements = placements(copies);
+        return placements == null ? Dispatch.REJECTED : remainder -> commit(storage, placements, targetPresent, remainder);
     }
 
-    @Nullable List<Placement> placements() {
-        if (materials.isEmpty()) return null;
-        var snapshot = new Snapshot(storage, materials, 1);
+    @Nullable List<Placement> placements(long copies) {
+        return materials.isEmpty() ? null : placements(new Snapshot(storage, materials, copies), copies);
+    }
+
+    private @Nullable List<Placement> placements(Snapshot snapshot, long copies) {
+        if (snapshot.upperBound(copies) < copies) return null;
         var placements = new ArrayList<Placement>();
-        if (snapshot.upperBound(1) == 0 || !snapshot.allocate(1, placements)) return null;
+        if (!snapshot.allocate(copies, placements)) return null;
         for (var placement : placements) {
             if (storage.insert(placement.slot, placement.key, placement.amount, true) != placement.amount) return null;
         }
         return placements;
     }
 
-    static void commit(Slots storage, List<Placement> placements, ObjLongConsumer<AEKey> remainder) {
+    static void commit(Slots storage, List<Placement> placements, BooleanSupplier targetPresent,
+            ObjLongConsumer<AEKey> remainder) {
         for (var placement : placements) {
-            int inserted = storage.insert(placement.slot, placement.key, placement.amount, false);
+            int inserted = targetPresent.getAsBoolean() ? storage.insert(placement.slot, placement.key, placement.amount, false) : 0;
             if (inserted < placement.amount) remainder.accept(placement.key, placement.amount - inserted);
         }
     }
