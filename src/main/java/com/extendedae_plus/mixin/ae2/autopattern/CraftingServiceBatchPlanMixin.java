@@ -28,7 +28,8 @@ public abstract class CraftingServiceBatchPlanMixin {
         if (!(level instanceof ServerLevel serverLevel)) {
             return original.call(pool, calculation);
         }
-        var result = MachineBatchPlans.calculation(calculation, (CraftingService) (Object) this, serverLevel);
+        var result = MachineBatchPlans.calculation(calculation, (CraftingService) (Object) this, serverLevel,
+                requester);
         original.call(pool, Executors.callable(result, null));
         return result;
     }

@@ -77,6 +77,7 @@
     "ae2.menu.AEBaseMenuUpgradesDedupMixin",
     "ae2.menu.AEBaseMenuExtendedPatternProviderCardGuardMixin",
     "ae2.menu.ContainerPatternEncodingTermMenuMixin",
+    "ae2.menu.CraftConfirmMenuBatchPlanMixin",
     "ae2.menu.CraftConfirmMenuForceStartMixin",
     "ae2.menu.CraftingCPUMenuManualStatusMixin",
     "ae2.menu.MEStorageMenuMixin",

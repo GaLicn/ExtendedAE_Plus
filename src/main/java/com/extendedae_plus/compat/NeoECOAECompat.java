@@ -2,14 +2,18 @@ package com.extendedae_plus.compat;
 
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.security.IActionHost;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.me.items.PatternEncodingTermMenu;
 import cn.dancingsnow.neoecoae.api.IECOPatternStorageService;
+import cn.dancingsnow.neoecoae.api.me.diagnostics.ECOCraftingPlanDiagnostics;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
 import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+
+import java.lang.reflect.Method;
 
 /**
  * NeoECOAE 样板上传兼容层。
@@ -46,6 +50,11 @@ public final class NeoECOAECompat {
      */
     public static boolean isAvailable() {
         return ModCheckUtils.isECOLoading();
+    }
+
+    /** 保留带有 ECO 规划信息的原始计划及其执行合同。 */
+    public static boolean hasPlanDiagnostics(ICraftingPlan plan) {
+        return PlanDiagnostics.hasResult(plan);
     }
 
     /**
@@ -140,6 +149,29 @@ public final class NeoECOAECompat {
                 case INCOMPATIBLE -> UploadOutcome.INCOMPATIBLE;
                 case NO_TARGET -> UploadOutcome.NO_TARGET;
             };
+        }
+    }
+
+    private static final class PlanDiagnostics {
+        private static final Method GET_RESULT = findGetter();
+
+        private static Method findGetter() {
+            try {
+                // 各版本沿用接口和方法名，规划结果类型的包路径随版本变化。
+                return ECOCraftingPlanDiagnostics.class.getMethod("neoecoae$getPlanningResult");
+            } catch (NoSuchMethodException unavailable) {
+                return null;
+            }
+        }
+
+        static boolean hasResult(ICraftingPlan plan) {
+            if (!(plan instanceof ECOCraftingPlanDiagnostics)) return false;
+            if (GET_RESULT == null) return true;
+            try {
+                return GET_RESULT.invoke(plan) != null;
+            } catch (ReflectiveOperationException unavailable) {
+                return true;
+            }
         }
     }
 }
