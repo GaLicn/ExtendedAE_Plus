@@ -13,13 +13,14 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** 根据 CPU 实际取得的一份材料，计算可预留的完整份数。 */
 public final class AdaptiveBatchPreparation {
     private AdaptiveBatchPreparation() {}
 
     static long availableCopies(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
-            ICraftingInventory inventory, Level level, Map<IPatternDetails, Long> taskCrafts) {
+            ICraftingInventory inventory, Level level, Supplier<Map<IPatternDetails, Long>> taskCrafts) {
         if (perCraftInputs.isEmpty()) return 1;
         return availableCrafts(pattern, limit, perCraftInputs, taskCrafts, inventory, level);
     }
@@ -27,12 +28,19 @@ public final class AdaptiveBatchPreparation {
     /** 首份材料已被提取，追加份数仅使用扣除其他任务预留量后的库存。 */
     public static long availableCrafts(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
             Map<IPatternDetails, Long> taskCrafts, ICraftingInventory inventory, Level level) {
+        return availableCrafts(pattern, limit, perCraftInputs, () -> taskCrafts, inventory, level);
+    }
+
+    private static long availableCrafts(IPatternDetails pattern, long limit, Map<AEKey, Long> perCraftInputs,
+            Supplier<Map<IPatternDetails, Long>> taskCrafts, ICraftingInventory inventory, Level level) {
         if (limit <= 1) return 1;
         AdaptiveBatchInventoryCache inventoryCache = new AdaptiveBatchInventoryCache(inventory, level);
         long multiplier = limitBatchByInventory(limit, inventoryCache, perCraftInputs, Map.of());
-        if (multiplier > 1 && taskCrafts.size() > 1) {
+        if (multiplier <= 1) return 1;
+        var remainingTasks = taskCrafts.get();
+        if (remainingTasks.size() > 1) {
             Map<AEKey, Long> reservedInputs = collectOtherTaskInputs(
-                    taskCrafts, pattern, inventoryCache);
+                    remainingTasks, pattern, inventoryCache);
             if (!reservedInputs.isEmpty()) {
                 multiplier = limitBatchByInventory(multiplier, inventoryCache, perCraftInputs, reservedInputs);
             }

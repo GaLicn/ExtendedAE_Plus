@@ -1,6 +1,8 @@
 package com.extendedae_plus.mixin.ae2.helpers;
 
+import appeng.api.config.LockCraftingMode;
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.networking.IManagedGridNode;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
@@ -36,6 +38,7 @@ import java.util.Set;
 
 @Mixin(value = PatternProviderLogic.class, remap = false)
 public abstract class PatternProviderBatchDispatchMixin implements IMachineBatchProvider {
+    @Shadow @Final private IManagedGridNode mainNode;
     @Shadow @Final private PatternProviderLogicHost host;
     @Shadow @Final private IConfigManager configManager;
     @Shadow @Final private Set<AEKey> patternInputs;
@@ -44,6 +47,7 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
     @Unique private PendingMachineBatch eap$pendingBatch;
 
     @Shadow public abstract boolean isBlocking();
+    @Shadow public abstract LockCraftingMode getCraftingLockedReason();
     @Shadow public abstract void saveChanges();
     @Shadow private Set<Direction> getActiveSides() { throw new AssertionError(); }
     @Shadow private PatternProviderTarget findAdapter(Direction side) { throw new AssertionError(); }
@@ -55,10 +59,21 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
     }
 
     @Override
+    public boolean eap$canDispatch() {
+        return !ProviderBatchTargets.usesItemDispatch(getClass(), PatternProviderLogic.class) || eap$isActiveAndUnlocked();
+    }
+
+    @Unique
+    private boolean eap$isActiveAndUnlocked() {
+        return this.mainNode.isActive() && getCraftingLockedReason() == LockCraftingMode.NONE;
+    }
+
+    @Override
     public Capacity eap$quoteBatch(IPatternDetails base, long requested) {
         if (!ProviderBatchTargets.usesItemDispatch(getClass(), PatternProviderLogic.class)) {
             return Capacity.withoutLayout(-1);
         }
+        if (!eap$isActiveAndUnlocked()) return Capacity.withoutLayout(0);
         return ProviderBatchTargets.capacity(host.getBlockEntity(), configManager, (ISmartDoublingHolder) this,
                 this::getActiveSides, this::findAdapter, isBlocking(), patternInputs, base, requested);
     }

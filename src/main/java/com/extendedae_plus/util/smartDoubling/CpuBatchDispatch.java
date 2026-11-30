@@ -165,21 +165,16 @@ public final class CpuBatchDispatch {
         if (amounts == null) {
             amounts = AdaptiveBatchPreparation.aggregateInputs(singleInputs);
             available = AdaptiveBatchPreparation.availableCopies(pattern, remaining, amounts, inventory, level,
-                    reservations.get());
+                    reservations);
         }
         return available;
     }
 
-    /** 按可支付的完整份数缩批，交由 AE2 按最终批量再次校验和扣费。 */
-    public double power(double perCraft, IEnergyService energy) {
-        if (!legacy && copies > 1 && perCraft > 0) {
-            double requested = perCraft * copies;
-            double supplied = energy.extractAEPower(requested, Actionable.SIMULATE, PowerMultiplier.CONFIG);
-            if (supplied < requested - 0.01) {
-                copies = Math.clamp((long) ((supplied + 0.01) / perCraft), 1, copies);
-            }
+    /** 自动模式按同次模拟可供给的能量缩批。 */
+    public void limitByPower(double perCraft, double requested, double supplied) {
+        if (!legacy && perCraft > 0 && supplied < requested - 0.01) {
+            copies = Math.clamp((long) ((supplied + 0.01) / perCraft), 1, copies);
         }
-        return perCraft * copies;
     }
 
     public boolean push(BiPredicate<IPatternDetails, KeyCounter[]> send) {
