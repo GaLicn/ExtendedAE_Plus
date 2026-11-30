@@ -2,6 +2,7 @@ package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.stacks.AEFluidKey;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
@@ -14,7 +15,20 @@ import java.util.function.BooleanSupplier;
 
 /** NeoForge 流体接口由机器自行选择目标罐。容量查询和实发均使用同一面的 fill。 */
 record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) implements MachineInputStorage {
-    private record Input(AEFluidKey key, long amount, BitSet tanks, long free, int smallest) {}
+    private static final class Input {
+        private final AEFluidKey key;
+        private final long amount;
+        private final FluidStack sample;
+        private final BitSet tanks = new BitSet();
+        private long free;
+        private int smallest = Integer.MAX_VALUE;
+
+        private Input(AEFluidKey key, long amount) {
+            this.key = key;
+            this.amount = amount;
+            this.sample = key.toStack(1);
+        }
+    }
 
     private record Quote(long copies, List<Input> order, BitSet toPrime) {
         private static final Quote UNAVAILABLE = new Quote(0, List.of(), new BitSet());
@@ -52,14 +66,16 @@ record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) 
         long copies = requested;
         var order = new ArrayList<Input>(materials.size());
         for (var entry : materials.entrySet()) {
-            var input = inspect(entry.getKey(), entry.getValue());
+            order.add(new Input(entry.getKey(), entry.getValue()));
+        }
+        if (!order.isEmpty()) inspectTanks(order);
+        for (var input : order) {
             copies = Math.min(copies, Math.min(input.free, Integer.MAX_VALUE) / input.amount);
             if (copies == 0) return Quote.UNAVAILABLE;
             int accepted = SlotBatchLayout.probe(amount -> fill(input.key, amount, FluidAction.SIMULATE),
                     (int) (input.amount * copies));
             copies = Math.min(copies, accepted / input.amount);
             if (copies == 0) return Quote.UNAVAILABLE;
-            order.add(input);
         }
         order.sort(Comparator.comparingInt(input -> input.tanks.cardinality()));
         var toPrime = new BitSet(order.size());
@@ -84,20 +100,28 @@ record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) 
         return new Quote(copies, order, toPrime);
     }
 
-    private Input inspect(AEFluidKey key, long amount) {
-        var tanks = new BitSet();
-        long free = 0;
-        int smallest = Integer.MAX_VALUE;
-        var sample = key.toStack(1);
-        for (int tank = 0; tank < handler.getTanks(); tank++) {
+    private void inspectTanks(List<Input> inputs) {
+        int tankCount = handler.getTanks();
+        for (int tank = 0; tank < tankCount; tank++) {
+            int capacity = handler.getTankCapacity(tank);
+            // 处理器可能返回内部堆叠。读取后立即匹配流体与数据组件，仅保留罐号和容量。
             var current = handler.getFluidInTank(tank);
-            int space = handler.getTankCapacity(tank) - current.getAmount();
-            if (space <= 0 || (!current.isEmpty() && !key.matches(current)) || !handler.isFluidValid(tank, sample)) continue;
-            tanks.set(tank);
-            free += space;
-            smallest = Math.min(smallest, space);
+            int space = capacity - current.getAmount();
+            if (space <= 0) continue;
+
+            boolean empty = current.isEmpty();
+            for (int i = 0; i < inputs.size(); i++) {
+                var input = inputs.get(i);
+                if (!empty && !input.key.matches(current)) continue;
+                if (handler.isFluidValid(tank, input.sample)) {
+                    input.tanks.set(tank);
+                    input.free += space;
+                    input.smallest = Math.min(input.smallest, space);
+                }
+                // 同种样板输入已合并，非空罐至多匹配一项材料。
+                if (!empty) break;
+            }
         }
-        return new Input(key, amount, tanks, free, smallest);
     }
 
     private int fill(AEFluidKey key, int amount, FluidAction action) {
