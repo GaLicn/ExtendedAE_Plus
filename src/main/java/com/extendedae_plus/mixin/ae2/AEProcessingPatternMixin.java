@@ -24,9 +24,9 @@ public class AEProcessingPatternMixin implements ISmartDoublingAwarePattern {
     }
 
     @Unique
-    private boolean eap$allowScaling = false; // 默认不允许缩放
+    private volatile boolean eap$allowScaling;
     @Unique
-    private int eap$multiplierLimit = 0; // 模式级别的倍数上限，0 表示不限制
+    private volatile int eap$multiplierLimit; // 倍率上限为零时表示不设限额。
 
     @Override
     public boolean eap$allowScaling() {

@@ -55,8 +55,9 @@ public abstract class AdvPatternProviderLogicDoublingMixin implements ISmartDoub
 
     @Override
     public void eap$setProviderSmartDoublingLimit(int limit) {
+        if (this.eap$providerScalingLimit == limit) return;
         this.eap$providerScalingLimit = limit;
-        this.updatePatterns();
+        this.eap$refreshSmartDoublingSettings();
     }
 
     @Override
@@ -69,7 +70,7 @@ public abstract class AdvPatternProviderLogicDoublingMixin implements ISmartDoub
         var updated = this.eap$patternBatchLimits.with(definition, limit);
         if (updated != this.eap$patternBatchLimits) {
             this.eap$patternBatchLimits = updated;
-            this.updatePatterns();
+            this.eap$refreshSmartDoublingSettings();
             this.saveChanges();
         }
     }
@@ -88,7 +89,7 @@ public abstract class AdvPatternProviderLogicDoublingMixin implements ISmartDoub
     @Inject(method = "configChanged", at = @At("HEAD"))
     private void eap$onConfigChanged(IConfigManager manager, Setting<?> setting, CallbackInfo ci) {
         if (setting == EAPSettings.SMART_DOUBLING || setting == EAPSettings.SMART_DOUBLING_MODE) {
-            this.updatePatterns();
+            this.eap$refreshSmartDoublingSettings();
         }
     }
 
@@ -108,11 +109,25 @@ public abstract class AdvPatternProviderLogicDoublingMixin implements ISmartDoub
 
     @Inject(method = "updatePatterns", at = @At("TAIL"))
     private void eap$applySmartDoublingToPatterns(CallbackInfo ci) {
+        this.eap$applySmartDoublingSettings();
+    }
+
+    @Unique
+    private void eap$refreshSmartDoublingSettings() {
+        if (AdvPatternProviderLogic.class.equals(getClass())) {
+            this.eap$applySmartDoublingSettings();
+        } else {
+            this.updatePatterns();
+        }
+    }
+
+    @Unique
+    private void eap$applySmartDoublingSettings() {
         boolean allowScaling = this.eap$getSmartDoublingMode() != SmartDoublingMode.OFF;
         for (IPatternDetails details : this.patterns) {
             if (details instanceof ISmartDoublingAwarePattern aware) {
-                aware.eap$setAllowScaling(allowScaling);
                 aware.eap$setMultiplierLimit(this.eap$getEffectiveSmartDoublingLimit(details));
+                aware.eap$setAllowScaling(allowScaling);
             }
         }
     }
