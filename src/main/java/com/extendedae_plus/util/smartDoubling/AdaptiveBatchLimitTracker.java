@@ -2,17 +2,15 @@ package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
-import appeng.me.service.CraftingService;
 import com.extendedae_plus.api.smartDoubling.IMachineBatchProvider;
-import com.extendedae_plus.config.ModConfigs;
-import com.extendedae_plus.mixin.ae2.accessor.CraftingProviderListAccessor;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.function.Predicate;
 
 /** 按任务进度对象记录本轮尚未发配的供应器，跨 CPU 调度间隔保留均分份额。 */
 public final class AdaptiveBatchLimitTracker {
@@ -45,26 +43,57 @@ public final class AdaptiveBatchLimitTracker {
         }
     }
 
-    long share(Object task, IPatternDetails pattern, ICraftingProvider selected, long remaining, CraftingService service,
-            Predicate<IMachineBatchProvider> canReceiveOne) {
-        if (!ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get()) return remaining;
-        Set<ICraftingProvider> pending = rounds.get(task);
-        if (pending == null || !pending.contains(selected)) {
-            if (!(service.getProviders(pattern) instanceof CraftingProviderListAccessor registered)
-                    || registered.eap$getRegisteredProviders().size() <= 1) {
-                rounds.remove(task);
-                return remaining;
-            }
-            pending = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (var provider : registered.eap$getRegisteredProviders()) {
-                if (provider == selected || (!provider.isBusy() && (!(provider instanceof IMachineBatchProvider machine)
-                        || canReceiveOne.test(machine)))) {
+    @Nullable Set<ICraftingProvider> pendingProviders(Object task) {
+        return rounds.get(task);
+    }
+
+    void rememberProviders(Object task, @Nullable Set<ICraftingProvider> pending) {
+        if (pending == null) rounds.remove(task);
+        else rounds.put(task, pending);
+    }
+
+    /** 一次 CPU 取料期间的候选状态，实际推送前失效。 */
+    static final class Candidates {
+        final Set<ICraftingProvider> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+        private @Nullable Set<ICraftingProvider> excluded;
+        private @Nullable ICraftingProvider selectedOnly;
+
+        Candidates(List<ICraftingProvider> registered, IPatternDetails pattern, ICraftingProvider selected) {
+            for (var provider : registered) {
+                if (provider == selected) {
+                    // 当前供应器直接按实际批量报价，仅在重新均分时检查它的单份容量。
+                    selectedOnly = provider;
                     pending.add(provider);
+                } else if (!pending.contains(provider) && !isExcluded(provider)) {
+                    if (canReceiveOne(provider, pattern)) pending.add(provider);
+                    else exclude(provider);
                 }
             }
-            rounds.put(task, pending);
         }
-        return Math.ceilDiv(remaining, Math.max(1, pending.size()));
+
+        void select(IPatternDetails pattern, ICraftingProvider selected) {
+            if (selectedOnly != null && (isExcluded(selectedOnly) || !canReceiveOne(selectedOnly, pattern))) {
+                pending.remove(selectedOnly);
+                exclude(selectedOnly);
+            }
+            // 已注册但未通过单份探测的供应器，仍须计入当前批量的均分人数。
+            selectedOnly = isExcluded(selected) ? selected : null;
+            if (selectedOnly != null) pending.add(selectedOnly);
+        }
+
+        private boolean isExcluded(ICraftingProvider provider) {
+            return excluded != null && excluded.contains(provider);
+        }
+
+        private void exclude(ICraftingProvider provider) {
+            if (excluded == null) excluded = Collections.newSetFromMap(new IdentityHashMap<>());
+            excluded.add(provider);
+        }
+
+        private static boolean canReceiveOne(ICraftingProvider provider, IPatternDetails pattern) {
+            return !provider.isBusy() && (!(provider instanceof IMachineBatchProvider machine)
+                    || machine.eap$currentBatchCapacity(pattern, 1) != 0);
+        }
     }
 
     void accepted(Object task, ICraftingProvider provider, boolean finished) {

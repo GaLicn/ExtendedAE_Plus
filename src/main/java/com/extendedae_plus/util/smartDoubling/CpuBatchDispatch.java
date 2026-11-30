@@ -15,10 +15,11 @@ import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.api.smartDoubling.IMachineBatchProvider;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.config.ModConfigs;
+import com.extendedae_plus.mixin.ae2.accessor.CraftingProviderListAccessor;
+import com.extendedae_plus.util.smartDoubling.AdaptiveBatchLimitTracker.Candidates;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BiPredicate;
@@ -43,7 +44,7 @@ public final class CpuBatchDispatch {
     private long copies = 1;
     private boolean legacy;
     private @Nullable ProviderBatchTargets.Capacity capacity;
-    private @Nullable Map<IMachineBatchProvider, Boolean> readiness;
+    private @Nullable Candidates candidates;
 
     private CpuBatchDispatch(IPatternDetails pattern, KeyCounter[] singleInputs, KeyCounter outputs,
             KeyCounter containers, ICraftingInventory inventory, Object task, long remaining, Level level,
@@ -106,7 +107,7 @@ public final class CpuBatchDispatch {
             }
         }
         if (!(provider instanceof IMachineBatchProvider machine)) return true;
-        long ceiling = rounds.share(task, pattern, provider, remaining, service, this::canReceiveOne);
+        long ceiling = share(provider, service, rounds);
         ceiling = AdaptiveBatchPreparation.representableLimit(pattern, ceiling);
         capacity = machine.eap$quoteBatch(pattern, ceiling);
         long limit = capacity.copies();
@@ -125,7 +126,7 @@ public final class CpuBatchDispatch {
             int limit = MachineBatchPlans.legacyLimit(holder, pattern);
             long target = fixedSize > 0 ? Math.min(fixedSize, remaining) : remaining;
             if (fixedSize == 0 && limit == 0) {
-                target = rounds.share(task, pattern, provider, remaining, service, this::canReceiveOne);
+                target = share(provider, service, rounds);
             }
             copies = AdaptiveBatchPreparation.representableLimit(pattern, target, limit);
             if (copies > 1 && availableCopies() < copies) return false;
@@ -136,9 +137,28 @@ public final class CpuBatchDispatch {
         return energy.extractAEPower(required, Actionable.SIMULATE, PowerMultiplier.CONFIG) >= required - 0.01;
     }
 
-    private boolean canReceiveOne(IMachineBatchProvider machine) {
-        if (readiness == null) readiness = new IdentityHashMap<>();
-        return readiness.computeIfAbsent(machine, provider -> provider.eap$currentBatchCapacity(pattern, 1) != 0);
+    private long share(ICraftingProvider selected, CraftingService service, AdaptiveBatchLimitTracker rounds) {
+        if (!ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get()) return remaining;
+        var pending = rounds.pendingProviders(task);
+        if (pending == null || !pending.contains(selected)) {
+            if (candidates != null && candidates.pending == pending) {
+                candidates.select(pattern, selected);
+            } else {
+                if (!(service.getProviders(pattern) instanceof CraftingProviderListAccessor registered)) {
+                    rounds.rememberProviders(task, null);
+                    return remaining;
+                }
+                var providers = registered.eap$getRegisteredProviders();
+                if (providers.size() <= 1) {
+                    rounds.rememberProviders(task, null);
+                    return remaining;
+                }
+                candidates = new Candidates(providers, pattern, selected);
+                pending = candidates.pending;
+                rounds.rememberProviders(task, pending);
+            }
+        }
+        return Math.ceilDiv(remaining, Math.max(1, pending.size()));
     }
 
     private long availableCopies() {
@@ -181,8 +201,8 @@ public final class CpuBatchDispatch {
 
     private boolean send(BiPredicate<IPatternDetails, KeyCounter[]> dispatch, IPatternDetails details,
             KeyCounter[] inputs) {
-        // 发配及供应器回调可能改变其他机器的可用容量。
-        readiness = null;
+        // 供应器实际推送可能改变其他目标的状态，即使推送最终被拒绝。
+        candidates = null;
         return capacity == null ? dispatch.test(details, inputs)
                 : capacity.dispatch(() -> dispatch.test(details, inputs));
     }
