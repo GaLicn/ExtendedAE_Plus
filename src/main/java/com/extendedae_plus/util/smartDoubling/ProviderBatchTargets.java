@@ -3,8 +3,6 @@ package com.extendedae_plus.util.smartDoubling;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.implementations.blockentities.ICraftingMachine;
-import appeng.api.stacks.AEFluidKey;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
@@ -18,6 +16,7 @@ import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.pattern.SmartBlockingMatcher;
+import com.extendedae_plus.util.smartDoubling.ProcessingBatchData.Materials;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -67,7 +66,7 @@ public final class ProviderBatchTargets {
         if (!(provider.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
             return Capacity.withoutLayout(-1);
         }
-        Map<AEKey, Long> perCraft = inputs(pattern);
+        var perCraft = inputs(pattern);
         if (perCraft == null) {
             return Capacity.withoutLayout(-1);
         }
@@ -155,7 +154,7 @@ public final class ProviderBatchTargets {
         return adapter.containsPatternInput(inputs);
     }
 
-    private static @Nullable Map<AEKey, Long> inputs(IPatternDetails pattern) {
+    private static @Nullable Materials inputs(IPatternDetails pattern) {
         List<GenericStack> sparse;
         if (pattern.getClass() == AEProcessingPattern.class) {
             sparse = ((AEProcessingPattern) pattern).getSparseInputs();
@@ -165,25 +164,11 @@ public final class ProviderBatchTargets {
             return null;
         }
         if (sparse == null) return null;
-        Map<AEKey, Long> inputs = new LinkedHashMap<>();
-        for (var stack : sparse) {
-            if (stack == null) {
-                continue;
-            }
-            var key = stack.what();
-            if (!(key instanceof AEItemKey || key instanceof AEFluidKey) || stack.amount() <= 0) {
-                return null;
-            }
-            long previous = inputs.getOrDefault(key, 0L);
-            if (Long.MAX_VALUE - previous < stack.amount()) {
-                return null;
-            }
-            inputs.put(key, previous + stack.amount());
-        }
-        return inputs.isEmpty() ? null : inputs;
+        var data = ProcessingBatchData.cached(pattern);
+        return data == null ? ProcessingBatchData.collectMaterials(sparse) : data.materials;
     }
 
-    static @Nullable Map<AEKey, Long> baseInputs(IPatternDetails pattern) {
+    static @Nullable Materials baseInputs(IPatternDetails pattern) {
         return inputs(basePattern(pattern));
     }
 
@@ -198,12 +183,12 @@ public final class ProviderBatchTargets {
         }
         long multiplier = pattern instanceof ScaledProcessingPattern scaled ? scaled.getMultiplier() : 1;
         var base = basePattern(pattern);
-        Map<AEKey, Long> expected = inputs(base);
+        var expected = inputs(base);
         if (expected == null || !(provider.getLevel() instanceof ServerLevel level)) {
             return null;
         }
         Map<AEKey, Long> remaining = new LinkedHashMap<>();
-        for (var entry : expected.entrySet()) {
+        for (var entry : expected.amounts().entrySet()) {
             if (entry.getValue() > Long.MAX_VALUE / multiplier) return Dispatch.REJECTED;
             remaining.put(entry.getKey(), entry.getValue() * multiplier);
         }
@@ -256,7 +241,7 @@ public final class ProviderBatchTargets {
                     && (entity == null ? level.getBlockState(pos) == state : !entity.isRemoved());
         }
 
-        @Nullable MachineInputStorage.Access access(Map<AEKey, Long> materials) {
+        @Nullable MachineInputStorage.Access access(Materials materials) {
             return isCurrent() ? MachineInputStorage.find(level, pos, face, materials) : null;
         }
     }

@@ -78,6 +78,13 @@ public final class AdaptiveBatchPreparation {
 
     static long representableLimit(IPatternDetails pattern, long remainingCrafts, int configuredLimit) {
         long limit = configuredLimit > 0 ? Math.min(remainingCrafts, configuredLimit) : remainingCrafts;
+        var data = ProcessingBatchData.cached(pattern);
+        long max = data == null ? calculateRepresentableLimit(pattern) : data.maxMultiplier;
+        return Math.max(1L, Math.min(limit, max));
+    }
+
+    static long calculateRepresentableLimit(IPatternDetails pattern) {
+        long limit = Long.MAX_VALUE;
         for (var input : pattern.getInputs()) {
             if (input == null || input.getMultiplier() <= 0L) {
                 continue;
@@ -99,7 +106,7 @@ public final class AdaptiveBatchPreparation {
                 limit = Math.min(limit, Long.MAX_VALUE / output.amount());
             }
         }
-        return Math.max(1L, limit);
+        return limit;
     }
 
     private static long limitBatchByInventory(long initialLimit, AdaptiveBatchInventoryCache inventoryCache,

@@ -109,9 +109,10 @@ public final class CpuBatchDispatch {
         if (!(provider instanceof IMachineBatchProvider machine)) return true;
         long ceiling = share(provider, service, rounds);
         ceiling = AdaptiveBatchPreparation.representableLimit(pattern, ceiling);
+        if (ceiling > 1) ceiling = Math.min(ceiling, availableCopies());
         capacity = machine.eap$quoteBatch(pattern, ceiling);
         long limit = capacity.copies();
-        if (limit > 1) copies = Math.min(availableCopies(), limit);
+        if (limit > 1) copies = Math.min(ceiling, limit);
         return limit != 0;
     }
 

@@ -8,7 +8,6 @@ import net.pedroksl.advanced_ae.common.patterns.AdvProcessingPattern;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Objects;
 
 import static com.extendedae_plus.util.ExtendedAELogger.LOGGER;
 
@@ -65,7 +64,11 @@ public final class AdvancedAEScaledPatternBridge {
 
     public static boolean hasAssignedSide(AdvProcessingPattern pattern) {
         var sides = pattern.getDirectionMap();
-        return sides != null && sides.values().stream().anyMatch(Objects::nonNull);
+        if (sides == null) return false;
+        for (var side : sides.values()) {
+            if (side != null) return true;
+        }
+        return false;
     }
 
     private AdvancedAEScaledPatternBridge() {}

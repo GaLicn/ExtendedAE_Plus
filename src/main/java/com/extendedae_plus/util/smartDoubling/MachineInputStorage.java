@@ -2,12 +2,10 @@ package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.AECapabilities;
 import appeng.api.behaviors.GenericInternalInventory;
-import appeng.api.stacks.AEFluidKey;
-import appeng.api.stacks.AEItemKey;
-import appeng.api.stacks.AEKey;
 import appeng.helpers.externalstorage.GenericStackFluidStorage;
 import appeng.helpers.externalstorage.GenericStackItemStorage;
 import com.extendedae_plus.mixin.ae2.accessor.GenericStorageAccessor;
+import com.extendedae_plus.util.smartDoubling.ProcessingBatchData.Materials;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,8 +15,6 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /** 同一目标面上用于接收处理样板全部输入的库存。 */
@@ -39,17 +35,11 @@ interface MachineInputStorage {
         }
     };
 
-    static @Nullable Access find(ServerLevel level, BlockPos target, Direction face, Map<AEKey, Long> materials) {
+    static @Nullable Access find(ServerLevel level, BlockPos target, Direction face, Materials materials) {
         // 供应器优先向 ME 存储写入。旁路能力的槽位无法代表该存储的容量或权限。
         if (level.getCapability(AECapabilities.ME_STORAGE, target, face) != null) return null;
-        boolean needsItems = false;
-        boolean needsFluids = false;
-        for (var key : materials.keySet()) {
-            needsItems |= key instanceof AEItemKey;
-            needsFluids |= key instanceof AEFluidKey;
-        }
-        var items = needsItems ? level.getCapability(Capabilities.ItemHandler.BLOCK, target, face) : null;
-        var fluids = needsFluids ? level.getCapability(Capabilities.FluidHandler.BLOCK, target, face) : null;
+        var items = materials.items().isEmpty() ? null : level.getCapability(Capabilities.ItemHandler.BLOCK, target, face);
+        var fluids = materials.fluids().isEmpty() ? null : level.getCapability(Capabilities.FluidHandler.BLOCK, target, face);
         return items == null && fluids == null ? null : new Access(items, fluids);
     }
 
@@ -58,18 +48,14 @@ interface MachineInputStorage {
             return items == other.items && fluids == other.fluids;
         }
 
-        MachineInputStorage layout(Map<AEKey, Long> materials) {
+        MachineInputStorage layout(Materials materials) {
             var fluidInventory = backingInventory(fluids, GenericStackFluidStorage.class);
             if (fluidInventory != null && fluidInventory == backingInventory(items, GenericStackItemStorage.class)) {
                 // AE2 可将同一库存同时暴露为物品栏与流体罐，每个底层槽只能分配一次。
-                return new SlotBatchLayout(SlotBatchLayout.genericSlots(fluidInventory), materials);
+                return new SlotBatchLayout(SlotBatchLayout.genericSlots(fluidInventory), materials.amounts());
             }
-            Map<AEItemKey, Long> itemAmounts = new LinkedHashMap<>();
-            Map<AEFluidKey, Long> fluidAmounts = new LinkedHashMap<>();
-            materials.forEach((key, amount) -> {
-                if (key instanceof AEItemKey item) itemAmounts.put(item, amount);
-                else fluidAmounts.put((AEFluidKey) key, amount);
-            });
+            var itemAmounts = materials.items();
+            var fluidAmounts = materials.fluids();
             if ((items == null && !itemAmounts.isEmpty()) || (fluids == null && !fluidAmounts.isEmpty())) {
                 return UNAVAILABLE;
             }

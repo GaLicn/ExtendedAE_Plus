@@ -5,6 +5,7 @@ import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.util.smartDoubling.ProcessingBatchData.Materials;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Target;
 import net.minecraft.core.Direction;
@@ -24,9 +25,9 @@ import java.util.Map;
 /** 以基础配方比例重试已经由供应器接管的余料。实际余料仍保存在原生待发队列。 */
 public final class PendingMachineBatch {
     private static final String NBT_INPUTS = "eap_pending_batch_inputs";
-    private final Map<AEKey, Long> inputs;
+    private final Materials inputs;
 
-    private PendingMachineBatch(Map<AEKey, Long> inputs) {
+    private PendingMachineBatch(Materials inputs) {
         this.inputs = inputs;
     }
 
@@ -45,16 +46,17 @@ public final class PendingMachineBatch {
         }
 
         long complete = Long.MAX_VALUE;
-        for (var input : inputs.entrySet()) {
+        for (var input : inputs.amounts().entrySet()) {
             complete = Math.min(complete, pending.getOrDefault(input.getKey(), 0L) / input.getValue());
         }
         boolean changed = complete > 0 && send(target, inputs, complete, pending);
         if (!changed) {
             // 保留尚能组成完整配方的材料。已经部分入仓的配方可以先补齐差额，释放库存。
             for (var entry : pending.entrySet()) {
-                long surplus = entry.getValue() - complete * inputs.getOrDefault(entry.getKey(), 0L);
-                if (surplus > 0) {
-                    changed |= send(target, Map.of(entry.getKey(), 1L), surplus, pending);
+                var key = entry.getKey();
+                long surplus = entry.getValue() - complete * inputs.amounts().getOrDefault(key, 0L);
+                if (surplus > 0 && (key instanceof AEItemKey || key instanceof AEFluidKey)) {
+                    changed |= send(target, Materials.of(Map.of(key, 1L)), surplus, pending);
                 }
             }
         }
@@ -67,7 +69,7 @@ public final class PendingMachineBatch {
         return changed;
     }
 
-    private static boolean send(Target target, Map<AEKey, Long> inputs, long requested, Map<AEKey, Long> pending) {
+    private static boolean send(Target target, Materials inputs, long requested, Map<AEKey, Long> pending) {
         var access = target.access(inputs);
         if (access == null) return false;
         var layout = access.layout(inputs);
@@ -82,7 +84,7 @@ public final class PendingMachineBatch {
         Map<AEKey, Long> unsent = new HashMap<>();
         plan.commit((key, amount) -> unsent.merge(key, amount, Long::sum));
         boolean changed = false;
-        for (var entry : inputs.entrySet()) {
+        for (var entry : inputs.amounts().entrySet()) {
             var key = entry.getKey();
             long inserted = entry.getValue() * count - unsent.getOrDefault(key, 0L);
             if (inserted > 0) {
@@ -95,7 +97,8 @@ public final class PendingMachineBatch {
 
     public void write(CompoundTag tag, HolderLookup.Provider registries) {
         var contents = new ListTag();
-        inputs.forEach((key, amount) -> contents.add(GenericStack.writeTag(registries, new GenericStack(key, amount))));
+        inputs.amounts().forEach((key, amount) ->
+                contents.add(GenericStack.writeTag(registries, new GenericStack(key, amount))));
         tag.put(NBT_INPUTS, contents);
     }
 
@@ -109,6 +112,6 @@ public final class PendingMachineBatch {
                     || !(stack.what() instanceof AEItemKey || stack.what() instanceof AEFluidKey)
                     || inputs.putIfAbsent(stack.what(), stack.amount()) != null) return null;
         }
-        return new PendingMachineBatch(inputs);
+        return new PendingMachineBatch(Materials.of(inputs));
     }
 }
