@@ -3,18 +3,36 @@ package com.extendedae_plus.compat.neoecoae;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.me.storage.DriveWatcher;
-import cn.dancingsnow.neoecoae.storage.StorageListingDelta;
+import cn.dancingsnow.neoecoae.grid.storage.listing.StorageListingDelta;
 import com.extendedae_plus.api.storage.InfinityBigIntegerCellInventory;
 import com.extendedae_plus.api.storage.InfinityCellView;
+import com.extendedae_plus.mixin.ExtendedAEPlusMixinPlugin;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
 import java.util.function.ObjLongConsumer;
 
-public final class InfinityCellDriveWatcher extends DriveWatcher implements StorageListingDelta, InfinityCellView {
+public abstract class InfinityCellDriveWatcher extends DriveWatcher implements InfinityCellView {
     private boolean listingFiltered;
 
-    public InfinityCellDriveWatcher(InfinityBigIntegerCellInventory cell, Runnable activityCallback) {
+    public static @Nullable DriveWatcher create(InfinityBigIntegerCellInventory cell, Runnable activityCallback) {
+        return ExtendedAEPlusMixinPlugin.usesModernNeoECOAEListing()
+                ? Modern.wrap(cell, activityCallback)
+                : LegacyInfinityCellDriveWatcher.wrap(cell, activityCallback);
+    }
+
+    private static final class Modern extends InfinityCellDriveWatcher implements StorageListingDelta {
+        private Modern(InfinityBigIntegerCellInventory cell, Runnable activityCallback) {
+            super(cell, activityCallback);
+        }
+
+        private static @Nullable DriveWatcher wrap(InfinityBigIntegerCellInventory cell, Runnable activityCallback) {
+            return StorageListingDelta.class.isAssignableFrom(DriveWatcher.class)
+                    ? null : new Modern(cell, activityCallback);
+        }
+    }
+
+    InfinityCellDriveWatcher(InfinityBigIntegerCellInventory cell, Runnable activityCallback) {
         super(cell, activityCallback);
     }
 
@@ -35,19 +53,16 @@ public final class InfinityCellDriveWatcher extends DriveWatcher implements Stor
                 ? cell : null;
     }
 
-    @Override
     public Object neoecoae$listingIdentity() {
         var cell = this.getListingCell();
         return cell == null ? this : cell.getListingIdentity();
     }
 
-    @Override
     public long neoecoae$listingVersion() {
         var cell = this.getListingCell();
-        return cell == null ? UNKNOWN : cell.getListingVersion();
+        return cell == null ? Long.MIN_VALUE : cell.getListingVersion();
     }
 
-    @Override
     public long neoecoae$listedAmount(AEKey key) {
         var cell = this.getListingCell();
         if (cell != null) {
@@ -58,12 +73,10 @@ public final class InfinityCellDriveWatcher extends DriveWatcher implements Stor
         return listing.get(key);
     }
 
-    @Override
     public boolean neoecoae$visitListingChanges(long since, long current, Consumer<AEKey> visitor) {
         return this.neoecoae$visitListingChanges(since, current, (key, amount) -> visitor.accept(key));
     }
 
-    @Override
     public boolean neoecoae$visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {
         var cell = this.getListingCell();
         return cell != null && cell.visitListingChanges(since, current, visitor);

@@ -22,9 +22,9 @@ import java.util.function.Supplier;
 
 public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 	private static final String MIXIN_PACKAGE = "com.extendedae_plus.mixin.";
-	private static final String NEOECOAE_STORAGE_API = "cn/dancingsnow/neoecoae/storage/";
-	private static final String LISTING_VERSION = NEOECOAE_STORAGE_API + "StorageListingVersion";
-	private static final String LISTING_DELTA = NEOECOAE_STORAGE_API + "StorageListingDelta";
+	private static final String NEOECOAE_STORAGE_API = "cn/dancingsnow/neoecoae/grid/storage/listing/";
+	private static final String NEOECOAE_LEGACY_STORAGE_API = "cn/dancingsnow/neoecoae/storage/";
+	private static final String NEOECOAE_STORAGE_MIXINS = MIXIN_PACKAGE + "neoecoae.storage.";
 	private static final Set<String> LISTING_VERSION_METHODS = Set.of(
 			"neoecoae$listingIdentity()Ljava/lang/Object;", "neoecoae$listingVersion()J");
 	private static final Set<String> LISTING_DELTA_METHODS = Set.of(
@@ -32,7 +32,9 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 			"neoecoae$visitListingChanges(JJLjava/util/function/Consumer;)Z",
 			"neoecoae$visitListingChanges(JJLjava/util/function/ObjLongConsumer;)Z");
 	private static final Supplier<Boolean> NEOECOAE_LISTING_SUPPORTED =
-			Suppliers.memoize(ExtendedAEPlusMixinPlugin::supportsNeoECOAEListing);
+			Suppliers.memoize(() -> supportsNeoECOAEListing(NEOECOAE_STORAGE_API));
+	private static final Supplier<Boolean> NEOECOAE_LEGACY_LISTING_SUPPORTED =
+			Suppliers.memoize(() -> supportsNeoECOAEListing(NEOECOAE_LEGACY_STORAGE_API));
 
 	private static final String CRAFT_CONFIRM_MENU_GO_BACK_MIXIN =
 			MIXIN_PACKAGE + "ae2.menu.CraftConfirmMenuGoBackMixin";
@@ -86,20 +88,26 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		return isClassPresent("cn.dancingsnow.neoecoae.NeoECOAE");
 	}
 
-	private static boolean supportsNeoECOAEListing() {
+	public static boolean usesModernNeoECOAEListing() {
+		return NEOECOAE_LISTING_SUPPORTED.get();
+	}
+
+	private static boolean supportsNeoECOAEListing(String apiPackage) {
+		String versionInterface = apiPackage + "StorageListingVersion";
+		String deltaInterface = apiPackage + "StorageListingDelta";
 		try {
 			var modFile = LoadingModList.get().getModFileById(ModCheckUtils.MODID_ECO).getFile();
-			var version = readListingInterface(modFile.findResource(LISTING_VERSION + ".class"));
+			var version = readListingInterface(modFile.findResource(versionInterface + ".class"));
 			int constantFlags = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL;
 			boolean hasUnknownVersion = version.fields.stream().anyMatch(field -> field.name.equals("UNKNOWN")
 					&& field.desc.equals("J") && (field.access & constantFlags) == constantFlags
 					&& Long.valueOf(Long.MIN_VALUE).equals(field.value));
-			if (!hasUnknownVersion || !matchesListingInterface(version, LISTING_VERSION, List.of(),
+			if (!hasUnknownVersion || !matchesListingInterface(version, versionInterface, List.of(),
 					LISTING_VERSION_METHODS, Set.of())) {
 				return false;
 			}
-			var delta = readListingInterface(modFile.findResource(LISTING_DELTA + ".class"));
-			return matchesListingInterface(delta, LISTING_DELTA, List.of(LISTING_VERSION),
+			var delta = readListingInterface(modFile.findResource(deltaInterface + ".class"));
+			return matchesListingInterface(delta, deltaInterface, List.of(versionInterface),
 					LISTING_DELTA_METHODS, LISTING_VERSION_METHODS);
 		} catch (IOException | RuntimeException | LinkageError ignored) {
 			return false;
@@ -173,14 +181,21 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "advancedae.") && !isAdvancedAePresent()) {
 			return false;
 		}
-		if (mixinClassName.startsWith(MIXIN_PACKAGE + "neoecoae.storage.")) {
-			return ModCheckUtils.isECOLoading() && NEOECOAE_LISTING_SUPPORTED.get();
+		if (mixinClassName.startsWith(NEOECOAE_STORAGE_MIXINS)) {
+			if (!ModCheckUtils.isECOLoading()) return false;
+			boolean modern = usesModernNeoECOAEListing();
+			return switch (mixinClassName.substring(NEOECOAE_STORAGE_MIXINS.length())) {
+				case "InfinityCellListingApiMixin" -> modern;
+				case "LegacyInfinityCellListingApiMixin" -> !modern && NEOECOAE_LEGACY_LISTING_SUPPORTED.get();
+				default -> modern || NEOECOAE_LEGACY_LISTING_SUPPORTED.get();
+			};
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "neoecoae.")) {
 			// 新版 ECO 在自己的投料事务中处理虚拟卡记账，旧 api.me 实现类和 getLogic 已迁移。
 			// 检测到新版兼容入口时停用旧访问器和完成回调；旧版 ECO 继续使用原兼容逻辑。
 			if (!isNeoECOAEPresent() || isClassPresent(
-					"cn.dancingsnow.neoecoae.compat.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")) {
+					"cn.dancingsnow.neoecoae.compat.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")
+					|| isClassPresent("cn.dancingsnow.neoecoae.integration.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")) {
 				return false;
 			}
 		}

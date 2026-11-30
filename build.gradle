@@ -155,15 +155,14 @@ dependencies {
     compileOnly "dev.latvian.mods:kubejs-neoforge:2101.7.1-build.188"
     compileOnly "dev.latvian.mods:rhino:2101.2.5-build.54"
     compileOnly "curse.maven:framedblocks-441647:6127891"
-    compileOnly "curse.maven:advancedae-1084104:6225993"
     compileOnly "curse.maven:functional-storage-556861:6467726"
     compileOnly "mezz.jei:jei-1.21.1-neoforge:19.70.0.460"
     compileOnly "curse.maven:ae2-jei-integration-1074338:5748513"
 
     // runtime test
     runtimeOnly "curse.maven:applied-flux-965012:8204513"
-    compileOnly "de.mari_023:ae2wtlib_api:19.2.0"
-    runtimeOnly "de.mari_023:ae2wtlib:19.2.1"
+    compileOnly "de.mari_023:ae2wtlib_api:19.5.1"
+    runtimeOnly "de.mari_023:ae2wtlib:19.5.1"
     runtimeOnly "curse.maven:mega-cells-622112:7952621"
 
     runtimeOnly "curse.maven:mekanism-268560:6895130"
@@ -176,14 +175,14 @@ dependencies {
     implementation "curse.maven:ex-pattern-provider-892005:8511901"
 
     //aea
-//    compileOnly "curse.maven:advancedae-1084104:6932981"
-    implementation "curse.maven:advancedae-1084104:6932981"
+    implementation "curse.maven:advancedae-1084104:8564177"
+    implementation "curse.maven:ae2addonlib-1366135:7222312"
 
     //geckolib
-    runtimeOnly "curse.maven:geckolib-388172:7009924"
+    runtimeOnly "curse.maven:geckolib-388172:8350073"
 
     // eco
-    implementation "curse.maven:neo-eco-ae-extension-1460639:8881114"
+    implementation "maven.modrinth:neoecoae:21.3.0"
     implementation "maven.modrinth:ldlib:mc1.21.1-2.2.40-neoforge"
 
     //ftbteams：compat 层直接引用 FTB Teams API，编译期需要 ftbteams + ftb-library + architectury（最低 2101.1.0）

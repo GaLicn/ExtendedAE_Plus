@@ -3,7 +3,6 @@ package com.extendedae_plus.mixin.neoecoae.storage;
 import appeng.api.storage.cells.StorageCell;
 import appeng.blockentity.storage.DriveBlockEntity;
 import appeng.me.storage.DriveWatcher;
-import cn.dancingsnow.neoecoae.storage.StorageListingDelta;
 import com.extendedae_plus.api.storage.InfinityBigIntegerCellInventory;
 import com.extendedae_plus.compat.neoecoae.InfinityCellDriveWatcher;
 import com.extendedae_plus.util.ModCheckUtils;
@@ -19,9 +18,9 @@ public abstract class DriveBlockEntityListingMixin {
             require = 0)
     private DriveWatcher eap$createInfinityCellWatcher(StorageCell cell, Runnable activityCallback,
                                                         Operation<DriveWatcher> original) {
-        if (cell instanceof InfinityBigIntegerCellInventory infinityCell && ModCheckUtils.isECOLoading()
-                && !StorageListingDelta.class.isAssignableFrom(DriveWatcher.class)) {
-            return new InfinityCellDriveWatcher(infinityCell, activityCallback);
+        if (cell instanceof InfinityBigIntegerCellInventory infinityCell && ModCheckUtils.isECOLoading()) {
+            var watcher = InfinityCellDriveWatcher.create(infinityCell, activityCallback);
+            if (watcher != null) return watcher;
         }
         return original.call(cell, activityCallback);
     }

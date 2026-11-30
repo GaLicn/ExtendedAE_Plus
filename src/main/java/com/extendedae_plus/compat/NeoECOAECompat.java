@@ -5,6 +5,7 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.security.IActionHost;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.me.items.PatternEncodingTermMenu;
+import cn.dancingsnow.neoecoae.api.IECOPatternStorageService;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
 import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.server.level.ServerPlayer;
@@ -126,7 +127,7 @@ public final class NeoECOAECompat {
         }
 
         static UploadOutcome insert(IGrid grid, ItemStack pattern) {
-            var service = grid.getService(cn.dancingsnow.neoecoae.api.IECOPatternStorageService.class);
+            var service = grid.getService(IECOPatternStorageService.class);
             if (service == null) {
                 return UploadOutcome.NO_TARGET;
             }
@@ -134,7 +135,7 @@ public final class NeoECOAECompat {
             var result = service.getPatternStorage().insertPatternWithResult(pattern.copy());
             return switch (result) {
                 case INSERTED -> UploadOutcome.INSERTED;
-                case ALREADY_PRESENT -> UploadOutcome.ALREADY_PRESENT;
+                case ALREADY_PRESENT, UNCHANGED -> UploadOutcome.ALREADY_PRESENT;
                 case NO_SPACE -> UploadOutcome.NO_SPACE;
                 case INCOMPATIBLE -> UploadOutcome.INCOMPATIBLE;
                 case NO_TARGET -> UploadOutcome.NO_TARGET;

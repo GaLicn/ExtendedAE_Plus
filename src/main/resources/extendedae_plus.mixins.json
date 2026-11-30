@@ -113,6 +113,8 @@
     "neoecoae.accessor.ECOTaskProgressAccessor",
     "neoecoae.compat.PatternProviderLogicVirtualCompletionMixin",
     "neoecoae.storage.InfinityCellListingMixin",
+    "neoecoae.storage.InfinityCellListingApiMixin",
+    "neoecoae.storage.LegacyInfinityCellListingApiMixin",
     "neoecoae.storage.DriveBlockEntityListingMixin",
     "neoecoae.storage.StorageServiceNotificationMixin"
   ],
