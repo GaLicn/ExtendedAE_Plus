@@ -6,6 +6,7 @@ import com.extendedae_plus.mixin.advancedae.accessor.AdvExecutingCraftingJobTask
 import com.extendedae_plus.util.smartDoubling.CraftingTaskPatternNbt;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
@@ -18,7 +19,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
 
@@ -43,10 +43,13 @@ public abstract class AdvExecutingCraftingJobPatternNbtMixin {
                 AdvExecutingCraftingJobTaskProgressAccessor::eap$getAdvValue, AdvExecutingCraftingJobTaskProgressAccessor::eap$setAdvValue);
     }
 
-    @Inject(method = "writeToNBT", at = @At("RETURN"))
-    private void eap$writeTaskPatterns(HolderLookup.Provider registries, CallbackInfoReturnable<CompoundTag> cir) {
-        CraftingTaskPatternNbt.writeTasks(cir.getReturnValue(), registries, this.tasks,
-                AdvExecutingCraftingJobTaskProgressAccessor::eap$getAdvValue);
+    @WrapOperation(method = "writeToNBT", at = @At(value = "INVOKE",
+            target = "Lappeng/api/stacks/AEItemKey;toTag(Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/nbt/CompoundTag;"))
+    private CompoundTag eap$writeTaskPattern(AEItemKey definition, HolderLookup.Provider registries,
+            Operation<CompoundTag> original, @Local Map.Entry<IPatternDetails, ?> task) {
+        var tag = original.call(definition, registries);
+        CraftingTaskPatternNbt.writePatternMetadata(tag, task.getKey());
+        return tag;
     }
 
     @WrapOperation(method = "<init>(Lnet/minecraft/nbt/CompoundTag;Lnet/minecraft/core/HolderLookup$Provider;Lnet/pedroksl/advanced_ae/common/logic/ExecutingCraftingJob$CraftingDifferenceListener;Lnet/pedroksl/advanced_ae/common/logic/AdvCraftingCPULogic;)V",
