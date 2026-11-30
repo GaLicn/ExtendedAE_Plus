@@ -60,8 +60,11 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
         }
 
         this.eap$PerProviderLimitInput = GuiUtil.createPerProviderLimitInput(this.style, this.font, this.eap$PerProviderScalingLimit, limit -> {
-            this.eap$PerProviderScalingLimit = limit;
-            PacketDistributor.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
+            if (this.eap$SmartDoublingToggle.getCurrentValue() == SmartDoublingMode.LEGACY
+                    && this.eap$PerProviderScalingLimit != limit) {
+                this.eap$PerProviderScalingLimit = limit;
+                PacketDistributor.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
+            }
         });
     }
 
@@ -85,7 +88,7 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
             this.eap$PerProviderLimitInput.setValue(String.valueOf(remoteLimit));
         }
 
-        if (this.eap$SmartDoublingToggle.getCurrentValue() != SmartDoublingMode.OFF) {
+        if (this.eap$SmartDoublingToggle.getCurrentValue() == SmartDoublingMode.LEGACY) {
             // 未聚焦且内容为空时，显示0
             if (!focused && this.eap$PerProviderLimitInput.getValue().trim().isEmpty()) {
                 this.eap$PerProviderLimitInput.setValue("0");
@@ -113,7 +116,9 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
             if (cur.isBlank()) cur = "0";
             this.eap$PerProviderLimitInput.setTooltipMessage(Collections.singletonList(Component.translatable("gui.extendedae_plus.per_provider_limit.tooltip", cur)));
         } else {
-            // 智能翻倍未启用时，移除输入框
+            if (this.getFocused() == this.eap$PerProviderLimitInput) {
+                this.setFocused(null);
+            }
             this.removeWidget(this.eap$PerProviderLimitInput);
         }
     }
@@ -131,7 +136,7 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
 
     @Override
     public void eap$renderInputBackground(GuiGraphics guiGraphics) {
-        if (this.eap$SmartDoublingToggle != null && this.eap$SmartDoublingToggle.getCurrentValue() != SmartDoublingMode.OFF
+        if (this.eap$SmartDoublingToggle != null && this.eap$SmartDoublingToggle.getCurrentValue() == SmartDoublingMode.LEGACY
                 && this.eap$PerProviderLimitInput != null && this.eap$PerProviderLimitInput.isVisible()) {
             Icon.TOOLBAR_BUTTON_BACKGROUND.getBlitter()
                                           .dest(this.eap$inputBgX - 5, this.eap$inputBgY-3, this.eap$inputBgW + 6, this.eap$inputBgH- 2)

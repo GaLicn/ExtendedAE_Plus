@@ -2,6 +2,7 @@ package com.extendedae_plus.network;
 
 import appeng.menu.implementations.PatternProviderMenu;
 import com.extendedae_plus.ExtendedAEPlus;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
 import com.extendedae_plus.mixin.advancedae.accessor.AdvPatternProviderMenuAdvancedAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.PatternProviderMenuAccessor;
@@ -14,7 +15,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.pedroksl.advanced_ae.gui.advpatternprovider.AdvPatternProviderMenu;
 
 /**
- * C2S: set per-provider scaling limit for the currently opened provider and pattern index
+ * 保存当前打开的样板供应器的手动材料上限。
  */
 public class SetPerProviderScalingLimitC2SPacket implements CustomPacketPayload {
     private final int limit;
@@ -43,21 +44,23 @@ public class SetPerProviderScalingLimitC2SPacket implements CustomPacketPayload 
     public static void handle(final SetPerProviderScalingLimitC2SPacket msg, final IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
             try {
-                if (!(ctx.player() instanceof ServerPlayer player)) {
+                if (msg.limit < 0 || !(ctx.player() instanceof ServerPlayer player)) {
                     return;
                 }
                 var containerMenu = player.containerMenu;
                 if (containerMenu instanceof PatternProviderMenu menu) {
                     var accessor = (PatternProviderMenuAccessor) menu;
                     var logic = accessor.eap$logic();
-                    if (logic instanceof ISmartDoublingHolder handler) {
+                    if (logic instanceof ISmartDoublingHolder handler
+                            && handler.eap$getSmartDoublingMode() == SmartDoublingMode.LEGACY) {
                         handler.eap$setProviderSmartDoublingLimit(msg.limit);
                         logic.saveChanges();
                     }
                 } else if (containerMenu instanceof AdvPatternProviderMenu advMenu) {
                     var accessor = (AdvPatternProviderMenuAdvancedAccessor) advMenu;
                     var logic = accessor.eap$logic();
-                    if (logic instanceof ISmartDoublingHolder handler) {
+                    if (logic instanceof ISmartDoublingHolder handler
+                            && handler.eap$getSmartDoublingMode() == SmartDoublingMode.LEGACY) {
                         handler.eap$setProviderSmartDoublingLimit(msg.limit);
                         logic.saveChanges();
                     }

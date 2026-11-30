@@ -208,16 +208,8 @@ public class GuiUtil {
         input.setMaxLength(6);
         input.setBordered(false);
         input.setValue(String.valueOf(initialValue));
-        input.setResponder(s -> {
-            try {
-                String sValue = (s == null || s.isBlank()) ? "0" : s.replaceFirst("^0+(?=.)", "");
-                if (!sValue.equals(s)) {
-                    input.setValue(sValue);
-                }
-                int limit = Integer.parseInt(sValue);
-                onCommit.accept(limit);
-            } catch (Throwable ignored) {}
-        });
+        input.setFilter(value -> value.chars().allMatch(c -> c >= '0' && c <= '9'));
+        input.setResponder(value -> onCommit.accept(value.isEmpty() ? 0 : Integer.parseInt(value)));
         return input;
     }
 }

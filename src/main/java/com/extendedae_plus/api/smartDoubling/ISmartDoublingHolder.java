@@ -22,8 +22,9 @@ public interface ISmartDoublingHolder {
     default void eap$setPatternSmartDoublingLimit(AEItemKey definition, int limit) {}
 
     default int eap$getEffectiveSmartDoublingLimit(IPatternDetails pattern) {
-        int provider = PatternScaler.getComputedMul(pattern, eap$getProviderSmartDoublingLimit());
         int manual = eap$getPatternSmartDoublingLimit(pattern.getDefinition());
+        if (eap$getSmartDoublingMode() != SmartDoublingMode.LEGACY) return manual;
+        int provider = PatternScaler.getComputedMul(pattern, eap$getProviderSmartDoublingLimit());
         if (provider == 0) return manual;
         return manual == 0 ? provider : Math.min(provider, manual);
     }
