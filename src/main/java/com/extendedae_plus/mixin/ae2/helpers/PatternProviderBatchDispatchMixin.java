@@ -55,7 +55,7 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
 
     @Override
     public long eap$currentBatchCapacity(IPatternDetails base, long requested) {
-        return eap$quoteBatch(base, requested).copies();
+        return eap$measureBatch(base, requested, false).copies();
     }
 
     @Override
@@ -70,12 +70,17 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
 
     @Override
     public Capacity eap$quoteBatch(IPatternDetails base, long requested) {
+        return eap$measureBatch(base, requested, true);
+    }
+
+    @Unique
+    private Capacity eap$measureBatch(IPatternDetails base, long requested, boolean retainLayouts) {
         if (!ProviderBatchTargets.usesItemDispatch(getClass(), PatternProviderLogic.class)) {
             return Capacity.withoutLayout(-1);
         }
         if (!eap$isActiveAndUnlocked()) return Capacity.withoutLayout(0);
         return ProviderBatchTargets.capacity(host.getBlockEntity(), configManager, (ISmartDoublingHolder) this,
-                this::getActiveSides, this::findAdapter, isBlocking(), patternInputs, base, requested);
+                this::getActiveSides, this::findAdapter, isBlocking(), patternInputs, base, requested, retainLayouts);
     }
 
     @WrapOperation(method = "pushPattern", at = @At(value = "INVOKE",

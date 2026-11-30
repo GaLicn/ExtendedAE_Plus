@@ -19,7 +19,7 @@ public final class ItemBatchLayout {
     }
 
     public static long maxCopies(IItemHandler handler, Map<AEItemKey, Long> perCraft, long requested) {
-        return new SlotBatchLayout(slots(handler), perCraft).maxCopies(requested);
+        return new SlotBatchLayout(slots(handler), perCraft).maxCopies(requested, false);
     }
 
     public static @Nullable ItemBatchLayout plan(IItemHandler handler, Map<AEItemKey, Long> totals) {

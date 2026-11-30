@@ -19,13 +19,13 @@ import java.util.function.BooleanSupplier;
 
 /** 同一目标面上用于接收处理样板全部输入的库存。 */
 interface MachineInputStorage {
-    long maxCopies(long requested);
+    long maxCopies(long requested, boolean retainLayout);
 
     Dispatch plan(long copies, BooleanSupplier targetPresent);
 
     MachineInputStorage UNAVAILABLE = new MachineInputStorage() {
         @Override
-        public long maxCopies(long requested) {
+        public long maxCopies(long requested, boolean retainLayout) {
             return 0;
         }
 
@@ -76,9 +76,9 @@ interface MachineInputStorage {
 
     record Separate(MachineInputStorage items, MachineInputStorage fluids) implements MachineInputStorage {
         @Override
-        public long maxCopies(long requested) {
-            long itemCopies = items.maxCopies(requested);
-            return itemCopies == 0 ? 0 : fluids.maxCopies(itemCopies);
+        public long maxCopies(long requested, boolean retainLayout) {
+            long itemCopies = items.maxCopies(requested, retainLayout);
+            return itemCopies == 0 ? 0 : fluids.maxCopies(itemCopies, retainLayout);
         }
 
         @Override

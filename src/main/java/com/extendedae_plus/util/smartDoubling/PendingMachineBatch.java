@@ -73,7 +73,7 @@ public final class PendingMachineBatch {
         var access = target.access(inputs);
         if (access == null) return false;
         var layout = access.layout(inputs);
-        long count = layout.maxCopies(requested);
+        long count = layout.maxCopies(requested, true);
         if (count == 0) return false;
         var currentAccess = target.access(inputs);
         if (currentAccess == null) return false;

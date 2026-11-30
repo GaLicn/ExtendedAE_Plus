@@ -65,21 +65,21 @@ final class SlotBatchLayout implements MachineInputStorage {
     }
 
     @Override
-    public long maxCopies(long requested) {
+    public long maxCopies(long requested, boolean retainLayout) {
         if (requested <= 0 || materials.isEmpty()) {
             return 0;
         }
-        var snapshot = new Snapshot(storage, materials, requested);
-        capacitySnapshot = snapshot;
+        var snapshot = new Snapshot(storage, materials, requested, retainLayout);
+        capacitySnapshot = retainLayout ? snapshot : null;
         capacityRequest = requested;
         long high = snapshot.upperBound(requested);
-        if (high == 0 || materials.size() == 1 || snapshot.allocate(high, null)) {
+        if (high == 0 || materials.size() == 1 || snapshot.findSolution(high)) {
             return high;
         }
         long low = 0;
         while (high - low > 1) {
             long middle = low + (high - low) / 2;
-            if (snapshot.allocate(middle, null)) {
+            if (snapshot.findSolution(middle)) {
                 low = middle;
             } else {
                 high = middle;
@@ -103,7 +103,7 @@ final class SlotBatchLayout implements MachineInputStorage {
     }
 
     @Nullable List<Placement> placements(long copies) {
-        return materials.isEmpty() ? null : placements(new Snapshot(storage, materials, copies), copies);
+        return materials.isEmpty() ? null : placements(new Snapshot(storage, materials, copies, true), copies);
     }
 
     private @Nullable List<Placement> placements(Snapshot snapshot, long copies) {
@@ -159,6 +159,8 @@ final class SlotBatchLayout implements MachineInputStorage {
         private final AEKey[] keys;
         private final long[] units;
         private final long[] capacity;
+        private final long[] dedicatedCapacity;
+        private final boolean retainLayout;
         private final List<Slot> slots = new ArrayList<>();
         private int sharedStart;
         private boolean uniformShared;
@@ -166,11 +168,15 @@ final class SlotBatchLayout implements MachineInputStorage {
         private int[] sharedMaximum;
         private long totalCapacity;
         private long totalUnits;
+        private long solvedCopies;
+        private @Nullable List<Placement> sharedSolution;
 
-        Snapshot(Slots storage, Map<? extends AEKey, Long> materials, long requested) {
+        Snapshot(Slots storage, Map<? extends AEKey, Long> materials, long requested, boolean retainLayout) {
+            this.retainLayout = retainLayout;
             keys = materials.keySet().toArray(AEKey[]::new);
             units = new long[keys.length];
             capacity = new long[keys.length];
+            dedicatedCapacity = new long[keys.length];
             int[] probeLimits = new int[keys.length];
             for (int i = 0; i < keys.length; i++) {
                 units[i] = materials.get(keys[i]);
@@ -194,16 +200,19 @@ final class SlotBatchLayout implements MachineInputStorage {
                 storage.probeSlot(index, keys, probeLimits, capacities);
                 int alternatives = 0;
                 int maximum = 0;
+                int lastKey = 0;
                 for (int i = 0; i < keys.length; i++) {
                     int accepted = capacities[i];
                     if (accepted > 0) {
                         capacity[i] += accepted;
                         maximum = Math.max(maximum, accepted);
                         alternatives++;
+                        lastKey = i;
                     }
                 }
                 // 没有可插入容量的槽位无需保留探测数组。
                 if (alternatives == 0) continue;
+                if (alternatives == 1) dedicatedCapacity[lastKey] += maximum;
                 slots.add(new Slot(index, capacities, alternatives));
                 capacities = null;
                 totalCapacity += maximum;
@@ -212,7 +221,7 @@ final class SlotBatchLayout implements MachineInputStorage {
                 } else if (slots.size() == nextCheck) {
                     if (upperBound(requested) == requested) {
                         sortSlots();
-                        if (allocate(requested, null)) return;
+                        if (findSolution(requested)) return;
                     }
                     nextCheck *= 2;
                 }
@@ -256,7 +265,20 @@ final class SlotBatchLayout implements MachineInputStorage {
             return totalUnits == 0 ? 0 : Math.min(result, totalCapacity / totalUnits);
         }
 
-        boolean allocate(long copies, @Nullable List<Placement> output) {
+        boolean findSolution(long copies) {
+            if (solvedCopies == copies) return true;
+            long[] remaining = new long[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                remaining[i] = Math.max(0, units[i] * copies - dedicatedCapacity[i]);
+            }
+            List<Placement> shared = retainLayout && !uniformShared && !complete(remaining) ? new ArrayList<>() : null;
+            if (!allocateShared(remaining, shared)) return false;
+            solvedCopies = copies;
+            sharedSolution = shared;
+            return true;
+        }
+
+        boolean allocate(long copies, List<Placement> output) {
             long[] remaining = new long[keys.length];
             for (int i = 0; i < keys.length; i++) {
                 remaining[i] = units[i] * copies;
@@ -264,6 +286,14 @@ final class SlotBatchLayout implements MachineInputStorage {
             for (int i = 0; i < sharedStart; i++) {
                 assignFirst(slots.get(i), remaining, output);
             }
+            if (solvedCopies == copies && sharedSolution != null) {
+                output.addAll(sharedSolution);
+                return true;
+            }
+            return allocateShared(remaining, output);
+        }
+
+        private boolean allocateShared(long[] remaining, @Nullable List<Placement> output) {
             if (complete(remaining)) {
                 return true;
             }

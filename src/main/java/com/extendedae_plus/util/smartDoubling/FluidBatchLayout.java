@@ -35,7 +35,7 @@ record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) 
     }
 
     @Override
-    public long maxCopies(long requested) {
+    public long maxCopies(long requested, boolean retainLayout) {
         return quote(requested).copies;
     }
 

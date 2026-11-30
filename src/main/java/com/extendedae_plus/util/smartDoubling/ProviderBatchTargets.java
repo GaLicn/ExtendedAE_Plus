@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +57,7 @@ public final class ProviderBatchTargets {
 
     public static Capacity capacity(BlockEntity provider, IConfigManager settings, ISmartDoublingHolder limits,
             Supplier<Set<Direction>> sides, Function<Direction, PatternProviderTarget> findAdapter,
-            boolean blocking, Set<AEKey> blockingInputs, IPatternDetails pattern, long requested) {
+            boolean blocking, Set<AEKey> blockingInputs, IPatternDetails pattern, long requested, boolean retainLayouts) {
         if (requested <= 0) {
             return Capacity.withoutLayout(0);
         }
@@ -75,7 +76,8 @@ public final class ProviderBatchTargets {
             requested = Math.min(requested, limit);
         }
         long best = 0;
-        Candidate candidate = null;
+        Candidate first = null;
+        Map<Direction, Candidate> additional = null;
         for (Direction side : sides.get()) {
             var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
             if (target == null) {
@@ -101,39 +103,60 @@ public final class ProviderBatchTargets {
                 }
             }
             var layout = access.layout(perCraft);
-            long capacity = layout.maxCopies(requested);
-            if (capacity > 0 && capacity >= best && target.isCurrent()) {
-                best = capacity;
-                candidate = new Candidate(provider, pattern, target, access, layout);
+            long capacity = layout.maxCopies(requested, retainLayouts);
+            if (capacity > 0 && target.isCurrent()) {
+                best = Math.max(best, capacity);
+                if (retainLayouts) {
+                    var candidate = new Candidate(side, target, access, layout);
+                    if (first == null) {
+                        first = candidate;
+                    } else {
+                        if (additional == null) additional = new EnumMap<>(Direction.class);
+                        additional.put(side, candidate);
+                    }
+                }
             }
             if (best == requested) break;
         }
-        return new Capacity(best, candidate);
+        return first == null ? Capacity.withoutLayout(best) : new Capacity(best, provider, pattern, first, additional);
     }
 
-    private record Candidate(BlockEntity provider, IPatternDetails pattern, Target target,
+    private record Candidate(Direction side, Target target,
             MachineInputStorage.Access access, MachineInputStorage layout) {}
 
     public static final class Capacity {
         private final long copies;
-        private final @Nullable Candidate candidate;
+        private final @Nullable BlockEntity provider;
+        private final @Nullable IPatternDetails pattern;
+        private final @Nullable Candidate first;
+        private final @Nullable Map<Direction, Candidate> additional;
 
-        private Capacity(long copies, @Nullable Candidate candidate) {
+        private Capacity(long copies, @Nullable BlockEntity provider, @Nullable IPatternDetails pattern,
+                @Nullable Candidate first, @Nullable Map<Direction, Candidate> additional) {
             this.copies = copies;
-            this.candidate = candidate;
+            this.provider = provider;
+            this.pattern = pattern;
+            this.first = first;
+            this.additional = additional;
         }
 
         public static Capacity withoutLayout(long copies) {
-            return new Capacity(copies, null);
+            return new Capacity(copies, null, null, null, null);
         }
 
         public long copies() {
             return copies;
         }
 
+        private @Nullable Candidate candidate(BlockEntity provider, IPatternDetails pattern, Direction side) {
+            if (first == null || this.provider != provider || this.pattern != pattern) return null;
+            if (first.side == side) return first;
+            return additional == null ? null : additional.get(side);
+        }
+
         /** 仅在 CPU 调用供应器的同步派发期间开放本次容量计算结果。 */
         public boolean dispatch(BooleanSupplier send) {
-            if (candidate == null) return send.getAsBoolean();
+            if (first == null) return send.getAsBoolean();
             var previous = ACTIVE_CAPACITY.get();
             ACTIVE_CAPACITY.set(this);
             try {
@@ -220,9 +243,8 @@ public final class ProviderBatchTargets {
         }
         if (!target.isCurrent()) return Dispatch.REJECTED;
         var active = ACTIVE_CAPACITY.get();
-        var candidate = active == null ? null : active.candidate;
-        var layout = candidate != null && candidate.provider == provider && candidate.pattern == base
-                && candidate.target.equals(target) && candidate.access.sameHandlers(access)
+        var candidate = active == null ? null : active.candidate(provider, base, side);
+        var layout = candidate != null && candidate.target.equals(target) && candidate.access.sameHandlers(access)
                 ? candidate.layout : access.layout(expected);
         var dispatch = layout.plan(multiplier, target::isCurrent);
         return target.isCurrent() ? dispatch : Dispatch.REJECTED;
