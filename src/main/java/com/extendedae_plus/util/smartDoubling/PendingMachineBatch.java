@@ -26,6 +26,10 @@ import java.util.Map;
 public final class PendingMachineBatch {
     private static final String NBT_INPUTS = "eap_pending_batch_inputs";
     private final Materials inputs;
+    private final Map<AEKey, Long> pending = new LinkedHashMap<>();
+    private final Map<AEKey, Materials> singleMaterials = new HashMap<>();
+    private List<GenericStack> lastQueue = List.of();
+    private long complete;
 
     private PendingMachineBatch(Materials inputs) {
         this.inputs = inputs;
@@ -40,15 +44,15 @@ public final class PendingMachineBatch {
         if (!(provider.getLevel() instanceof ServerLevel level)) return false;
         var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
         if (target == null) return false;
-        Map<AEKey, Long> pending = new LinkedHashMap<>();
-        for (var stack : queue) {
-            pending.merge(stack.what(), stack.amount(), Math::addExact);
+        if (!lastQueue.equals(queue)) {
+            pending.clear();
+            for (var stack : queue) {
+                pending.merge(stack.what(), stack.amount(), Math::addExact);
+            }
+            singleMaterials.keySet().retainAll(pending.keySet());
+            rememberQueue(queue);
         }
 
-        long complete = Long.MAX_VALUE;
-        for (var input : inputs.amounts().entrySet()) {
-            complete = Math.min(complete, pending.getOrDefault(input.getKey(), 0L) / input.getValue());
-        }
         boolean changed = complete > 0 && send(target, inputs, complete, pending);
         if (!changed) {
             // 保留尚能组成完整配方的材料。已经部分入仓的配方可以先补齐差额，释放库存。
@@ -56,17 +60,28 @@ public final class PendingMachineBatch {
                 var key = entry.getKey();
                 long surplus = entry.getValue() - complete * inputs.amounts().getOrDefault(key, 0L);
                 if (surplus > 0 && (key instanceof AEItemKey || key instanceof AEFluidKey)) {
-                    changed |= send(target, Materials.of(Map.of(key, 1L)), surplus, pending);
+                    var material = singleMaterials.computeIfAbsent(key, type -> Materials.of(Map.of(type, 1L)));
+                    changed |= send(target, material, surplus, pending);
                 }
             }
         }
         if (changed) {
             queue.clear();
-            pending.forEach((key, amount) -> {
-                if (amount > 0) queue.add(new GenericStack(key, amount));
-            });
+            pending.values().removeIf(amount -> amount <= 0);
+            pending.forEach((key, amount) -> queue.add(new GenericStack(key, amount)));
+            rememberQueue(queue);
         }
         return changed;
+    }
+
+    private void rememberQueue(List<GenericStack> queue) {
+        long count = Long.MAX_VALUE;
+        for (var input : inputs.amounts().entrySet()) {
+            count = Math.min(count, pending.getOrDefault(input.getKey(), 0L) / input.getValue());
+        }
+        complete = count;
+        // 按内容校验原生队列，覆盖外部修改但长度未变化的情况。
+        lastQueue = List.copyOf(queue);
     }
 
     private static boolean send(Target target, Materials inputs, long requested, Map<AEKey, Long> pending) {

@@ -74,6 +74,7 @@
     "ae2.helpers.PatternProviderLogicSyncVersionMixin",
     "ae2.helpers.PatternProviderLogicUpgradesMixin",
     "ae2.helpers.patternprovider.PatternProviderLogicTickerMixin",
+    "ae2.helpers.patternprovider.PatternProviderReturnInventoryMixin",
     "ae2.menu.AEBaseMenuUpgradesDedupMixin",
     "ae2.menu.AEBaseMenuExtendedPatternProviderCardGuardMixin",
     "ae2.menu.ContainerPatternEncodingTermMenuMixin",
