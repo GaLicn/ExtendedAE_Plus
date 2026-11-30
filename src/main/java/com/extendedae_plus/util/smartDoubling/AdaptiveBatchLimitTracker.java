@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 /** 按任务进度对象记录本轮尚未发配的供应器，跨 CPU 调度间隔保留均分份额。 */
 public final class AdaptiveBatchLimitTracker {
@@ -44,7 +45,8 @@ public final class AdaptiveBatchLimitTracker {
         }
     }
 
-    long share(Object task, IPatternDetails pattern, ICraftingProvider selected, long remaining, CraftingService service) {
+    long share(Object task, IPatternDetails pattern, ICraftingProvider selected, long remaining, CraftingService service,
+            Predicate<IMachineBatchProvider> canReceiveOne) {
         if (!ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get()) return remaining;
         Set<ICraftingProvider> pending = rounds.get(task);
         if (pending == null || !pending.contains(selected)) {
@@ -56,7 +58,7 @@ public final class AdaptiveBatchLimitTracker {
             pending = Collections.newSetFromMap(new IdentityHashMap<>());
             for (var provider : registered.eap$getRegisteredProviders()) {
                 if (provider == selected || (!provider.isBusy() && (!(provider instanceof IMachineBatchProvider machine)
-                        || machine.eap$currentBatchCapacity(pattern, 1) != 0))) {
+                        || canReceiveOne.test(machine)))) {
                     pending.add(provider);
                 }
             }

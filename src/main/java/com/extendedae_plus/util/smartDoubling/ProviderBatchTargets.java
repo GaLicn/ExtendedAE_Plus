@@ -202,10 +202,10 @@ public final class ProviderBatchTargets {
         if (expected == null || !(provider.getLevel() instanceof ServerLevel level)) {
             return null;
         }
-        Map<AEKey, Long> totals = new LinkedHashMap<>();
+        Map<AEKey, Long> remaining = new LinkedHashMap<>();
         for (var entry : expected.entrySet()) {
             if (entry.getValue() > Long.MAX_VALUE / multiplier) return Dispatch.REJECTED;
-            totals.put(entry.getKey(), entry.getValue() * multiplier);
+            remaining.put(entry.getKey(), entry.getValue() * multiplier);
         }
         var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
         if (target == null) return Dispatch.REJECTED;
@@ -215,7 +215,6 @@ public final class ProviderBatchTargets {
             return multiplier > 1 || !target.isCurrent() ? Dispatch.REJECTED : null;
         }
         // 验证 CPU 当前实际预留的材料，覆盖重复输入和较早版本保存的任务。
-        Map<AEKey, Long> remaining = new LinkedHashMap<>(totals);
         for (var input : held) {
             for (var entry : input) {
                 var key = entry.getKey();

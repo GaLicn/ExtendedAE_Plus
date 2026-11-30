@@ -18,6 +18,7 @@ import com.extendedae_plus.config.ModConfigs;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BiPredicate;
@@ -42,6 +43,7 @@ public final class CpuBatchDispatch {
     private long copies = 1;
     private boolean legacy;
     private @Nullable ProviderBatchTargets.Capacity capacity;
+    private @Nullable Map<IMachineBatchProvider, Boolean> readiness;
 
     private CpuBatchDispatch(IPatternDetails pattern, KeyCounter[] singleInputs, KeyCounter outputs,
             KeyCounter containers, ICraftingInventory inventory, Object task, long remaining, Level level,
@@ -104,7 +106,7 @@ public final class CpuBatchDispatch {
             }
         }
         if (!(provider instanceof IMachineBatchProvider machine)) return true;
-        long ceiling = rounds.share(task, pattern, provider, remaining, service);
+        long ceiling = rounds.share(task, pattern, provider, remaining, service, this::canReceiveOne);
         ceiling = AdaptiveBatchPreparation.representableLimit(pattern, ceiling);
         capacity = machine.eap$quoteBatch(pattern, ceiling);
         long limit = capacity.copies();
@@ -122,7 +124,9 @@ public final class CpuBatchDispatch {
         } else {
             int limit = MachineBatchPlans.legacyLimit(holder, pattern);
             long target = fixedSize > 0 ? Math.min(fixedSize, remaining) : remaining;
-            if (fixedSize == 0 && limit == 0) target = rounds.share(task, pattern, provider, remaining, service);
+            if (fixedSize == 0 && limit == 0) {
+                target = rounds.share(task, pattern, provider, remaining, service, this::canReceiveOne);
+            }
             copies = AdaptiveBatchPreparation.representableLimit(pattern, target, limit);
             if (copies > 1 && availableCopies() < copies) return false;
         }
@@ -130,6 +134,11 @@ public final class CpuBatchDispatch {
         if (copies <= 1) return true;
         double required = CraftingCpuHelper.calculatePatternPower(singleInputs) * copies;
         return energy.extractAEPower(required, Actionable.SIMULATE, PowerMultiplier.CONFIG) >= required - 0.01;
+    }
+
+    private boolean canReceiveOne(IMachineBatchProvider machine) {
+        if (readiness == null) readiness = new IdentityHashMap<>();
+        return readiness.computeIfAbsent(machine, provider -> provider.eap$currentBatchCapacity(pattern, 1) != 0);
     }
 
     private long availableCopies() {
@@ -172,6 +181,8 @@ public final class CpuBatchDispatch {
 
     private boolean send(BiPredicate<IPatternDetails, KeyCounter[]> dispatch, IPatternDetails details,
             KeyCounter[] inputs) {
+        // 发配及供应器回调可能改变其他机器的可用容量。
+        readiness = null;
         return capacity == null ? dispatch.test(details, inputs)
                 : capacity.dispatch(() -> dispatch.test(details, inputs));
     }

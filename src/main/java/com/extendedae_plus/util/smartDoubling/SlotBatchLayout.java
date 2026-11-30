@@ -73,7 +73,7 @@ final class SlotBatchLayout implements MachineInputStorage {
         capacitySnapshot = snapshot;
         capacityRequest = requested;
         long high = snapshot.upperBound(requested);
-        if (high == 0 || snapshot.allocate(high, null)) {
+        if (high == 0 || materials.size() == 1 || snapshot.allocate(high, null)) {
             return high;
         }
         long low = 0;
@@ -181,10 +181,16 @@ final class SlotBatchLayout implements MachineInputStorage {
                 probeLimits[i] = units[i] > Integer.MAX_VALUE / requested
                         ? Integer.MAX_VALUE : (int) (units[i] * requested);
             }
+            boolean singleMaterial = keys.length == 1;
+            long singleRequest = Long.MAX_VALUE;
+            if (singleMaterial && units[0] <= Long.MAX_VALUE / requested) {
+                singleRequest = units[0] * requested;
+            }
             int count = storage.size();
             long nextCheck = 16;
+            int[] capacities = null;
             for (int index = 0; index < count; index++) {
-                int[] capacities = new int[keys.length];
+                if (capacities == null) capacities = new int[keys.length];
                 storage.probeSlot(index, keys, probeLimits, capacities);
                 int alternatives = 0;
                 int maximum = 0;
@@ -196,19 +202,26 @@ final class SlotBatchLayout implements MachineInputStorage {
                         alternatives++;
                     }
                 }
-                if (alternatives > 0) {
-                    slots.add(new Slot(index, capacities, alternatives));
-                    totalCapacity += maximum;
-                }
-                if (slots.size() == nextCheck) {
-                    sortSlots();
-                    if (upperBound(requested) == requested && allocate(requested, null)) {
-                        return;
+                // 没有可插入容量的槽位无需保留探测数组。
+                if (alternatives == 0) continue;
+                slots.add(new Slot(index, capacities, alternatives));
+                capacities = null;
+                totalCapacity += maximum;
+                if (singleMaterial) {
+                    if (capacity[0] >= singleRequest) break;
+                } else if (slots.size() == nextCheck) {
+                    if (upperBound(requested) == requested) {
+                        sortSlots();
+                        if (allocate(requested, null)) return;
                     }
                     nextCheck *= 2;
                 }
             }
-            sortSlots();
+            if (singleMaterial) {
+                sharedStart = slots.size();
+            } else if (!slots.isEmpty()) {
+                sortSlots();
+            }
         }
 
         private void sortSlots() {
