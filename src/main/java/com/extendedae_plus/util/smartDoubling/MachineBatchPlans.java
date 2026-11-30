@@ -6,6 +6,7 @@ import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.crafting.ICraftingSimulationRequester;
 import appeng.crafting.CraftingPlan;
 import appeng.me.service.CraftingService;
+import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.IMachineBatchProvider;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
@@ -13,20 +14,34 @@ import com.extendedae_plus.compat.NeoECOAECompat;
 import com.extendedae_plus.config.ModConfigs;
 import com.extendedae_plus.mixin.ae2.accessor.CraftingProviderListAccessor;
 import com.extendedae_plus.util.ModCheckUtils;
+import com.google.common.collect.ImmutableList;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
+@EventBusSubscriber(modid = ExtendedAEPlus.MODID)
 public final class MachineBatchPlans {
     private static final ThreadLocal<ICraftingSimulationRequester> CONFIRM_REQUESTER = new ThreadLocal<>();
+    private static final Map<MinecraftServer, ArrayDeque<Preview>> PREVIEWS =
+            Collections.synchronizedMap(new IdentityHashMap<>());
+    private static final int MAX_PREVIEW_STEPS_PER_TICK = 64;
+    private static final long PREVIEW_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
 
     private MachineBatchPlans() {}
 
@@ -47,69 +62,182 @@ public final class MachineBatchPlans {
     public static FutureTask<ICraftingPlan> calculation(Callable<ICraftingPlan> calculation,
             CraftingService service, ServerLevel level, ICraftingSimulationRequester requester) {
         boolean estimateAutomatic = CONFIRM_REQUESTER.get() != requester;
-        return new FutureTask<>(calculation) {
-            @Override
-            protected void set(ICraftingPlan plan) {
-                try {
-                    if (!(plan instanceof CraftingPlan)
-                            || plan.patternTimes().entrySet().stream()
-                                    .noneMatch(entry -> needsSizing(entry.getKey(), entry.getValue()))
-                            || (ModCheckUtils.isECOLoading() && NeoECOAECompat.hasPlanDiagnostics(plan))) {
-                        super.set(plan);
-                        return;
-                    }
-                    level.getServer().execute(() -> finishOnServer(plan));
-                } catch (RuntimeException | Error failure) {
-                    setException(failure);
-                }
-            }
+        return new Calculation(calculation, service, level.getServer(), estimateAutomatic);
+    }
 
-            private void finishOnServer(ICraftingPlan plan) {
-                if (isCancelled()) return;
-                try {
-                    super.set(size(plan, service, estimateAutomatic));
-                } catch (RuntimeException | Error failure) {
-                    setException(failure);
+    @SubscribeEvent
+    public static void finishPreviews(ServerTickEvent.Post event) {
+        var server = event.getServer();
+        var queue = PREVIEWS.get(server);
+        if (queue == null) return;
+        long start = System.nanoTime();
+        for (int steps = 0; steps < MAX_PREVIEW_STEPS_PER_TICK && !queue.isEmpty(); steps++) {
+            var preview = queue.removeFirst();
+            if (!preview.step()) queue.addLast(preview);
+            // 单次能力调用不可分割；到达预算后保留下一次探测供后续 tick 执行。
+            if (System.nanoTime() - start >= PREVIEW_BUDGET_NANOS) break;
+        }
+        if (queue.isEmpty()) PREVIEWS.remove(server);
+    }
+
+    @SubscribeEvent
+    public static void cancelPreviews(ServerStoppedEvent event) {
+        var queue = PREVIEWS.remove(event.getServer());
+        if (queue != null) queue.forEach(preview -> preview.calculation.cancel(false));
+    }
+
+    private static final class Calculation extends FutureTask<ICraftingPlan> {
+        private final CraftingService service;
+        private final MinecraftServer server;
+        private final boolean estimateAutomatic;
+
+        Calculation(Callable<ICraftingPlan> calculation, CraftingService service, MinecraftServer server,
+                boolean estimateAutomatic) {
+            super(calculation);
+            this.service = service;
+            this.server = server;
+            this.estimateAutomatic = estimateAutomatic;
+        }
+
+        @Override
+        protected void set(ICraftingPlan plan) {
+            try {
+                if (!(plan instanceof CraftingPlan)
+                        || plan.patternTimes().entrySet().stream()
+                                .noneMatch(entry -> needsSizing(entry.getKey(), entry.getValue()))
+                        || (ModCheckUtils.isECOLoading() && NeoECOAECompat.hasPlanDiagnostics(plan))) {
+                    super.set(plan);
+                    return;
                 }
+                server.execute(() -> finishOnServer(plan));
+            } catch (RuntimeException | Error failure) {
+                setException(failure);
             }
-        };
+        }
+
+        private void finishOnServer(ICraftingPlan plan) {
+            if (isCancelled()) return;
+            try {
+                if (estimateAutomatic) {
+                    PREVIEWS.computeIfAbsent(server, ignored -> new ArrayDeque<>()).addLast(new Preview(this, plan));
+                } else {
+                    super.set(sizeForConfirmation(plan, service));
+                }
+            } catch (RuntimeException | Error failure) {
+                setException(failure);
+            }
+        }
+
+        private void complete(ICraftingPlan plan, Map<IPatternDetails, Long> batches) {
+            super.set(withBatches(plan, batches));
+        }
+
+        private void fail(Throwable failure) {
+            setException(failure);
+        }
+    }
+
+    private static final class Preview {
+        private final Calculation calculation;
+        private final ICraftingPlan plan;
+        private final Iterator<Map.Entry<IPatternDetails, Long>> entries;
+        private final Map<IPatternDetails, Long> batches = new LinkedHashMap<>();
+        private PatternSizing sizing;
+        private Iterator<ICraftingProvider> providers;
+
+        Preview(Calculation calculation, ICraftingPlan plan) {
+            this.calculation = calculation;
+            this.plan = plan;
+            this.entries = plan.patternTimes().entrySet().iterator();
+        }
+
+        boolean step() {
+            if (calculation.isCancelled()) return true;
+            try {
+                if (sizing == null) {
+                    if (!entries.hasNext()) {
+                        calculation.complete(plan, batches);
+                        return true;
+                    }
+                    var entry = entries.next();
+                    var pattern = entry.getKey();
+                    long total = entry.getValue();
+                    if (!needsSizing(pattern, total)) {
+                        batches.merge(pattern, total, Math::addExact);
+                        return false;
+                    }
+                    sizing = new PatternSizing(pattern, total, true);
+                    // 注册列表可能在两次服务端 tick 之间变更。
+                    providers = ImmutableList.copyOf(registeredProviders(calculation.service, pattern)).iterator();
+                }
+                if (providers.hasNext()) sizing.visit(providers.next());
+                if (!providers.hasNext()) {
+                    sizing.addGroups(batches);
+                    sizing = null;
+                    providers = null;
+                }
+                return false;
+            } catch (RuntimeException | Error failure) {
+                calculation.fail(failure);
+                return true;
+            }
+        }
     }
 
     private static boolean needsSizing(IPatternDetails pattern, long total) {
         return total > 1 && PatternScaler.isProcessingTask(pattern) && !PatternScaler.hasInputOutputOverlap(pattern);
     }
 
-    private static ICraftingPlan size(ICraftingPlan plan, CraftingService service, boolean estimateAutomatic) {
+    private static ICraftingPlan sizeForConfirmation(ICraftingPlan plan, CraftingService service) {
         Map<IPatternDetails, Long> batches = new LinkedHashMap<>();
         for (var entry : plan.patternTimes().entrySet()) {
             IPatternDetails pattern = entry.getKey();
             long total = entry.getValue();
             if (needsSizing(pattern, total)) {
-                addProcessingBatches(batches, service, pattern, total, estimateAutomatic);
+                var sizing = new PatternSizing(pattern, total, false);
+                for (var provider : registeredProviders(service, pattern)) {
+                    if (!sizing.visit(provider)) break;
+                }
+                sizing.addGroups(batches);
             } else {
                 batches.merge(pattern, total, Math::addExact);
             }
         }
+        return withBatches(plan, batches);
+    }
+
+    private static ICraftingPlan withBatches(ICraftingPlan plan, Map<IPatternDetails, Long> batches) {
         if (batches.equals(plan.patternTimes())) return plan;
         return new CraftingPlan(plan.finalOutput(), plan.bytes(), plan.simulation(), plan.multiplePaths(),
                 plan.usedItems(), plan.emittedItems(), plan.missingItems(), batches);
     }
 
-    private static void addProcessingBatches(Map<IPatternDetails, Long> batches, CraftingService service,
-            IPatternDetails pattern, long total, boolean estimateAutomatic) {
-        long ceiling = 0;
-        long best = 1;
-        int available = 0;
-        int legacyCount = 0;
-        int largestLimit = 0;
-        boolean unlimited = false;
+    private static Iterable<ICraftingProvider> registeredProviders(CraftingService service, IPatternDetails pattern) {
         var providers = service.getProviders(pattern);
-        if (providers instanceof CraftingProviderListAccessor registered) {
-            providers = registered.eap$getRegisteredProviders();
+        return providers instanceof CraftingProviderListAccessor registered
+                ? registered.eap$getRegisteredProviders() : providers;
+    }
+
+    private static final class PatternSizing {
+        private final IPatternDetails pattern;
+        private final long total;
+        private final boolean estimateAutomatic;
+        private final Set<ICraftingProvider> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        private long ceiling;
+        private long best = 1;
+        private int available;
+        private int legacyCount;
+        private int largestLimit;
+        private boolean unlimited;
+
+        PatternSizing(IPatternDetails pattern, long total, boolean estimateAutomatic) {
+            this.pattern = pattern;
+            this.total = total;
+            this.estimateAutomatic = estimateAutomatic;
         }
-        Set<ICraftingProvider> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (var provider : providers) {
-            if (!seen.add(provider)) continue;
+
+        boolean visit(ICraftingProvider provider) {
+            if (!seen.add(provider)) return true;
             if (provider instanceof ISmartDoublingHolder holder
                     && holder.eap$getSmartDoublingMode() == SmartDoublingMode.LEGACY) {
                 legacyCount++;
@@ -117,39 +245,39 @@ public final class MachineBatchPlans {
                 largestLimit = Math.max(largestLimit, limit);
                 unlimited |= limit == 0;
                 if (estimateAutomatic && !provider.isBusy()) available++;
-                continue;
+                return true;
             }
-            if (!estimateAutomatic) {
-                batches.merge(pattern, total, Math::addExact);
-                return;
-            }
-            if (provider.isBusy()) continue;
+            if (!estimateAutomatic) return false;
+            if (provider.isBusy()) return true;
             long capacity = 1;
             if (provider instanceof IMachineBatchProvider machine) {
                 if (ceiling == 0) ceiling = AdaptiveBatchPreparation.representableLimit(pattern, total);
                 capacity = machine.eap$currentBatchCapacity(pattern, ceiling);
             }
-            if (capacity == 0) continue;
-            best = Math.max(best, capacity);
-            available++;
-        }
-        boolean roundRobin = ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get();
-        if (legacyCount > 0 && legacyCount == seen.size()) {
-            long limit = AdaptiveBatchPreparation.representableLimit(pattern, total, unlimited ? 0 : largestLimit);
-            if (unlimited && roundRobin && limit >= Math.ceilDiv(total, legacyCount)) {
-                long count = Math.min(total, legacyCount);
-                long extra = total % count;
-                if (extra > 0) addGroup(batches, pattern, total / count + 1, extra, true);
-                addGroup(batches, pattern, total / count, count - extra, true);
-            } else {
-                addFullAndTail(batches, pattern, total, limit, true);
+            if (capacity != 0) {
+                best = Math.max(best, capacity);
+                available++;
             }
-            return;
+            return true;
         }
-        if (available > 1 && roundRobin) {
-            best = Math.min(best, Math.ceilDiv(total, available));
+
+        void addGroups(Map<IPatternDetails, Long> batches) {
+            boolean roundRobin = ModConfigs.PROVIDER_ROUND_ROBIN_ENABLE.get();
+            if (legacyCount > 0 && legacyCount == seen.size()) {
+                long limit = AdaptiveBatchPreparation.representableLimit(pattern, total, unlimited ? 0 : largestLimit);
+                if (unlimited && roundRobin && limit >= Math.ceilDiv(total, legacyCount)) {
+                    long count = Math.min(total, legacyCount);
+                    long extra = total % count;
+                    if (extra > 0) addGroup(batches, pattern, total / count + 1, extra, true);
+                    addGroup(batches, pattern, total / count, count - extra, true);
+                } else {
+                    addFullAndTail(batches, pattern, total, limit, true);
+                }
+                return;
+            }
+            long copies = available > 1 && roundRobin ? Math.min(best, Math.ceilDiv(total, available)) : best;
+            addFullAndTail(batches, pattern, total, copies, false);
         }
-        addFullAndTail(batches, pattern, total, best, false);
     }
 
     /** 旧版普通处理样板优先采用供应器上的限额，只有未设置时才读取全局倍率。 */
