@@ -9,6 +9,7 @@
     "emi.EmiScreenManagerScreenSpaceMixin",
     "emi.EmiHeaderButtonMixin",
     "emi.EmiEncodePatternSearchKeyMixin",
+    "emi.GTCEuPatternTerminalHandlerMixin",
     "advancedae.client.gui.AdvPatternProviderScreenMixin",
     "advancedae.client.gui.AdvPatternProviderScreenUpgradesMixin",
     "advancedae.client.gui.SmallAdvPatternProviderScreenMixin",
