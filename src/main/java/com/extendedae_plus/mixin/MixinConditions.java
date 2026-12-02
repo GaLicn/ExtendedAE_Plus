@@ -46,6 +46,11 @@ public class MixinConditions implements IMixinConfigPlugin {
                 return ModCheckUtils.isLoaded(ModCheckUtils.MODID_APPFLUX);
             }
 
+            if (mixinClassName.equals("com.extendedae_plus.mixin.emi.GTCEuPatternTerminalHandlerMixin")) {
+                return ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)
+                        && ModCheckUtils.isLoaded("gtceu");
+            }
+
             // === EMI 兼容 ===
             if (mixinClassName.startsWith("com.extendedae_plus.mixin.emi.")) {
                 return ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI);
