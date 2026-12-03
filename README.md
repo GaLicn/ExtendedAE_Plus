@@ -28,9 +28,11 @@ ExtendedAE Plus 是一个面向 Applied Energistics 2 与 ExtendedAE 的功能�
 
 ## 许可证
 
-本项目依据 GNU Lesser General Public License v3.0（LGPL-3.0）发布，详见仓库根目录的 `LICENSE` 文件。
+本项目源代码依据 GNU Lesser General Public License v3.0 or later（LGPL-3.0-or-later）发布，详见 [LICENSE](LICENSE)。
 
-要点：
+项目自有资源文件采用 All Rights Reserved（ARR，保留所有权利），涵盖 `src/main/resources/` 和 `src/generated/resources/` 中的手写及生成资源。详见 [LICENSE-RESOURCES](LICENSE-RESOURCES)。
+
+源代码许可要点：
 - 允许以闭源方式链接/使用本库；
 - 对本库的修改需继续以 LGPL-3.0 公开源码；
 - 以 jar 形式分发通常已满足“可重新链接”的要求。

@@ -219,10 +219,12 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-// 将 LICENSE 打包进发布的 jar
-tasks.named('jar', Jar).configure {
-    from('.') {
-        include 'LICENSE'
+// 在发布包和源码包中附带代码与资源的许可声明
+['jar', 'sourcesJar'].each { jarTaskName ->
+    tasks.named(jarTaskName, Jar).configure {
+        from('.') {
+            include 'LICENSE', 'LICENSE-RESOURCES'
+        }
     }
 }
 
@@ -238,8 +240,12 @@ publishing {
             pom {
                 licenses {
                     license {
-                        name = 'GNU Lesser General Public License v3.0'
+                        name = 'GNU Lesser General Public License v3.0 or later (code)'
                         url = 'https://www.gnu.org/licenses/lgpl-3.0.en.html'
+                        distribution = 'repo'
+                    }
+                    license {
+                        name = 'All Rights Reserved (resources)'
                         distribution = 'repo'
                     }
                 }
