@@ -1,7 +1,8 @@
 package com.extendedae_plus.client.screen;
 
-import com.extendedae_plus.network.UploadEncodedPatternToProviderC2SPacket;
 import com.extendedae_plus.client.widget.ResizableAETextField;
+import com.extendedae_plus.config.ModConfigs;
+import com.extendedae_plus.network.UploadEncodedPatternToProviderC2SPacket;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
 import com.google.gson.*;
 import appeng.client.gui.style.ScreenStyle;
@@ -134,6 +135,26 @@ public class ProviderSelectScreen extends Screen {
             this.processingButtonsToggleButton.setMessage(this.buildProcessingButtonsToggleLabel());
             this.processingButtonsToggleButton.setTooltip(this.buildProcessingButtonsTooltip());
         }
+    }
+
+    private Component buildAutoUploadToggleText(String translationKey) {
+        String stateKey = ModConfigs.UNIQUE_PROVIDER_AUTO_UPLOAD_ENABLE.get()
+                ? "extendedae_plus.configuration.state_on"
+                : "extendedae_plus.configuration.state_off";
+        return Component.translatable(translationKey, Component.translatable(stateKey));
+    }
+
+    private Tooltip buildAutoUploadTooltip() {
+        return Tooltip.create(this.buildAutoUploadToggleText("extendedae_plus.screen.auto_upload_unique_match.tooltip"));
+    }
+
+    private void toggleAutoUploadUniqueMatch(Button button) {
+        // 与编码按钮共用客户端配置，切换后立即生效并保存。
+        var setting = ModConfigs.UNIQUE_PROVIDER_AUTO_UPLOAD_ENABLE;
+        setting.set(!setting.get());
+        setting.save();
+        button.setMessage(this.buildAutoUploadToggleText("extendedae_plus.screen.auto_upload_unique_match"));
+        button.setTooltip(this.buildAutoUploadTooltip());
     }
 
     private String buildLabel(int idx) {
@@ -326,14 +347,22 @@ public class ProviderSelectScreen extends Screen {
         // 底部第二排依次放置中文名、增加映射、映射管理和取消按钮。
         int controlsWidth = Math.min(480, Math.max(240, this.width - 20));
         int controlsX = centerX - controlsWidth / 2;
+        int toggleGap = 5;
+        int toggleWidth = (controlsWidth - toggleGap) / 2;
         int toggleY = navY + 30;
 
-        // 自动上传唯一匹配已迁移到编码动作时触发（服务端配置控制），弹窗内不再提供开关。
         this.processingButtonsToggleButton = new AE2Button(
-                controlsX, toggleY, controlsWidth, 20,
+                controlsX, toggleY, toggleWidth, 20,
                 this.buildProcessingButtonsToggleLabel(), b -> this.toggleProcessingButtons());
         this.processingButtonsToggleButton.setTooltip(this.buildProcessingButtonsTooltip());
         this.addRenderableWidget(this.processingButtonsToggleButton);
+
+        Button autoUploadToggleButton = new AE2Button(
+                controlsX + toggleWidth + toggleGap, toggleY, toggleWidth, 20,
+                this.buildAutoUploadToggleText("extendedae_plus.screen.auto_upload_unique_match"),
+                this::toggleAutoUploadUniqueMatch);
+        autoUploadToggleButton.setTooltip(this.buildAutoUploadTooltip());
+        this.addRenderableWidget(autoUploadToggleButton);
 
         int quickMappingY = navY + 55;
         int quickInputWidth = AE_TEXT_FIELD_WIDTH;
