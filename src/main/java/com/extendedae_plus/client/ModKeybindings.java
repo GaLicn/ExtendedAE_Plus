@@ -14,10 +14,6 @@ public final class ModKeybindings {
     private ModKeybindings() {
     }
 
-    public static final KeyMapping CREATE_PATTERN_KEY = new KeyMapping(
-            "key.extendedae_plus.create_pattern", KeyConflictContext.GUI, KeyModifier.CONTROL,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Q, CATEGORY);
-
     public static final KeyMapping FILL_SEARCH_KEY = new KeyMapping(
             "key.extendedae_plus.fill_search", KeyConflictContext.GUI, KeyModifier.NONE,
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, CATEGORY);

@@ -174,7 +174,7 @@ public abstract class BoMScreenMixin {
 						"message.extendedae_plus.bom_encode.blocked", eapBlockingCount));
 			}
 		} else {
-			com.extendedae_plus.client.event.EmiCtrlQHandler.encodeBoMTreeAll(
+			com.extendedae_plus.client.emi.EmiBoMPatternEncoder.encodeBoMTreeAll(
 					Minecraft.getInstance().hasShiftDown(), Minecraft.getInstance().hasAltDown());
 		}
 		cir.setReturnValue(true);

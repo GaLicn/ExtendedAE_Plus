@@ -126,7 +126,6 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 sourceSets.main.java {
     exclude 'com/extendedae_plus/compat/EmiHelper.java'
     exclude 'com/extendedae_plus/compat/EmiRecipeCompat.java'
-    exclude 'com/extendedae_plus/client/event/EmiCtrlQHandler.java'
     exclude 'com/extendedae_plus/client/emi/**'
     exclude 'com/extendedae_plus/mixin/emi/**'
     // 26.1.2 尚无 Mekanism 与 Applied Mekanistics 适配版本。

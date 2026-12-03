@@ -13,12 +13,10 @@ import mezz.jei.api.runtime.IJeiRuntime;
 import mezz.jei.common.Internal;
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.bookmarks.IngredientBookmark;
-import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.input.IClickableIngredientInternal;
 import mezz.jei.gui.overlay.IngredientListOverlay;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.elements.IElement;
-import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -159,22 +157,6 @@ public final class JeiRuntimeCompat {
 			.toList();
 	}
 
-	public static Optional<?> getBookmarkUnderMouse() {
-		IJeiRuntime jeiRuntime = runtime;
-		if (!(jeiRuntime != null && jeiRuntime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
-			return Optional.empty();
-		}
-		return overlay.getIngredientUnderMouse(getGuiMouseX(), getGuiMouseY())
-			.map(IClickableIngredientInternal::getElement)
-			.map(IElement::getBookmark)
-			.flatMap(Optional::stream)
-			.findFirst();
-	}
-
-	public static Optional<?> getRecipeBookmarkUnderMouse() {
-		return getBookmarkUnderMouse().filter(RecipeBookmark.class::isInstance);
-	}
-
 	public static void addBookmark(ItemStack stack) {
 		if (stack != null && !stack.isEmpty()) {
 			addBookmarkInternal(VanillaTypes.ITEM_STACK, stack);
@@ -231,13 +213,4 @@ public final class JeiRuntimeCompat {
 		return Optional.empty();
 	}
 
-	private static double getGuiMouseX() {
-		var minecraft = Minecraft.getInstance();
-		return minecraft.mouseHandler.xpos() * minecraft.getWindow().getGuiScaledWidth() / minecraft.getWindow().getScreenWidth();
-	}
-
-	private static double getGuiMouseY() {
-		var minecraft = Minecraft.getInstance();
-		return minecraft.mouseHandler.ypos() * minecraft.getWindow().getGuiScaledHeight() / minecraft.getWindow().getScreenHeight();
-	}
 }

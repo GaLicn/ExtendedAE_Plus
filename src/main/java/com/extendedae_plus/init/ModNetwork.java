@@ -2,11 +2,8 @@ package com.extendedae_plus.init;
 
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.network.BatchCreateAndUploadPatternC2SPacket;
-import com.extendedae_plus.network.CancelPendingPatternC2SPacket;
 import com.extendedae_plus.network.CraftingMonitorJumpC2SPacket;
 import com.extendedae_plus.network.CraftingMonitorOpenProviderC2SPacket;
-import com.extendedae_plus.network.CreateAndUploadPatternC2SPacket;
-import com.extendedae_plus.network.CreateCtrlQPatternC2SPacket;
 import com.extendedae_plus.network.GlobalToggleProviderModesC2SPacket;
 import com.extendedae_plus.network.InterfaceAdjustConfigAmountC2SPacket;
 import com.extendedae_plus.network.MappingProvidersS2CPacket;
@@ -65,10 +62,7 @@ public class ModNetwork {
         registrar.playToServer(UploadEncodedPatternToProviderC2SPacket.TYPE, UploadEncodedPatternToProviderC2SPacket.STREAM_CODEC, UploadEncodedPatternToProviderC2SPacket::handle);
         registrar.playToServer(ReturnLastPatternC2SPacket.TYPE, ReturnLastPatternC2SPacket.STREAM_CODEC, ReturnLastPatternC2SPacket::handle);
         registrar.playToServer(UploadInventoryPatternToProviderC2SPacket.TYPE, UploadInventoryPatternToProviderC2SPacket.STREAM_CODEC, UploadInventoryPatternToProviderC2SPacket::handle);
-        registrar.playToServer(CreateCtrlQPatternC2SPacket.TYPE, CreateCtrlQPatternC2SPacket.STREAM_CODEC, CreateCtrlQPatternC2SPacket::handle);
-        registrar.playToServer(CreateAndUploadPatternC2SPacket.TYPE, CreateAndUploadPatternC2SPacket.STREAM_CODEC, CreateAndUploadPatternC2SPacket::handle);
         registrar.playToServer(BatchCreateAndUploadPatternC2SPacket.TYPE, BatchCreateAndUploadPatternC2SPacket.STREAM_CODEC, BatchCreateAndUploadPatternC2SPacket::handle);
-        registrar.playToServer(CancelPendingPatternC2SPacket.TYPE,CancelPendingPatternC2SPacket.STREAM_CODEC,CancelPendingPatternC2SPacket::handle);
         registrar.playToServer(EncodeWithShiftFlagC2SPacket.TYPE, EncodeWithShiftFlagC2SPacket.STREAM_CODEC, EncodeWithShiftFlagC2SPacket::handle);
         // 新增：JEI 中键打开合成界面 & 无线终端拾取方块物品
         registrar.playToServer(OpenCraftFromJeiC2SPacket.TYPE,

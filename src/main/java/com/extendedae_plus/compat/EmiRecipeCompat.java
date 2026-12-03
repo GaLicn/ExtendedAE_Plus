@@ -4,7 +4,6 @@ import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.util.RecipeInfo;
-import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
@@ -14,38 +13,12 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * EMI 配方查询与 {@link RecipeInfo} 构建工厂（对应 JEI 路径的 {@code RecipeFinderUtil}）。
+ * EMI 合成链配方转换。
  * 仅在 ModList 确认 emi 已加载时调用；类内 EMI 引用随方法调用惰性解析，
  * 未装 EMI 时加载本类不会触发 dev.emi 类解析。
  */public final class EmiRecipeCompat {
 	private EmiRecipeCompat() {}
-
-	/**
-	 * 悬浮产物 → 产出它的配方列表。
-	 * 对齐 JEI 路径的 OUTPUT focus 语义（findRecipesByIngredient 实为按输出反查）。
-	 */
-	public static List<RecipeInfo> findRecipesByOutput(ItemStack stack) {
-		if (stack == null || stack.isEmpty()) {
-			return List.of();
-		}
-		try {
-			List<EmiRecipe> recipes = EmiApi.getRecipeManager().getRecipesByOutput(EmiStack.of(stack));
-			List<RecipeInfo> results = new ArrayList<>();
-			for (EmiRecipe recipe : recipes) {
-				RecipeInfo info = fromEmiRecipe(recipe);
-				if (info != null) {
-					results.add(info);
-				}
-			}
-			return results;
-		} catch (Throwable ignored) {
-			return List.of();
-		}
-	}
 
 	/**
 	 * EmiRecipe → RecipeInfo。

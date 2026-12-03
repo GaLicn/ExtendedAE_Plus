@@ -27,7 +27,7 @@ public final class BoMMappingStatus {
 		/** 可编码，且（处理配方）已有供应器映射。 */
 		OK,
 		/**
-		 * 配方 ID 无法解析成原版配方，样板根本编不出来（服务端会回 recipe_not_found）。
+		 * 配方 ID 无法解析成原版配方，批量编码会跳过该条目。
 		 * EMI 的 tag 解析配方、世界互动配方都落在这里；加映射也救不了，因此不阻止一键编码，只跳过。
 		 */
 		NO_RECIPE_ID,

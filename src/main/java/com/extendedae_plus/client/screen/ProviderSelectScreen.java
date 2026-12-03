@@ -1,6 +1,5 @@
 package com.extendedae_plus.client.screen;
 
-import com.extendedae_plus.network.CancelPendingPatternC2SPacket;
 import com.extendedae_plus.network.UploadEncodedPatternToProviderC2SPacket;
 import com.extendedae_plus.client.widget.ResizableAETextField;
 import com.extendedae_plus.util.uploadPattern.ExtendedAEPatternUploadUtil;
@@ -354,10 +353,6 @@ public class ProviderSelectScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (this.mappingKey == null) {
-            // 挑映射机器模式下没有 pending 样板，不能误发取消请求。
-            ClientPacketDistributor.sendToServer(CancelPendingPatternC2SPacket.INSTANCE);
-        }
         Minecraft.getInstance().setScreen(this.parent);
     }
 

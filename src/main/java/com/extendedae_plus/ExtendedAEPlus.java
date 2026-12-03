@@ -39,8 +39,11 @@ import com.glodblock.github.extendedae.recipe.CrystalAssemblerRecipe;
 import com.extendedae_plus.util.storage.InfinityStorageManager;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -50,6 +53,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -94,6 +98,7 @@ public class ExtendedAEPlus {
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::restoreLegacyPendingPattern);
         NeoForge.EVENT_BUS.addListener((OnDatapackSyncEvent event) -> event.sendRecipes(
                 SuperCircuitCutterRecipe.TYPE, SuperCrystalAssemblerRecipe.TYPE,
                 CircuitCutterRecipe.TYPE, CrystalAssemblerRecipe.TYPE));
@@ -131,6 +136,25 @@ public class ExtendedAEPlus {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
         }
+    }
+
+    private static void restoreLegacyPendingPattern(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+
+        // 归还旧存档里已经编码、尚未上传的样板。
+        var data = player.getPersistentData();
+        String stackKey = "eap_ctrlq_pending_provider_upload_stack";
+        data.getCompound(stackKey).ifPresent(stackTag -> {
+            var ops = player.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            var decoded = ItemStack.OPTIONAL_CODEC.parse(ops, stackTag);
+            decoded.ifError(error -> LOGGER.warn("Failed to read a legacy pending pattern: {}", error.message()));
+            decoded.result().filter(stack -> !stack.isEmpty())
+                    .ifPresent(player.getInventory()::placeItemBackInInventory);
+        });
+        data.remove(stackKey);
+        data.remove("eap_ctrlq_pending_provider_upload_id");
     }
 
     public static boolean isServerStopping() {

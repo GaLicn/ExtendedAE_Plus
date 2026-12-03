@@ -3,8 +3,8 @@ package com.extendedae_plus.network;
 import appeng.api.networking.IGrid;
 import appeng.helpers.patternprovider.PatternContainer;
 import com.extendedae_plus.ExtendedAEPlus;
-import com.extendedae_plus.util.uploadPattern.CtrlQPendingUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ExtendedAEPatternUploadUtil;
+import com.extendedae_plus.util.wireless.WirelessTerminalLocator;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -20,7 +20,7 @@ import java.util.List;
  * C2S: 为某个配方类型挑选机器建立映射时，请求当前网络中的样板供应器列表。
  * <p>
  * 与 {@link RequestProvidersListC2SPacket} 的区别：那个用于「把手上的样板传到哪台机器」，
- * 依赖编码终端或 pending 样板、且只列有空位的机器；本封包用于「这个配方类型由哪台机器处理」，
+ * 依赖编码终端，且只列有空位的机器；本封包用于「这个配方类型由哪台机器处理」，
  * 入口是合成树上的感叹号，玩家并没有打开编码终端，机器当下满不满也与映射无关。
  */
 public class RequestMappingProvidersC2SPacket implements CustomPacketPayload {
@@ -45,7 +45,8 @@ public class RequestMappingProvidersC2SPacket implements CustomPacketPayload {
 				return;
 			}
 
-			IGrid grid = CtrlQPendingUploadUtil.findPlayerGrid(player);
+			var terminal = WirelessTerminalLocator.find(player);
+			IGrid grid = WirelessTerminalLocator.getConnectedGrid(player, terminal);
 			if (grid == null) {
 				player.sendSystemMessage(Component.translatable("message.extendedae_plus.no_network"), false);
 				return;

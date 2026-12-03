@@ -2,7 +2,6 @@ package com.extendedae_plus.network;
 
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
-import com.extendedae_plus.util.uploadPattern.CtrlQPendingUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ExtendedAEPatternUploadUtil;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -45,16 +44,6 @@ public class UploadEncodedPatternToProviderC2SPacket implements CustomPacketPayl
         ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
             boolean uploaded = false;
-
-            // 优先处理 Ctrl+Q pending 上传
-            if (CtrlQPendingUploadUtil.hasPendingCtrlQPattern(player)) {
-                uploaded = CtrlQPendingUploadUtil.uploadPendingCtrlQPattern(player, msg.providerId);
-                if (!uploaded) {
-                    CtrlQPendingUploadUtil.returnPendingCtrlQPatternToInventory(player);
-                }
-                sendAutoUploadStatus(player, msg, uploaded);
-                return;
-            }
 
             if (player.containerMenu instanceof IPatternUploadMenu menu) {
                 // 支持两种模式：

@@ -25,7 +25,6 @@ public class ExtendedAEPlusClient {
 		
 		// 注册按键绑定
 		modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
-			event.register(ModKeybindings.CREATE_PATTERN_KEY);
 			event.register(ModKeybindings.FILL_SEARCH_KEY);
 		});
 	}

@@ -1,23 +1,14 @@
-package com.extendedae_plus.client.event;
+package com.extendedae_plus.client.emi;
 
 import appeng.api.stacks.AEItemKey;
-import com.mojang.blaze3d.platform.InputConstants;
 import appeng.api.stacks.GenericStack;
-import com.extendedae_plus.client.ModKeybindings;
-import com.extendedae_plus.client.emi.BoMMappingStatus;
-import com.extendedae_plus.compat.EmiHelper;
 import com.extendedae_plus.compat.EmiRecipeCompat;
 import com.extendedae_plus.network.BatchCreateAndUploadPatternC2SPacket;
-import com.extendedae_plus.network.CreateCtrlQPatternC2SPacket;
-import com.extendedae_plus.util.RecipeFinderUtil;
 import com.extendedae_plus.util.RecipeInfo;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.ArrayDeque;
@@ -25,77 +16,10 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-/**
- * Ctrl+Q 快速创建样板（EMI 路径）。
- * 与 {@link CtrlQPatternKeyHandler}（JEI 路径）互斥分发：EMI 在场时由本类接管。
- * 本类只引用 EMI/原版类，可在未装 JEI 的环境安全加载。
- */
-public final class EmiCtrlQHandler {
-	private EmiCtrlQHandler() {}
-
-	@SubscribeEvent
-	public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {
-		Screen screen = event.getScreen();
-		if (screen == null) {
-			return;
-		}
-		// isActiveAndMatches 才会校验修饰键（Ctrl）与冲突上下文；KeyMapping.matches 对裸键也会命中
-		if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(
-				InputConstants.Type.KEYSYM.getOrCreate(event.getKeyCode()))) {
-			return;
-		}
-		// 双查看器仲裁：EMI 在场时本类接管，JEI 分支让位（与 InputEvents 的分派优先级一致）。
-		if (!EmiHelper.isLoaded()) {
-			return;
-		}
-
-		boolean isAllowSubstitutes = false;
-		boolean isFluidSubstitutes = false;
-
-		// 合成链（配方树/BoM）界面内禁用快捷键编码：批量编码由界面上的 A 按钮承担
-		if (screen instanceof dev.emi.emi.screen.BoMScreen) {
-			return;
-		}
-
-		ItemStack hovered = EmiHelper.getIngredientUnderMouse();
-		if (hovered.isEmpty()) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null) {
-				mc.player.sendSystemMessage(Component.translatable("message.extendedae_plus.hover_item_first"));
-			}
-			return;
-		}
-
-		List<RecipeInfo> recipes = EmiRecipeCompat.findRecipesByOutput(hovered);
-		if (recipes.isEmpty()) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null) {
-				mc.player.sendSystemMessage(Component.translatable("message.extendedae_plus.no_recipes_found"));
-			}
-			return;
-		}
-
-		RecipeInfo selected = RecipeFinderUtil.selectBestRecipe(recipes);
-		if (selected == null || selected.getRecipeId() == null) {
-			return;
-		}
-
-		List<ItemStack> selectedIngredients = selected.selectBestInputs(Map.of());
-		List<ItemStack> selectedOutputs = convertOutputsToItemStacks(selected);
-
-		ClientPacketDistributor.sendToServer(new CreateCtrlQPatternC2SPacket(
-			selected.getRecipeId(),
-			selected.isCraftingRecipe(),
-			selectedIngredients,
-			selectedOutputs,
-			isAllowSubstitutes,
-			isFluidSubstitutes
-		));
-		event.setCanceled(true);
-	}
+public final class EmiBoMPatternEncoder {
+	private EmiBoMPatternEncoder() {}
 
 	private static List<ItemStack> convertOutputsToItemStacks(RecipeInfo recipeInfo) {
 		return recipeInfo.getOutputs().stream()
@@ -154,7 +78,7 @@ public final class EmiCtrlQHandler {
 			entries.add(new BatchCreateAndUploadPatternC2SPacket.Entry(
 				info.getRecipeId(),
 				info.isCraftingRecipe(),
-				info.selectBestInputs(Map.of()),
+				info.selectInputs(),
 				convertOutputsToItemStacks(info),
 				BoMMappingStatus.searchKeyOf(node.recipe)
 			));
