@@ -213,7 +213,7 @@ dependencies {
             runtimeOnly "dev.emi:emi-neoforge:1.1.23+1.21.1"
             break
         case 'emi_jei':
-            // EMI + JEI 同时加载：EAEP 两套集成并行（输入交互走 EMI 路径，JEI 分类/书签照常）
+            // EMI + JEI 同时加载，用于验证 EMI 优先和 JEI 书签逻辑停用。
             runtimeOnly "dev.emi:emi-neoforge:1.1.23+1.21.1"
             runtimeOnly "mezz.jei:jei-1.21.1-neoforge:19.70.0.460"
             runtimeOnly "curse.maven:ae2-jei-integration-1074338:5748513"

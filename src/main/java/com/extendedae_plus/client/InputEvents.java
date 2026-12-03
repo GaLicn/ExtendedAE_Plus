@@ -34,9 +34,8 @@ public final class InputEvents {
 
 	@SubscribeEvent
 	public static void onMouseButtonPre(ScreenEvent.MouseButtonPressed.Pre event) {
-		// 书签栏上的网络库存开关按钮与查看器来源无关：EMI + JEI 共存时 JEI 书签照常显示，
-		// 所以先于分派处理。类加载守卫：未安装 JEI 时不能触碰 JeiNetworkOverlayButton（它引用 JEI 的类）。
-		if (ModCheckUtils.isRealJeiLoaded()
+		// JEI 书签栏按钮由 JEI Mixin 渲染，使用同一启用条件处理点击。
+		if (ModCheckUtils.useJeiBookmarks()
 				&& JeiNetworkOverlayButton.handleClick(event.getMouseX(), event.getMouseY(), event.getButton())) {
 			event.setCanceled(true);
 			return;

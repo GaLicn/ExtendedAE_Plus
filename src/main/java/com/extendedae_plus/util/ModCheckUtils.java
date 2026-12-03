@@ -49,6 +49,10 @@ public class ModCheckUtils {
         return isLoaded(MODID_JEI) && !isLoaded(MODID_TMRV);
     }
 
+    public static boolean useJeiBookmarks() {
+        return isRealJeiLoaded() && !isLoaded(MODID_EMI);
+    }
+
     public static boolean isAppfluxLoading() {
         return ModCheckUtils.isLoaded(ModCheckUtils.MODID_APPFLUX);
     }

@@ -92,8 +92,9 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "appflux.") && !isAppfluxPresent()) {
 			return false;
 		}
-		if ((mixinClassName.startsWith(MIXIN_PACKAGE + "jei") || mixinClassName.equals(CRAFT_CONFIRM_MENU_GO_BACK_MIXIN))
-				&& !isJeiPresent()) {
+		// AE2 的样板编码入口由 EMI 和 JEI 共用，EMI 在场时不注入 JEI 书签逻辑。
+		if ((mixinClassName.startsWith(MIXIN_PACKAGE + "jei.") || mixinClassName.equals(CRAFT_CONFIRM_MENU_GO_BACK_MIXIN))
+				&& (isEmiPresent() || !isJeiPresent())) {
 			return false;
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "emi.") && !isEmiPresent()) {

@@ -38,10 +38,7 @@ public class CraftConfirmMenuGoBackMixin {
             } catch (Throwable ignored) {}
             if (!shiftDown) return;
 
-            // 下面的 addBookmark 会触碰 JEI 实现类（BookmarkOverlay 等）。
-            // TMRV 会注册一个冒充的 jei stub，且其 JEI 插件会被加载使 runtime 非 null，
-            // 但类路径上没有 mezz.jei.gui.*，直接调用会抛 NoClassDefFoundError。
-            if (!ModCheckUtils.isRealJeiLoaded()) return;
+            if (!ModCheckUtils.useJeiBookmarks()) return;
 
             // 获取合成计划摘要与条目
             CraftingPlanSummary plan = self.getPlan();
