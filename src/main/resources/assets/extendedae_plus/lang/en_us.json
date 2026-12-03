@@ -153,7 +153,7 @@
   "extendedae_plus.screen.show_processing_buttons": "Pattern Buttons: %s",
   "extendedae_plus.screen.auto_upload_unique_match": "Auto Upload: %s",
   "extendedae_plus.screen.show_processing_buttons.tooltip": "Pattern Terminal Buttons Display: %s",
-  "extendedae_plus.screen.auto_upload_unique_match.tooltip": "Auto Upload on Unique Match: %s",
+  "extendedae_plus.screen.auto_upload_unique_match.tooltip": "Automatically upload when encoding matches only one provider group: %s",
   "extendedae_plus.screen.mapping_management.button": "Mapping Management",
   "extendedae_plus.screen.mapping_management.title": "Recipe Type Mapping Management",
   "extendedae_plus.screen.mapping_management.filter": "Filter keys or search terms",

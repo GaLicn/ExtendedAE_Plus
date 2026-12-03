@@ -49,6 +49,23 @@ public final class ModConfig {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    public static void setUniqueProviderAutoUploadEnabled(boolean enabled) {
+        synchronized (lock) {
+            if (INSTANCE == null || configHolder == null) {
+                return;
+            }
+            // 同步编码逻辑读取的字段与配置库保存的值。
+            INSTANCE.uniqueProviderAutoUploadEnable = enabled;
+            ConfigValue<Boolean> value = (ConfigValue<Boolean>) configHolder.getValueMap()
+                    .get("uniqueProviderAutoUploadEnable");
+            if (value != null) {
+                value.setValue(enabled);
+            }
+            ConfigIO.saveClientValues(configHolder);
+        }
+    }
+
     @Configurable
     @Configurable.Comment(value = {
             "设置AE构建合成计划过程中的 wait/notify 次数，提升吞吐但会降低调度响应性"

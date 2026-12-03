@@ -1,5 +1,6 @@
 package com.extendedae_plus.client.screen;
 
+import com.extendedae_plus.config.ModConfig;
 import com.extendedae_plus.init.ModNetwork;
 import com.extendedae_plus.network.UploadEncodedPatternToProviderC2SPacket;
 import com.extendedae_plus.network.pattern.CancelPendingPatternC2SPacket;
@@ -188,14 +189,23 @@ public class ProviderSelectScreen extends Screen {
         // 将映射输入、增加映射、映射管理和取消按钮放在同一行。
         int controlsWidth = Math.min(500, Math.max(240, this.width - 20));
         int controlsX = centerX - controlsWidth / 2;
+        int toggleGap = 5;
+        int toggleWidth = (controlsWidth - toggleGap) / 2;
         int toggleY = navY + 30;
 
-        // 唯一匹配自动上传已迁移到编码动作时触发（客户端配置控制），弹窗内不再提供开关。
         this.processingButtonsToggleButton = Button.builder(buildProcessingButtonsToggleLabel(), b -> toggleProcessingButtons())
-                .bounds(controlsX, toggleY, controlsWidth, 20)
+                .bounds(controlsX, toggleY, toggleWidth, 20)
                 .build();
         this.processingButtonsToggleButton.setTooltip(buildProcessingButtonsTooltip());
         this.addRenderableWidget(this.processingButtonsToggleButton);
+
+        Button autoUploadToggleButton = Button.builder(
+                        buildAutoUploadToggleText("extendedae_plus.screen.auto_upload_unique_match"),
+                        this::toggleAutoUploadUniqueMatch)
+                .bounds(controlsX + toggleWidth + toggleGap, toggleY, toggleWidth, 20)
+                .build();
+        autoUploadToggleButton.setTooltip(buildAutoUploadTooltip());
+        this.addRenderableWidget(autoUploadToggleButton);
 
         int quickMappingY = navY + 55;
         int quickInputWidth = 150;
@@ -284,6 +294,23 @@ public class ProviderSelectScreen extends Screen {
             this.processingButtonsToggleButton.setMessage(buildProcessingButtonsToggleLabel());
             this.processingButtonsToggleButton.setTooltip(buildProcessingButtonsTooltip());
         }
+    }
+
+    private Component buildAutoUploadToggleText(String translationKey) {
+        String stateKey = ModConfig.INSTANCE.uniqueProviderAutoUploadEnable
+                ? "config.extendedae_plus.option.state_on"
+                : "config.extendedae_plus.option.state_off";
+        return Component.translatable(translationKey, Component.translatable(stateKey));
+    }
+
+    private Tooltip buildAutoUploadTooltip() {
+        return Tooltip.create(buildAutoUploadToggleText("extendedae_plus.screen.auto_upload_unique_match.tooltip"));
+    }
+
+    private void toggleAutoUploadUniqueMatch(Button button) {
+        ModConfig.setUniqueProviderAutoUploadEnabled(!ModConfig.INSTANCE.uniqueProviderAutoUploadEnable);
+        button.setMessage(buildAutoUploadToggleText("extendedae_plus.screen.auto_upload_unique_match"));
+        button.setTooltip(buildAutoUploadTooltip());
     }
 
     /**
