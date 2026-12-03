@@ -94,14 +94,4 @@ public class LabeledWirelessTransceiverBlock extends Block implements EntityBloc
         return r.consumesAction() ? ItemInteractionResult.SUCCESS : ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
     }
 
-    @Override
-    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (!state.is(newState.getBlock())) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof LabeledWirelessTransceiverBlockEntity te) {
-                te.onRemoved();
-            }
-        }
-        super.onRemove(state, level, pos, newState, isMoving);
-    }
 }

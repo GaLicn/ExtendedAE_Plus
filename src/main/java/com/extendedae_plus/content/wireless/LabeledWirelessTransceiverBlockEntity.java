@@ -3,11 +3,8 @@ package com.extendedae_plus.content.wireless;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.GridHelper;
 import appeng.api.networking.IGridNode;
-import appeng.api.networking.IGridNodeListener;
-import appeng.api.networking.IInWorldGridNodeHost;
-import appeng.api.networking.IManagedGridNode;
 import appeng.api.util.AECableType;
-import appeng.blockentity.AEBaseBlockEntity;
+import appeng.blockentity.grid.AENetworkedBlockEntity;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.ae.wireless.IWirelessEndpoint;
 import com.extendedae_plus.ae.wireless.LabelLink;
@@ -33,13 +30,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.EnumSet;
 import java.util.Objects;
 import java.util.UUID;
 
-public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity implements IWirelessEndpoint, IInWorldGridNodeHost, MenuProvider {
-
-    private IManagedGridNode managedNode;
+public class LabeledWirelessTransceiverBlockEntity extends AENetworkedBlockEntity implements IWirelessEndpoint, MenuProvider {
 
     private long frequency = 0L;
     @Nullable
@@ -55,13 +49,11 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
 
     public LabeledWirelessTransceiverBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.LABELED_WIRELESS_TRANSCEIVER_BE.get(), pos, state);
-        this.managedNode = GridHelper.createManagedNode(this, NodeListener.INSTANCE)
-                .setFlags(GridFlags.DENSE_CAPACITY);
-        this.managedNode.setIdlePowerUsage(ModConfigs.WIRELESS_IDLE_POWER.get());
-        this.managedNode.setTagName("labeled_wireless_node");
-        this.managedNode.setInWorldNode(true);
-        this.managedNode.setExposedOnSides(EnumSet.allOf(Direction.class));
-        this.managedNode.setVisualRepresentation(ModItems.LABELED_WIRELESS_TRANSCEIVER.get().getDefaultInstance());
+        // 基类默认使用 proxy，这里沿用旧存档的节点键。
+        getMainNode().setFlags(GridFlags.DENSE_CAPACITY)
+                .setIdlePowerUsage(ModConfigs.WIRELESS_IDLE_POWER.get())
+                .setTagName("labeled_wireless_node")
+                .setVisualRepresentation(ModItems.LABELED_WIRELESS_TRANSCEIVER.get().getDefaultInstance());
     }
 
     @Override
@@ -81,13 +73,13 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
     }
 
     @Override
-    public IGridNode getGridNode() {
-        return managedNode == null ? null : managedNode.getNode();
+    public @Nullable IGridNode getGridNode() {
+        return getMainNode().getNode();
     }
 
     @Override
     public boolean isEndpointRemoved() {
-        return super.isRemoved();
+        return this.beingRemoved || this.isRemoved();
     }
 
     @Override
@@ -194,24 +186,20 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
         refreshLabel(false);
     }
 
-    public void onRemoved() {
-        cleanupForRemoval();
-    }
-
     @Override
     public void onChunkUnloaded() {
-        // 区块卸载是临时生命周期，不应注销持久化标签端点或销毁 AE 节点。
-        this.labelLink.onUnloadOrRemove();
+        // NeoForge 卸载区块后还会调用 setRemoved，临时卸载保留持久化标签登记。
+        disconnectWireless(false);
         super.onChunkUnloaded();
     }
 
     @Override
     public void setRemoved() {
-        cleanupForRemoval();
+        disconnectWireless(true);
         super.setRemoved();
     }
 
-    private void cleanupForRemoval() {
+    private void disconnectWireless(boolean unregister) {
         if (this.beingRemoved) {
             return;
         }
@@ -220,17 +208,13 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
         this.labelLink.onUnloadOrRemove();
 
         ServerLevel sl = getServerLevel();
-        if (sl != null) {
+        if (unregister && sl != null) {
             LabelNetworkRegistry.get(sl).unregister(this);
-        }
-
-        if (this.managedNode != null) {
-            this.managedNode.destroy();
         }
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, LabeledWirelessTransceiverBlockEntity be) {
-        if (!(level instanceof ServerLevel)) return;
+        if (!(level instanceof ServerLevel) || be.isEndpointRemoved() || !be.getMainNode().isReady()) return;
         if (ExtendedAEPlus.isServerStopping()) return;
         be.labelLink.updateStatus();
         be.updateState();
@@ -275,18 +259,10 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
     }
 
     @Override
-    public void onLoad() {
+    public void onReady() {
+        super.onReady();
         this.beingRemoved = false;
-        super.onLoad();
-        ServerLevel sl = getServerLevel();
-        if (sl == null) return;
-        GridHelper.onFirstTick(this, be -> {
-            // AE2 节点在区块重新加载时需要再次绑定到当前世界。
-            be.managedNode.create(be.getLevel(), be.getBlockPos());
-            be.refreshLabel(true);
-            be.labelLink.updateStatus();
-            be.updateState();
-        });
+        this.refreshLabel(true);
     }
 
     @Override
@@ -301,9 +277,6 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
         }
         if (placerName != null) {
             tag.putString("placerName", placerName);
-        }
-        if (managedNode != null) {
-            managedNode.saveToNBT(tag);
         }
     }
 
@@ -322,27 +295,5 @@ public class LabeledWirelessTransceiverBlockEntity extends AEBaseBlockEntity imp
         if (tag.contains("placerName")) {
             this.placerName = tag.getString("placerName");
         }
-        if (managedNode != null) {
-            managedNode.loadFromNBT(tag);
-        }
-    }
-
-    enum NodeListener implements IGridNodeListener<LabeledWirelessTransceiverBlockEntity> {
-        INSTANCE;
-        @Override
-        public void onSaveChanges(LabeledWirelessTransceiverBlockEntity host, IGridNode node) {
-            host.setChanged();
-        }
-        @Override
-        public void onStateChanged(LabeledWirelessTransceiverBlockEntity host, IGridNode node, State state) {
-        }
-        @Override
-        public void onInWorldConnectionChanged(LabeledWirelessTransceiverBlockEntity host, IGridNode node) {
-        }
-        @Override
-        public void onGridChanged(LabeledWirelessTransceiverBlockEntity host, IGridNode node) {
-        }
-        @Override
-        public void onOwnerChanged(LabeledWirelessTransceiverBlockEntity host, IGridNode node) {}
     }
 }

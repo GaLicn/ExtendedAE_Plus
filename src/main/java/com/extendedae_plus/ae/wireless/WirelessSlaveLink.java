@@ -3,8 +3,8 @@ package com.extendedae_plus.ae.wireless;
 import appeng.api.networking.GridHelper;
 import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridNode;
-import appeng.me.service.helpers.ConnectionWrapper;
 import com.extendedae_plus.config.ModConfigs;
+import com.extendedae_plus.util.ExtendedAELogger;
 import net.minecraft.server.level.ServerLevel;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,7 +23,8 @@ public class WirelessSlaveLink {
     @Nullable
     private UUID placerId; // 放置者UUID
 
-    private ConnectionWrapper connection = new ConnectionWrapper(null);
+    @Nullable
+    private IGridConnection connection;
     private boolean shutdown = true;
     private double distance;
 
@@ -48,7 +49,7 @@ public class WirelessSlaveLink {
     }
 
     public boolean isConnected() {
-        return !this.shutdown && this.connection.getConnection() != null;
+        return !this.shutdown && this.connection != null && WirelessGridConnection.isAttached(this.connection);
     }
 
     public double getDistance() {
@@ -81,36 +82,23 @@ public class WirelessSlaveLink {
             }
             double maxRange = ModConfigs.WIRELESS_MAX_RANGE.get();
             if (crossDim || this.distance <= maxRange) {
-                // 保持/建立连接
-                try {
-                    var current = this.connection.getConnection();
-                    IGridNode a = this.host.getGridNode(); // 从端
-                    IGridNode b = master.getGridNode(); // 主端
-                    if (a == null || b == null) {
-                        this.shutdown = true;
-                    } else {
-                        if (current != null) {
-                            // 如果已连且目标相同则维持
-                            var ca = current.a();
-                            var cb = current.b();
-                            if ((ca == a || cb == a) && (ca == b || cb == b)) {
-                                return; // 连接已正确
-                            }
-                            // 否则先断开，再重建
-                            current.destroy();
-                            this.connection = new ConnectionWrapper(null);
-                        }
-                        // AE2 侧是否已经存在连接（例如此前创建但 wrapper 丢失）
-                        IGridConnection existing = this.findExistingConnection(a, b);
-                        if (existing != null) {
-                            this.connection = new ConnectionWrapper(existing);
-                            return;
-                        }
-                        this.connection = new ConnectionWrapper(GridHelper.createConnection(a, b));
+                IGridNode slaveNode = this.host.getGridNode();
+                IGridNode masterNode = master.getGridNode();
+                if (slaveNode != null && masterNode != null) {
+                    var existing = this.findExistingConnection(slaveNode, masterNode);
+                    if (this.connection != null && this.connection != existing) {
+                        this.disconnectCachedConnection();
+                    }
+                    if (existing != null) {
+                        this.connection = existing;
                         return;
                     }
-                } catch (IllegalStateException ex) {
-                    // 连接非法（如重复连接等）——落入重建/关闭逻辑
+                    try {
+                        this.connection = GridHelper.createConnection(slaveNode, masterNode);
+                        return;
+                    } catch (IllegalStateException ex) {
+                        ExtendedAELogger.LOGGER.debug("无法建立无线收发器连接", ex);
+                    }
                 }
             } else {
                 this.shutdown = true; // 超出范围
@@ -128,59 +116,37 @@ public class WirelessSlaveLink {
     }
 
     private void destroyConnection() {
-        var current = this.connection.getConnection();
-        if (current != null) {
-            var a = current.a();
-            var b = current.b();
-            // 先销毁连接，再唤醒两端节点，使其尽快感知到状态变化
-            current.destroy();
-            try {
-                if (a != null && a.getGrid() != null) {
-                    a.getGrid().getTickManager().wakeDevice(a);
-                }
-            } catch (Throwable ignored) {}
-            try {
-                if (b != null && b.getGrid() != null) {
-                    b.getGrid().getTickManager().wakeDevice(b);
-                }
-            } catch (Throwable ignored) {}
-            this.connection.setConnection(null);
-        } else {
-            // 兜底：如果 wrapper 已丢失，但 AE2 内仍有直连，则尝试查找并销毁
-            try {
-                IGridNode a = this.host.getGridNode();
-                if (a != null) {
-                    for (IGridConnection gc : a.getConnections()) {
-                        // 我们创建的是非 in-world 直连
-                        if (gc != null && !gc.isInWorld()) {
-                            IGridNode other = gc.getOtherSide(a);
-                            Object owner = other != null ? other.getOwner() : null;
-                            if (owner instanceof IWirelessEndpoint) {
-                                gc.destroy();
-                                try { if (a.getGrid() != null) { a.getGrid().getTickManager().wakeDevice(a); } } catch (Throwable ignored) {}
-                                try { if (other != null && other.getGrid() != null) { other.getGrid().getTickManager().wakeDevice(other); } } catch (Throwable ignored) {}
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
+        this.shutdown = true;
+        if (this.connection != null) {
+            this.disconnectCachedConnection();
+            return;
         }
-        this.connection = new ConnectionWrapper(null);
+        // 缓存丢失时从从端节点找回无线直连。
+        IGridNode slaveNode = this.host.getGridNode();
+        if (slaveNode != null) {
+            for (IGridConnection existing : slaveNode.getConnections()) {
+                if (!existing.isInWorld() && existing.getOtherSide(slaveNode).getOwner() instanceof IWirelessEndpoint) {
+                    WirelessGridConnection.disconnect(existing);
+                }
+            }
+        }
+    }
+
+    private void disconnectCachedConnection() {
+        WirelessGridConnection.disconnect(this.connection);
+        this.connection = null;
     }
 
     /**
      * 在 AE2 中查找 a 与 b 之间是否已经有连接存在（用于复用，避免重复创建异常）。
      */
-    private IGridConnection findExistingConnection(IGridNode a, IGridNode b) {
-        try {
-            for (IGridConnection gc : a.getConnections()) {
-                var ga = gc.a();
-                var gb = gc.b();
-                if ((ga == a || gb == a) && (ga == b || gb == b)) {
-                    return gc;
-                }
+    @Nullable
+    private IGridConnection findExistingConnection(IGridNode slaveNode, IGridNode masterNode) {
+        for (IGridConnection existing : slaveNode.getConnections()) {
+            if (existing.getOtherSide(slaveNode) == masterNode) {
+                return existing;
             }
-        } catch (Throwable ignored) {}
+        }
         return null;
     }
 }

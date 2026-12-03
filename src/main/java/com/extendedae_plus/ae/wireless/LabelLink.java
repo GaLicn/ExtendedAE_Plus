@@ -3,7 +3,7 @@ package com.extendedae_plus.ae.wireless;
 import appeng.api.networking.GridHelper;
 import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridNode;
-import appeng.me.service.helpers.ConnectionWrapper;
+import com.extendedae_plus.util.ExtendedAELogger;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -16,7 +16,8 @@ import org.jetbrains.annotations.Nullable;
  */
 public class LabelLink {
     private final IWirelessEndpoint host;
-    private final ConnectionWrapper connection = new ConnectionWrapper(null);
+    @Nullable
+    private IGridConnection connection;
 
     @Nullable
     private LabelNetworkRegistry.LabelNetwork target;
@@ -26,6 +27,9 @@ public class LabelLink {
     }
 
     public void setTarget(@Nullable LabelNetworkRegistry.LabelNetwork target) {
+        if (this.target != target) {
+            destroyConnection();
+        }
         this.target = target;
         updateStatus();
     }
@@ -35,7 +39,7 @@ public class LabelLink {
     }
 
     public boolean isConnected() {
-        return connection.getConnection() != null;
+        return this.connection != null && WirelessGridConnection.isAttached(this.connection);
     }
 
     /**
@@ -71,80 +75,53 @@ public class LabelLink {
             return;
         }
 
+        var existing = findExistingConnection(hostNode, targetNode);
+        if (this.connection != null && this.connection != existing) {
+            disconnectCachedConnection();
+        }
+        if (existing != null) {
+            this.connection = existing;
+            return;
+        }
         try {
-            var current = connection.getConnection();
-            if (current != null) {
-                var a = current.a();
-                var b = current.b();
-                if ((a == hostNode || b == hostNode) && (a == targetNode || b == targetNode)) {
-                    return; // 已连接
-                }
-                current.destroy();
-                connection.setConnection(null);
-            }
-            connection.setConnection(GridHelper.createConnection(hostNode, targetNode));
-        } catch (IllegalStateException ignore) {
-            destroyConnection();
+            this.connection = GridHelper.createConnection(hostNode, targetNode);
+        } catch (IllegalStateException ex) {
+            ExtendedAELogger.LOGGER.debug("无法建立标签无线收发器连接", ex);
         }
     }
 
     public void onUnloadOrRemove() {
-        this.target = null;
         destroyConnection();
+        this.target = null;
     }
 
     private void destroyConnection() {
-        var current = connection.getConnection();
-        if (current != null) {
-            var a = current.a();
-            var b = current.b();
-            current.destroy();
-            try {
-                if (a != null && a.getGrid() != null) {
-                    a.getGrid().getTickManager().wakeDevice(a);
-                }
-            } catch (Throwable ignored) {}
-            try {
-                if (b != null && b.getGrid() != null) {
-                    b.getGrid().getTickManager().wakeDevice(b);
-                }
-            } catch (Throwable ignored) {}
-            connection.setConnection(null);
-        } else {
-            try {
-                IGridNode hostNode = this.host.getGridNode();
-                IGridNode targetNode = this.target == null ? null : this.target.node();
-                if (hostNode != null && targetNode != null) {
-                    IGridConnection existing = this.findExistingConnection(hostNode, targetNode);
-                    if (existing != null) {
-                        existing.destroy();
-                        try {
-                            if (hostNode.getGrid() != null) {
-                                hostNode.getGrid().getTickManager().wakeDevice(hostNode);
-                            }
-                        } catch (Throwable ignored) {}
-                        try {
-                            if (targetNode.getGrid() != null) {
-                                targetNode.getGrid().getTickManager().wakeDevice(targetNode);
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                }
-            } catch (Throwable ignored) {}
+        if (this.connection != null) {
+            disconnectCachedConnection();
+            return;
+        }
+        IGridNode hostNode = this.host.getGridNode();
+        IGridNode targetNode = this.target == null ? null : this.target.node();
+        if (hostNode != null && targetNode != null) {
+            var existing = findExistingConnection(hostNode, targetNode);
+            if (existing != null) {
+                WirelessGridConnection.disconnect(existing);
+            }
         }
     }
 
+    private void disconnectCachedConnection() {
+        WirelessGridConnection.disconnect(this.connection);
+        this.connection = null;
+    }
+
     @Nullable
-    private IGridConnection findExistingConnection(IGridNode a, IGridNode b) {
-        try {
-            for (IGridConnection gc : a.getConnections()) {
-                var ga = gc.a();
-                var gb = gc.b();
-                if ((ga == a || gb == a) && (ga == b || gb == b)) {
-                    return gc;
-                }
+    private IGridConnection findExistingConnection(IGridNode hostNode, IGridNode targetNode) {
+        for (IGridConnection existing : hostNode.getConnections()) {
+            if (existing.getOtherSide(hostNode) == targetNode) {
+                return existing;
             }
-        } catch (Throwable ignored) {}
+        }
         return null;
     }
 }
