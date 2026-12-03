@@ -1,6 +1,6 @@
 package com.extendedae_plus.mixin.emi;
 
-import com.extendedae_plus.client.event.EmiCtrlQHandler;
+import com.extendedae_plus.compat.emi.EmiBoMPatternEncoder;
 import dev.emi.emi.bom.BoM;
 import dev.emi.emi.screen.BoMScreen;
 import net.minecraft.client.Minecraft;
@@ -80,7 +80,7 @@ public abstract class BoMScreenMixin {
 			return;
 		}
 		if (mouseX >= eapBtnL && mouseX < eapBtnR && mouseY >= eapBtnT && mouseY < eapBtnB) {
-			EmiCtrlQHandler.encodeBoMTreeAll(
+			EmiBoMPatternEncoder.encodeBoMTreeAll(
 					Screen.hasShiftDown(), Screen.hasAltDown());
 			cir.setReturnValue(true);
 		}

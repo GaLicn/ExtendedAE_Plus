@@ -148,8 +148,7 @@
     "jei.EncodingHelperMixin",
     "jei.IngredientListRendererMixin",
     "jei.accessor.BookmarkOverlayAccessor",
-    "jei.accessor.BookmarkListAccessor",
-    "jei.accessor.RecipeBookmarkAccessor"
+    "jei.accessor.BookmarkListAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -2,7 +2,6 @@ package com.extendedae_plus.network;
 
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
-import com.extendedae_plus.util.uploadPattern.CtrlQPendingUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil.UploadOutcome;
 import net.minecraft.network.FriendlyByteBuf;
@@ -48,18 +47,6 @@ public class UploadEncodedPatternToProviderC2SPacket implements CustomPacketPayl
     public static void handle(final UploadEncodedPatternToProviderC2SPacket msg, final IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
-
-            // 优先处理 Ctrl+Q pending 上传
-            if (CtrlQPendingUploadUtil.hasPendingCtrlQPattern(player)) {
-                UploadOutcome outcome = CtrlQPendingUploadUtil.uploadPendingCtrlQPattern(
-                        player, msg.providerId);
-                if (outcome != UploadOutcome.SUCCESS) {
-                    // 重复与失败都退回背包：样板不能凭空消失
-                    CtrlQPendingUploadUtil.returnPendingCtrlQPatternToInventory(player);
-                }
-                sendStatus(player, msg, outcome);
-                return;
-            }
 
             IPatternUploadMenu menu = player.containerMenu instanceof IPatternUploadMenu m ? m : null;
             UploadOutcome outcome = UploadOutcome.FAILED;

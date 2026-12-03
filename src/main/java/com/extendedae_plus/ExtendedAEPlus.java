@@ -34,9 +34,12 @@ import com.extendedae_plus.menu.locator.CuriosItemLocator;
 import com.extendedae_plus.server.JeiSyncManager;
 import com.extendedae_plus.util.storage.InfinityStorageManager;
 import com.mojang.logging.LogUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
@@ -44,6 +47,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -85,6 +89,7 @@ public class ExtendedAEPlus {
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::restoreLegacyPendingPattern);
         // 注册配置：接入自定义的 ModConfigs
         modContainer.registerConfig(ModConfig.Type.COMMON, ModConfigs.COMMON_SPEC, "extendedae_plus-common.toml");
         modContainer.registerConfig(ModConfig.Type.CLIENT, ModConfigs.CLIENT_SPEC, "extendedae_plus-client.toml");
@@ -119,6 +124,24 @@ public class ExtendedAEPlus {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
         }
+    }
+
+    private static void restoreLegacyPendingPattern(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+
+        // 旧存档可能还保存着已消耗空白样板、尚未上传的成品。
+        var data = player.getPersistentData();
+        String stackKey = "eap_ctrlq_pending_provider_upload_stack";
+        if (data.contains(stackKey, Tag.TAG_COMPOUND)) {
+            var pattern = ItemStack.parseOptional(player.registryAccess(), data.getCompound(stackKey));
+            if (!pattern.isEmpty()) {
+                player.getInventory().placeItemBackInInventory(pattern);
+            }
+        }
+        data.remove(stackKey);
+        data.remove("eap_ctrlq_pending_provider_upload_id");
     }
 
     public static boolean isServerStopping() {

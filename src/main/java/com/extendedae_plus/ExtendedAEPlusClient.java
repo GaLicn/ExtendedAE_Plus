@@ -23,7 +23,6 @@ public class ExtendedAEPlusClient {
 
 		// 注册按键绑定
 		modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
-			event.register(ModKeybindings.CREATE_PATTERN_KEY);
 			event.register(ModKeybindings.FILL_SEARCH_KEY);
 			event.register(ModKeybindings.FORCE_CRAFT_KEY);
 		});
@@ -31,9 +30,7 @@ public class ExtendedAEPlusClient {
 
 	@SubscribeEvent
 	static void onClientSetup(FMLClientSetupEvent event) {
-		// 真实 JEI 或 EMI 任一在场才注册输入监听。InputEvents 及其分派到的
-		// CtrlQPatternKeyHandler 方法体内引用查看器实现类，条件不成立时不注册，
-		// 也就不会触碰缺失模组的类。
+		// 输入监听按已加载的查看器分派。
 		if (ModCheckUtils.isRealJeiLoaded() || ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
 			JeiClientBootstrap.register();
 		}

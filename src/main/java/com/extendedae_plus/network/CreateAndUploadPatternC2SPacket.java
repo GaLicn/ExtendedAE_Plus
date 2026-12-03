@@ -10,8 +10,8 @@ import appeng.api.storage.StorageHelper;
 import appeng.core.definitions.AEItems;
 import appeng.me.helpers.PlayerSource;
 import com.extendedae_plus.ExtendedAEPlus;
-import com.extendedae_plus.util.uploadPattern.CtrlQPendingUploadUtil;
 import com.extendedae_plus.util.uploadPattern.MatrixUploadUtil;
+import com.extendedae_plus.util.wireless.WirelessTerminalLocator;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -29,7 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * C2S: 创建样板并上传到装配矩阵（合成书签分支）。
+ * C2S: 创建 EMI 合成链中的样板并上传到装配矩阵。
  */
 public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 	public static final Type<CreateAndUploadPatternC2SPacket> TYPE = new Type<>(
@@ -107,7 +107,8 @@ public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 			}
 			RecipeHolder<?> recipeHolder = recipeOpt.get();
 
-			IGrid grid = CtrlQPendingUploadUtil.findPlayerGrid(player);
+			var terminal = WirelessTerminalLocator.find(player);
+			IGrid grid = WirelessTerminalLocator.getConnectedGrid(player, terminal);
 			if (grid == null) {
 				player.displayClientMessage(Component.translatable("message.extendedae_plus.no_network"), false);
 				return;

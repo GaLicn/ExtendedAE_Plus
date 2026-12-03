@@ -1,6 +1,5 @@
 package com.extendedae_plus.client.screen;
 
-import com.extendedae_plus.network.CancelPendingPatternC2SPacket;
 import com.extendedae_plus.network.UploadEncodedPatternToProviderC2SPacket;
 import com.extendedae_plus.client.widget.ResizableAETextField;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
@@ -257,7 +256,6 @@ public class ProviderSelectScreen extends Screen {
 
     @Override
     public void onClose() {
-        PacketDistributor.sendToServer(CancelPendingPatternC2SPacket.INSTANCE);
         Minecraft.getInstance().setScreen(this.parent);
     }
 
