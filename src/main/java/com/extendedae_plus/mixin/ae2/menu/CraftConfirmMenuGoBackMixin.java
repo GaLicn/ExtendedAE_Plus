@@ -38,7 +38,8 @@ public class CraftConfirmMenuGoBackMixin {
             } catch (Throwable ignored) {}
             if (!shiftDown) return;
 
-            if (!ModCheckUtils.useJeiBookmarks()) return;
+            // 书签操作依赖 JEI 实现类，EMI 在场或真实 JEI 缺失时均不执行。
+            if (!ModCheckUtils.isJeiIntegrationEnabled()) return;
 
             // 获取合成计划摘要与条目
             CraftingPlanSummary plan = self.getPlan();

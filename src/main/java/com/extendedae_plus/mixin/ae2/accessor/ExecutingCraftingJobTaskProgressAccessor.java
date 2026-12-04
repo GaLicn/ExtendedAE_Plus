@@ -7,4 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface ExecutingCraftingJobTaskProgressAccessor {
     @Accessor("value")
     long eap$getValue();
+
+    @Accessor("value")
+    void eap$setValue(long value);
 }

@@ -87,7 +87,6 @@ public class ForceCraftFromWorldC2SPacket implements CustomPacketPayload {
             AEItemKey key = AEItemKey.of(picked);
             if (key == null) return;
 
-            // 方块物品的组件未必与样板输出一致（如拆装过的方块），按主键回退解析。
             AEKey craftable = CraftableKeyResolver.resolve(grid.getCraftingService(), key);
             if (craftable == null) {
                 player.displayClientMessage(

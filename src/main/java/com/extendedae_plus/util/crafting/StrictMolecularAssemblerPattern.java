@@ -8,7 +8,9 @@ import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
+import com.google.common.base.Suppliers;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -19,21 +21,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
- * 让装配矩阵中的分子装配样板始终只接受编码时的首选输入。
+ * 装配矩阵按编码首选输入匹配，返还同种工具的配方允许使用仅耐久不同的工具。
  */
 public final class StrictMolecularAssemblerPattern implements IMolecularAssemblerSupportedPattern, ISmartDoublingAwarePattern {
 
     private static final int DEFAULT_SUPER_MATRIX_BATCH_SIZE = 1024;
 
     private final IMolecularAssemblerSupportedPattern delegate;
-    private final IInput[] strictInputs;
+    private final StrictInput[] strictInputs;
     private final Map<Integer, AEItemKey> strictSlotInputs;
     /** 首次查询时才计算：供应者补查每次都会临时包装样板，不必为它跑配方返还计算。 */
     private @Nullable Boolean sequentialCrafting;
     private boolean allowScaling = true;
-    private int multiplierLimit = DEFAULT_SUPER_MATRIX_BATCH_SIZE;
+    private int multiplierLimit;
 
     private StrictMolecularAssemblerPattern(IMolecularAssemblerSupportedPattern delegate) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
@@ -88,7 +91,18 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
     @Override
     public boolean isItemValid(int slot, AEItemKey key, Level level) {
         var expected = this.strictSlotInputs.get(slot);
-        return expected != null && expected.equals(key);
+        if (expected == null || key == null || expected.getItem() != key.getItem()) {
+            return false;
+        }
+        if (expected.equals(key)) {
+            return true;
+        }
+        for (var input : this.strictInputs) {
+            if (input.slot == slot && input.matchesReusableTool(key)) {
+                return this.delegate.isItemValid(slot, key, level);
+            }
+        }
+        return false;
     }
 
     @Override
@@ -109,6 +123,24 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
         return this.allowScaling && !this.sequentialCrafting;
     }
 
+    /** 返回可独立复用的单格工具位置，多个格位共享同一压缩输入时保留逐份发配。 */
+    public int getReusableToolSlot(AEItemKey returned) {
+        if (this.allowScaling) {
+            for (var input : this.strictInputs) {
+                if (input.matchesReusableTool(returned)) return input.slot;
+            }
+        }
+        return -1;
+    }
+
+    public boolean hasReusableToolInput() {
+        if (!this.allowScaling) return false;
+        for (var input : this.strictInputs) {
+            if (input.reusableTool.get() != null) return true;
+        }
+        return false;
+    }
+
     @Override
     public void eap$setAllowScaling(boolean allow) {
         this.allowScaling = allow;
@@ -116,12 +148,17 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
 
     @Override
     public int eap$getMultiplierLimit() {
-        return this.multiplierLimit;
+        return this.multiplierLimit > 0 ? this.multiplierLimit : DEFAULT_SUPER_MATRIX_BATCH_SIZE;
+    }
+
+    /** 耐久工具的默认批量由 CPU 和矩阵的可用并行数决定，显式倍率限制仍然生效。 */
+    public int getToolBatchLimit() {
+        return this.multiplierLimit > 0 ? this.multiplierLimit : Integer.MAX_VALUE;
     }
 
     @Override
     public void eap$setMultiplierLimit(int limit) {
-        this.multiplierLimit = limit <= 0 ? DEFAULT_SUPER_MATRIX_BATCH_SIZE : limit;
+        this.multiplierLimit = limit;
     }
 
     @Override
@@ -148,8 +185,8 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
         return "Strict[" + this.delegate + "]";
     }
 
-    private IInput[] buildStrictInputs(IInput[] originalInputs) {
-        var wrapped = new IInput[originalInputs.length];
+    private StrictInput[] buildStrictInputs(IInput[] originalInputs) {
+        var wrapped = new StrictInput[originalInputs.length];
         for (int i = 0; i < originalInputs.length; i++) {
             wrapped[i] = new StrictInput(originalInputs[i]);
         }
@@ -168,11 +205,16 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
             probe[i].add(itemKey, this.strictInputs[i].getMultiplier());
         }
 
-        // 用首选输入探测实际落格位置，后续 slot 校验只接受这些精确物品。
         this.delegate.fillCraftingGrid(probe, (slot, stack) -> {
             var stackKey = AEItemKey.of(stack);
             if (stackKey != null) {
                 slots.put(slot, stackKey);
+                for (var input : this.strictInputs) {
+                    if (input.isPrimary(stackKey)) {
+                        input.slot = slot;
+                        input.slotCount++;
+                    }
+                }
             }
         });
         return slots;
@@ -204,6 +246,9 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
     private static final class StrictInput implements IInput {
         private final IInput delegate;
         private final GenericStack[] primaryOnly;
+        private final Supplier<@Nullable AEItemKey> reusableTool = Suppliers.memoize(this::getReusableToolTemplate);
+        private int slot = -1;
+        private int slotCount;
 
         private StrictInput(IInput delegate) {
             this.delegate = Objects.requireNonNull(delegate, "delegate");
@@ -227,9 +272,43 @@ public final class StrictMolecularAssemblerPattern implements IMolecularAssemble
 
         @Override
         public boolean isValid(AEKey input, Level level) {
-            return this.primaryOnly.length > 0
-                    && input != null
-                    && this.primaryOnly[0].what().equals(input);
+            return this.isPrimary(input)
+                    || input instanceof AEItemKey candidate && this.matchesReusableTool(candidate)
+                            && this.delegate.isValid(candidate, level);
+        }
+
+        private boolean isPrimary(AEKey input) {
+            return this.primaryOnly.length > 0 && this.primaryOnly[0].what().equals(input);
+        }
+
+        private @Nullable AEItemKey getReusableToolTemplate() {
+            if (this.slotCount != 1 || this.getMultiplier() != 1 || !(this.primaryOnly[0].what() instanceof AEItemKey primary)) {
+                return null;
+            }
+            var stack = primary.toStack();
+            if (!stack.isDamageableItem() || !(this.delegate.getRemainingKey(primary) instanceof AEItemKey remainder)
+                    || remainder.getItem() != primary.getItem()) {
+                return null;
+            }
+            stack.remove(DataComponents.DAMAGE);
+            return AEItemKey.of(stack);
+        }
+
+        private boolean matchesReusableTool(AEItemKey candidate) {
+            if (this.slotCount != 1 || !(this.primaryOnly[0].what() instanceof AEItemKey primary)
+                    || primary.getItem() != candidate.getItem()) {
+                return false;
+            }
+            var template = this.reusableTool.get();
+            if (template == null) {
+                return false;
+            }
+            var stack = candidate.toStack();
+            if (!stack.isDamageableItem()) {
+                return false;
+            }
+            stack.remove(DataComponents.DAMAGE);
+            return template.matches(stack);
         }
 
         @Override

@@ -4,14 +4,16 @@ import appeng.api.config.Setting;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.IManagedGridNode;
+import appeng.api.stacks.AEItemKey;
 import appeng.api.util.IConfigManager;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.util.ConfigManager;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
-import com.extendedae_plus.util.smartDoubling.PatternScaler;
+import com.extendedae_plus.util.smartDoubling.PatternBatchLimits;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import org.spongepowered.asm.mixin.Final;
@@ -25,10 +27,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.List;
 
 @Mixin(value = PatternProviderLogic.class, remap = false)
-public class PatternProviderLogicDoublingMixin implements ISmartDoublingHolder {
+public abstract class PatternProviderLogicDoublingMixin implements ISmartDoublingHolder {
     @Unique private static final String EAP_PROVIDER_SCALING_LIMIT = "eap_provider_scaling_limit";
     @Shadow @Final private List<IPatternDetails> patterns;
     @Shadow @Final private IConfigManager configManager;
+    @Unique private PatternBatchLimits eap$patternBatchLimits = PatternBatchLimits.EMPTY;
     @Unique private int eap$providerScalingLimit = 0; // 供应器级别的上限，0 表示不限制
 
     @Shadow
@@ -37,6 +40,14 @@ public class PatternProviderLogicDoublingMixin implements ISmartDoublingHolder {
     @Shadow
     public void updatePatterns() {}
 
+    @Shadow
+    public abstract void saveChanges();
+
+
+    @Override
+    public SmartDoublingMode eap$getSmartDoublingMode() {
+        return SmartDoublingMode.get(this.configManager);
+    }
 
     @Override
     public int eap$getProviderSmartDoublingLimit() {
@@ -45,8 +56,24 @@ public class PatternProviderLogicDoublingMixin implements ISmartDoublingHolder {
 
     @Override
     public void eap$setProviderSmartDoublingLimit(int limit) {
+        if (this.eap$providerScalingLimit == limit) return;
         this.eap$providerScalingLimit = limit;
-        this.updatePatterns();
+        this.eap$refreshSmartDoublingSettings();
+    }
+
+    @Override
+    public int eap$getPatternSmartDoublingLimit(AEItemKey definition) {
+        return this.eap$patternBatchLimits.get(definition);
+    }
+
+    @Override
+    public void eap$setPatternSmartDoublingLimit(AEItemKey definition, int limit) {
+        var updated = this.eap$patternBatchLimits.with(definition, limit);
+        if (updated != this.eap$patternBatchLimits) {
+            this.eap$patternBatchLimits = updated;
+            this.eap$refreshSmartDoublingSettings();
+            this.saveChanges();
+        }
     }
 
     @Inject(
@@ -55,49 +82,54 @@ public class PatternProviderLogicDoublingMixin implements ISmartDoublingHolder {
     )
     private void onInitTail(IManagedGridNode mainNode, PatternProviderLogicHost host, int patternInventorySize,
                             CallbackInfo ci) {
-        // 直接往构建后的 configManager 里加 setting
+        // 供应器构建完成后注册智能翻倍设置。
         ConfigManager configManager = (ConfigManager) this.getConfigManager();
         configManager.registerSetting(EAPSettings.SMART_DOUBLING, YesNo.NO);
+        configManager.registerSetting(EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.MACHINE_AWARE);
     }
 
     @Inject(method = "configChanged", at = @At("HEAD"))
     private void eap$onConfigChanged(IConfigManager manager, Setting<?> setting, CallbackInfo ci) {
-        if (setting == EAPSettings.SMART_DOUBLING) {
-            this.updatePatterns();
+        if (setting == EAPSettings.SMART_DOUBLING || setting == EAPSettings.SMART_DOUBLING_MODE) {
+            this.eap$refreshSmartDoublingSettings();
         }
     }
 
     @Inject(method = "writeToNBT", at = @At("TAIL"))
     private void eap$writeSmartDoublingToNbt(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        // 保存供应器级别上限
         tag.putInt(EAP_PROVIDER_SCALING_LIMIT, this.eap$providerScalingLimit);
+        this.eap$patternBatchLimits.write(tag, registries);
     }
 
-    @Inject(method = "readFromNBT", at = @At("TAIL"))
-    private void eap$readSmartDoublingFromNbt(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        // TODO
-        // 适配旧版本中的数据，后续版本删除
-        if (tag.contains("epp_smart_doubling")) {
-            this.configManager.putSetting(EAPSettings.SMART_DOUBLING,
-                                          tag.getBoolean("epp_smart_doubling") ? YesNo.YES : YesNo.NO
-            );
-            tag.remove("epp_smart_doubling");
-        }
-
-        if (tag.contains(EAP_PROVIDER_SCALING_LIMIT)) {
-            this.eap$providerScalingLimit = tag.getInt(EAP_PROVIDER_SCALING_LIMIT);
-        }
+    @Inject(method = "readFromNBT", at = @At("HEAD"))
+    private void eap$readBatchLimits(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
+        // 读取样板库存可能触发重新发布，必须先恢复供应器与样板限额。
+        this.eap$providerScalingLimit = tag.getInt(EAP_PROVIDER_SCALING_LIMIT);
+        this.eap$patternBatchLimits = PatternBatchLimits.read(tag, registries);
+        SmartDoublingMode.migrate(this.configManager, tag);
     }
 
     @Inject(method = "updatePatterns", at = @At("TAIL"))
     private void eap$applySmartDoublingToPatterns(CallbackInfo ci) {
-        IConfigManager configManager = this.getConfigManager();
-        boolean allowScaling = configManager.getSetting(EAPSettings.SMART_DOUBLING) == YesNo.YES;
-        int limit = this.eap$providerScalingLimit;
+        this.eap$applySmartDoublingSettings();
+    }
+
+    @Unique
+    private void eap$refreshSmartDoublingSettings() {
+        if (PatternProviderLogic.class.equals(getClass())) {
+            this.eap$applySmartDoublingSettings();
+        } else {
+            this.updatePatterns();
+        }
+    }
+
+    @Unique
+    private void eap$applySmartDoublingSettings() {
+        boolean allowScaling = this.eap$getSmartDoublingMode() != SmartDoublingMode.OFF;
         for (IPatternDetails details : this.patterns) {
             if (details instanceof ISmartDoublingAwarePattern aware) {
+                aware.eap$setMultiplierLimit(this.eap$getEffectiveSmartDoublingLimit(details));
                 aware.eap$setAllowScaling(allowScaling);
-                aware.eap$setMultiplierLimit(PatternScaler.getComputedMul(details, limit));
             }
         }
     }

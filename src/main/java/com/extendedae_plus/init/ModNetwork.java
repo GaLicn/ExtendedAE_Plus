@@ -2,6 +2,7 @@ package com.extendedae_plus.init;
 
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.network.ChannelCardBindPacket;
+import com.extendedae_plus.network.MemoryCardAreaC2SPacket;
 import com.extendedae_plus.network.CraftingMonitorJumpC2SPacket;
 import com.extendedae_plus.network.CraftingMonitorOpenProviderC2SPacket;
 import com.extendedae_plus.network.CreateAndUploadPatternC2SPacket;
@@ -43,6 +44,8 @@ public class ModNetwork {
     // 在 Mod 构造中通过 modEventBus.addListener(ModNetwork::registerPayloadHandlers) 注册
     public static void registerPayloadHandlers(final RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar(ExtendedAEPlus.MODID);
+        registrar.optional().playToServer(MemoryCardAreaC2SPacket.TYPE,
+                MemoryCardAreaC2SPacket.STREAM_CODEC, MemoryCardAreaC2SPacket::handle);
         registrar.playToServer(ScalePatternsC2SPacket.TYPE, ScalePatternsC2SPacket.STREAM_CODEC, ScalePatternsC2SPacket::handle);
         registrar.playToServer(ScaleEncodingPatternC2SPacket.TYPE, ScaleEncodingPatternC2SPacket.STREAM_CODEC,
                 ScaleEncodingPatternC2SPacket::handle);

@@ -23,6 +23,7 @@ public final class ModConfigs {
     public static final ModConfigSpec SERVER_SPEC;
     public static final ModConfigSpec.BooleanValue PROVIDER_ROUND_ROBIN_ENABLE;
     public static final ModConfigSpec.IntValue SMART_SCALING_MAX_MULTIPLIER;
+    public static final ModConfigSpec.BooleanValue SMART_SCALING_CYCLE_BATCHING_ENABLE;
     public static final ModConfigSpec.IntValue CRAFTING_PAUSE_THRESHOLD;
     public static final ModConfigSpec.DoubleValue WIRELESS_MAX_RANGE;
     public static final ModConfigSpec.BooleanValue WIRELESS_CROSS_DIM_ENABLE;
@@ -111,6 +112,13 @@ public final class ModConfigs {
                         "此倍数是针对单次样板产出的放大倍数上限，用于限制一次推送中按倍增缩放的规模"
                 )
                 .defineInRange("smartScalingMaxMultiplier", 0, 0, 1048576);
+        SMART_SCALING_CYCLE_BATCHING_ENABLE = serverBuilder
+                .comment(
+                        "是否启用循环配方的 CPU 库存动态批量派发",
+                        "关闭后循环样板仍保留原始任务次数，并由 CPU 逐次派发",
+                        "默认: true"
+                )
+                .define("smartScalingCycleBatchingEnable", true);
         CRAFTING_PAUSE_THRESHOLD = serverBuilder
                 .comment(
                         "值越大将减少AE构建合成计划过程中的 wait/notify 次数，提升吞吐但会降低调度响应性"

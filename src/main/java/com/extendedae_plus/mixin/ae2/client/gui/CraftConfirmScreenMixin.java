@@ -66,8 +66,8 @@ public class CraftConfirmScreenMixin {
                 selectCpuButton.active = true;
             }
 
-            // 与返回按钮实际执行的 JEI 书签操作使用同一个条件。
-            if (!ModCheckUtils.useJeiBookmarks()) {
+            // 书签按钮仅用于 JEI 专属集成，EMI 在场时保持原版取消按钮。
+            if (!ModCheckUtils.isJeiIntegrationEnabled()) {
                 return;
             }
 

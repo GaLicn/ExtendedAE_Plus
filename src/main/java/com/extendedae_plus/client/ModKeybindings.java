@@ -24,6 +24,23 @@ public final class ModKeybindings {
 		"key.categories.extendedae_plus"
 	);
 
+	public static final KeyMapping JEI_PULL_KEY = new KeyMapping(
+		"key.extendedae_plus.jei_pull",
+		KeyConflictContext.GUI,
+		KeyModifier.SHIFT,
+		InputConstants.Type.MOUSE,
+		GLFW.GLFW_MOUSE_BUTTON_LEFT,
+		"key.categories.extendedae_plus"
+	);
+
+	public static final KeyMapping JEI_CRAFT_KEY = new KeyMapping(
+		"key.extendedae_plus.jei_craft",
+		KeyConflictContext.GUI,
+		InputConstants.Type.MOUSE,
+		GLFW.GLFW_MOUSE_BUTTON_MIDDLE,
+		"key.categories.extendedae_plus"
+	);
+
 	/**
 	 * 世界方块强制下单绑定（默认 Shift + 鼠标中键）。
 	 *

@@ -1,5 +1,6 @@
 package com.extendedae_plus.mixin;
 
+import com.extendedae_plus.util.ModCheckUtils;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -38,14 +39,6 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 				return false;
 			}
 		});
-	}
-
-	private static boolean isJeiPresent() {
-		return isClassPresent("mezz.jei.api.IModPlugin");
-	}
-
-	private static boolean isEmiPresent() {
-		return isClassPresent("dev.emi.emi.api.EmiApi");
 	}
 
 	private static boolean isAdvancedAePresent() {
@@ -92,12 +85,12 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "appflux.") && !isAppfluxPresent()) {
 			return false;
 		}
-		// AE2 的样板编码入口由 EMI 和 JEI 共用，EMI 在场时不注入 JEI 书签逻辑。
 		if ((mixinClassName.startsWith(MIXIN_PACKAGE + "jei.") || mixinClassName.equals(CRAFT_CONFIRM_MENU_GO_BACK_MIXIN))
-				&& (isEmiPresent() || !isJeiPresent())) {
+				&& !ModCheckUtils.isJeiIntegrationEnabled()) {
 			return false;
 		}
-		if (mixinClassName.startsWith(MIXIN_PACKAGE + "emi.") && !isEmiPresent()) {
+		if (mixinClassName.startsWith(MIXIN_PACKAGE + "emi.")
+				&& !ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
 			return false;
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "advancedae.") && !isAdvancedAePresent()) {
@@ -107,7 +100,8 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 			// 新版 ECO 在自己的投料事务中处理虚拟卡记账，旧 api.me 实现类和 getLogic 已迁移。
 			// 检测到新版兼容入口时停用旧访问器和完成回调；旧版 ECO 继续使用原兼容逻辑。
 			if (!isNeoECOAEPresent() || isClassPresent(
-					"cn.dancingsnow.neoecoae.compat.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")) {
+					"cn.dancingsnow.neoecoae.compat.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")
+					|| isClassPresent("cn.dancingsnow.neoecoae.integration.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")) {
 				return false;
 			}
 		}

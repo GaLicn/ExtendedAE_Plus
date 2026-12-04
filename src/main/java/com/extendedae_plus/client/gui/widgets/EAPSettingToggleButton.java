@@ -4,13 +4,17 @@ import appeng.api.config.Setting;
 import appeng.api.config.YesNo;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.Icon;
+import appeng.client.gui.style.Blitter;
 import appeng.client.gui.widgets.IconButton;
 import appeng.core.localization.ButtonToolTips;
 import appeng.core.localization.LocalizationEnum;
 import appeng.util.EnumCycler;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
+import com.extendedae_plus.client.gui.NewIcon;
 import com.extendedae_plus.common.definitions.EAPText;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -54,11 +58,17 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
             registerApp(Icon.BLOCKING_MODE_NO, EAPSettings.SMART_DOUBLING, YesNo.NO,
                     EAPText.SmartDoubling,
                     EAPText.SmartDoublingDisabled);
+            registerApp(NewIcon.SMART_DOUBLING_OFF, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.OFF,
+                    EAPText.SmartDoubling, EAPText.SmartDoublingDisabled);
+            registerApp(NewIcon.SMART_DOUBLING_MACHINE_AWARE, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.MACHINE_AWARE,
+                    EAPText.SmartDoubling, EAPText.SmartDoublingMachineAware);
+            registerApp(NewIcon.SMART_DOUBLING_LEGACY, EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.LEGACY,
+                    EAPText.SmartDoubling, EAPText.SmartDoublingLegacy);
 
-            registerApp(Icon.BLOCKING_MODE_YES, EAPSettings.ADVANCED_BLOCKING, YesNo.YES,
+            registerApp(NewIcon.SMART_BLOCKING_ON, EAPSettings.ADVANCED_BLOCKING, YesNo.YES,
                     EAPText.AdvancedBlocking,
                     EAPText.AdvancedBlockingEnabled);
-            registerApp(Icon.BLOCKING_MODE_NO, EAPSettings.ADVANCED_BLOCKING, YesNo.NO,
+            registerApp(NewIcon.SMART_BLOCKING_OFF, EAPSettings.ADVANCED_BLOCKING, YesNo.NO,
                     EAPText.AdvancedBlocking,
                     EAPText.AdvancedBlockingDisabled);
 
@@ -79,7 +89,18 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
 
         appearances.put(
                 new EnumPair<>(setting, val),
-                new ButtonAppearance(icon, null, lines));
+                new ButtonAppearance(icon, null, null, lines));
+    }
+
+    private static <T extends Enum<T>> void registerApp(Blitter blitter, Setting<T> setting, T val,
+                                                        LocalizationEnum title, LocalizationEnum hint) {
+        var lines = new ArrayList<Component>();
+        lines.add(title.text());
+        lines.add(hint.text());
+
+        appearances.put(
+                new EnumPair<>(setting, val),
+                new ButtonAppearance(null, blitter, null, lines));
     }
 
     private static <T extends Enum<T>> void registerApp(ItemLike item, Setting<T> setting, T val,
@@ -90,7 +111,7 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
 
         appearances.put(
                 new EnumPair<>(setting, val),
-                new ButtonAppearance(null, item.asItem(), lines));
+                new ButtonAppearance(null, null, item.asItem(), lines));
     }
 
     private static <T extends Enum<T>> void registerApp(Icon icon, Setting<T> setting, T val,
@@ -121,7 +142,22 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
         if (app != null && app.icon != null) {
             return app.icon;
         }
+        if (app != null && app.blitter != null) {
+            // 自定义贴图在 renderWidget 里单独绘制，这里只让 AE2 画底板
+            return null;
+        }
         return Icon.TOOLBAR_BUTTON_BACKGROUND;
+    }
+
+    @Override
+    public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partial) {
+        super.renderWidget(guiGraphics, mouseX, mouseY, partial);
+        var app = this.getApperance();
+        if (this.visible && app != null && app.blitter != null) {
+            // 与 IconButton 绘制 Icon 的位置、层级和悬停下沉保持一致
+            int yOffset = this.isHovered() ? 1 : 0;
+            app.blitter.copy().dest(this.getX(), this.getY() + 1 + yOffset).zOffset(3).blit(guiGraphics);
+        }
     }
 
     @Override
@@ -190,6 +226,7 @@ public class EAPSettingToggleButton<T extends Enum<T>> extends IconButton {
         }
     }
 
-    private record ButtonAppearance(@Nullable Icon icon, @Nullable Item item, List<Component> tooltipLines) {
+    private record ButtonAppearance(@Nullable Icon icon, @Nullable Blitter blitter, @Nullable Item item,
+                                    List<Component> tooltipLines) {
     }
 }

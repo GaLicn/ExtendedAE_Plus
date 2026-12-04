@@ -5,13 +5,13 @@ import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.util.crafting.StrictMolecularAssemblerPattern;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Map;
+import java.util.function.ObjLongConsumer;
 import java.util.function.ToLongFunction;
 
 /**
@@ -23,36 +23,54 @@ import java.util.function.ToLongFunction;
  */
 public final class CraftingTaskPatternNbt {
 
-    private static final String NBT_TASKS = "tasks";
-    private static final String NBT_CRAFTING_PROGRESS = "#craftingProgress";
     private static final String NBT_MULTIPLIER = "extendedae_plus:multiplier";
+    private static final String NBT_LEGACY_BATCH_SIZE = "extendedae_plus:legacy_batch_size";
     private static final String NBT_STRICT = "extendedae_plus:strict";
 
     private CraftingTaskPatternNbt() {}
 
-    /**
-     * 按原格式重写任务列表并附加包装信息；没有需要保留的包装时保持原样。
-     */
-    public static <T> void writeTasks(CompoundTag data, HolderLookup.Provider registries,
-                                      Map<IPatternDetails, T> tasks, ToLongFunction<T> progress) {
-        if (tasks.keySet().stream().noneMatch(pattern -> getMultiplier(pattern) > 0 || isStrict(pattern))) {
-            return;
-        }
-        var list = new ListTag();
-        for (var entry : tasks.entrySet()) {
-            var pattern = entry.getKey();
-            var item = pattern.getDefinition().toTag(registries);
-            item.putLong(NBT_CRAFTING_PROGRESS, progress.applyAsLong(entry.getValue()));
-            long multiplier = getMultiplier(pattern);
-            if (multiplier > 0) {
-                item.putLong(NBT_MULTIPLIER, multiplier);
+    /** CPU 按基础配方计数，旧版计划另保留整批与余数组的批量。 */
+    public static <T> void expandProcessingBatches(Map<IPatternDetails, T> tasks,
+            ToLongFunction<T> getCount, ObjLongConsumer<T> setCount) {
+        ArrayList<Map.Entry<IPatternDetails, T>> expanded = null;
+        var entries = tasks.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            if (entry.getKey() instanceof ScaledProcessingPattern scaled) {
+                long fixedSize = scaled.getLegacyBatchSize();
+                if (fixedSize > 0 && scaled.getMultiplier() == 1) {
+                    continue;
+                }
+                var progress = entry.getValue();
+                setCount.accept(progress, Math.multiplyExact(getCount.applyAsLong(progress), scaled.getMultiplier()));
+                var base = scaled.getOriginal();
+                var task = fixedSize == 0 ? base : PatternScaler.legacyBatch(base, 1, fixedSize);
+                if (expanded == null) expanded = new ArrayList<>();
+                expanded.add(Map.entry(task, progress));
+                entries.remove();
             }
-            if (isStrict(pattern)) {
-                item.putBoolean(NBT_STRICT, true);
-            }
-            list.add(item);
         }
-        data.put(NBT_TASKS, list);
+        if (expanded == null) return;
+        for (var entry : expanded) {
+            T existing = tasks.putIfAbsent(entry.getKey(), entry.getValue());
+            if (existing != null) {
+                setCount.accept(existing, Math.addExact(getCount.applyAsLong(existing), getCount.applyAsLong(entry.getValue())));
+            }
+        }
+    }
+
+    /** 在原生编码的单条任务标签上附加样板包装信息。 */
+    public static void writePatternMetadata(CompoundTag tag, IPatternDetails pattern) {
+        long multiplier = getMultiplier(pattern);
+        if (multiplier > 0) {
+            tag.putLong(NBT_MULTIPLIER, multiplier);
+        }
+        if (pattern instanceof ScaledProcessingPattern scaled && scaled.getLegacyBatchSize() > 0) {
+            tag.putLong(NBT_LEGACY_BATCH_SIZE, scaled.getLegacyBatchSize());
+        }
+        if (isStrict(pattern)) {
+            tag.putBoolean(NBT_STRICT, true);
+        }
     }
 
     /**
@@ -68,7 +86,10 @@ public final class CraftingTaskPatternNbt {
         }
         long multiplier = item.contains(NBT_MULTIPLIER, Tag.TAG_LONG) ? item.getLong(NBT_MULTIPLIER) : 0;
         if (multiplier > 0) {
-            pattern = PatternScaler.createScaled(pattern, multiplier);
+            long fixedSize = item.contains(NBT_LEGACY_BATCH_SIZE, Tag.TAG_LONG) ? item.getLong(NBT_LEGACY_BATCH_SIZE) : 0;
+            pattern = fixedSize > 0 && !(pattern instanceof IMolecularAssemblerSupportedPattern)
+                    ? PatternScaler.legacyBatch(pattern, multiplier, fixedSize)
+                    : PatternScaler.createScaled(pattern, multiplier);
         }
         return pattern;
     }

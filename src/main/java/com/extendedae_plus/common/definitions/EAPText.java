@@ -8,7 +8,9 @@ public enum EAPText implements LocalizationEnum {
     AdvancedBlockingDisabled("Use vanilla blocking logic", Type.TOOLTIP),
     SmartDoubling("Smart Doubling", Type.TOOLTIP),
     SmartDoublingEnabled("Intelligently double processing patterns based on request quantity", Type.TOOLTIP),
-    SmartDoublingDisabled("Distribute according to original pattern quantity", Type.TOOLTIP);
+    SmartDoublingDisabled("Off. Send one craft at a time.", Type.TOOLTIP),
+    SmartDoublingMachineAware("Machine-aware. Size each batch to fit the available input slots.", Type.TOOLTIP),
+    SmartDoublingLegacy("Legacy. Size batches by the requested quantity.", Type.TOOLTIP);
 
 
     private final String englishText;

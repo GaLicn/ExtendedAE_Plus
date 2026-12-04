@@ -2,15 +2,31 @@ package com.extendedae_plus.mixin.ae2;
 
 import appeng.crafting.pattern.AEProcessingPattern;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
+import com.extendedae_plus.util.smartDoubling.ProcessingBatchData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(value = AEProcessingPattern.class, remap = false)
 public class AEProcessingPatternMixin implements ISmartDoublingAwarePattern {
     @Unique
-    private boolean eap$allowScaling = false; // 默认不允许缩放
+    private volatile ProcessingBatchData eap$batchData;
+
+    @Override
+    public ProcessingBatchData eap$getBatchData() {
+        var pattern = (AEProcessingPattern) (Object) this;
+        if (pattern.getClass() != AEProcessingPattern.class) return null;
+        var data = this.eap$batchData;
+        if (data == null) {
+            data = new ProcessingBatchData(pattern, pattern.getSparseInputs());
+            this.eap$batchData = data;
+        }
+        return data;
+    }
+
     @Unique
-    private int eap$multiplierLimit = 0; // 模式级别的倍数上限，0 表示不限制
+    private volatile boolean eap$allowScaling;
+    @Unique
+    private volatile int eap$multiplierLimit; // 倍率上限为零时表示不设限额。
 
     @Override
     public boolean eap$allowScaling() {

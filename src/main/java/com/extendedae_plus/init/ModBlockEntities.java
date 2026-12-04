@@ -15,6 +15,7 @@ import com.extendedae_plus.content.controller.NetworkPatternControllerBlockEntit
 import com.extendedae_plus.content.matrix.UploadCoreBlockEntity;
 import com.extendedae_plus.content.crystal.SuperCrystalAssemblerBlockEntity;
 import com.extendedae_plus.content.cutter.SuperCircuitCutterBlockEntity;
+import com.extendedae_plus.content.decor.DollBlockEntity;
 import appeng.blockentity.crafting.CraftingBlockEntity;
 import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.world.level.block.Block;
@@ -28,6 +29,12 @@ public final class ModBlockEntities {
 
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, ExtendedAEPlus.MODID);
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<DollBlockEntity>> DOLL_BOUNCE_BE =
+            BLOCK_ENTITY_TYPES.register("doll_bounce",
+                    () -> BlockEntityType.Builder.of(DollBlockEntity::new,
+                            ModBlocks.C_H716.get(), ModBlocks.FISH_DAN.get(), ModBlocks._LENG.get(), ModBlocks.XBAI.get())
+                            .build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WirelessTransceiverBlockEntity>> WIRELESS_TRANSCEIVER_BE =
             BLOCK_ENTITY_TYPES.register("wireless_transceiver",

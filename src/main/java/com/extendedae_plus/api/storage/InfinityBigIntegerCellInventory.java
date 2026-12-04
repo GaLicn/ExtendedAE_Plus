@@ -18,8 +18,6 @@ import com.extendedae_plus.items.InfinityBigIntegerCellItem;
 import com.extendedae_plus.util.storage.InfinityConstants;
 import com.extendedae_plus.util.storage.InfinityDataStorage;
 import com.extendedae_plus.util.storage.InfinityStorageManager;
-import it.unimi.dsi.fastutil.objects.Object2LongMaps;
-import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -33,9 +31,9 @@ import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.ObjLongConsumer;
 
 public class InfinityBigIntegerCellInventory implements StorageCell {
-    private static final BigInteger BI_LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
     private static final BigInteger BI_THOUSAND = BigInteger.valueOf(1_000);
     private static final BigDecimal DECIMAL_THOUSAND = BigDecimal.valueOf(1_000);
     private static final String[] BIG_INTEGER_UNITS = {"", "K", "M", "G", "T", "P", "E", "Z", "Y"};
@@ -324,62 +322,25 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     @Override
     public void getAvailableStacks(KeyCounter out) {
         InfinityDataStorage cellStorage = this.getExistingCellStorage();
-        if (cellStorage == null || !cellStorage.hasItems()) {
-            return;
+        if (cellStorage != null && cellStorage.hasItems()) {
+            cellStorage.addAvailableStacks(out);
         }
+    }
 
-        // 网络聚合器通常从空 KeyCounter 开始；本磁盘内每个 key 唯一时无需逐项查询旧值。
-        boolean outputWasEmpty = out.isEmpty();
-        for (var entry : Object2LongMaps.fastIterable(cellStorage.longAmounts)) {
-            AEKey key = entry.getKey();
-            long value = entry.getLongValue();
-            if (value <= 0) {
-                continue;
-            }
+    public Object getListingIdentity() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage == null ? this : cellStorage;
+    }
 
-            if (outputWasEmpty) {
-                out.add(key, value);
-                continue;
-            }
+    public long getListingVersion() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage == null ? 0 : cellStorage.getListingVersion();
+    }
 
-            long existing = out.get(key);
-            if (existing == Long.MAX_VALUE) {
-                continue;
-            }
-
-            if (existing > Long.MAX_VALUE - value) {
-                out.set(key, Long.MAX_VALUE);
-            } else {
-                out.add(key, value);
-            }
-        }
-
-        for (var entry : Object2ObjectMaps.fastIterable(cellStorage.bigAmounts)) {
-            AEKey key = entry.getKey();
-            BigInteger value = entry.getValue();
-            if (value == null || value.signum() <= 0) {
-                continue;
-            }
-
-            if (outputWasEmpty) {
-                out.set(key, Long.MAX_VALUE);
-                continue;
-            }
-
-            long existing = out.get(key);
-            if (existing == Long.MAX_VALUE) {
-                continue;
-            }
-
-            // 极大数 Map 中的数量必定超过 Long.MAX_VALUE，正常统计可直接饱和。
-            if (existing >= 0) {
-                out.set(key, Long.MAX_VALUE);
-            } else {
-                // KeyCounter 允许负数，只有这个罕见边界需要进行 BigInteger 加法。
-                BigInteger sum = value.add(BigInteger.valueOf(existing));
-                out.set(key, sum.compareTo(BI_LONG_MAX) > 0 ? Long.MAX_VALUE : sum.longValue());
-            }
-        }
+    public boolean visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage == null ? since == 0 && current == 0
+                : cellStorage.visitListingChanges(since, current, visitor);
     }
 
     @Override

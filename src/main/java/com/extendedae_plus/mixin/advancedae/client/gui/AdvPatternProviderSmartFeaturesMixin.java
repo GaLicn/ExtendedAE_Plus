@@ -8,6 +8,7 @@ import appeng.client.gui.widgets.AETextField;
 import com.extendedae_plus.api.IInputBackgroundRenderer;
 import com.extendedae_plus.api.advancedBlocking.IPatternProviderMenuAdvancedSync;
 import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.IPatternProviderMenuDoublingSync;
 import com.extendedae_plus.client.gui.widgets.EAPServerSettingToggleButton;
 import com.extendedae_plus.network.SetPerProviderScalingLimitC2SPacket;
@@ -35,7 +36,7 @@ import java.util.Collections;
 @Mixin(AdvPatternProviderScreen.class)
 public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<AdvPatternProviderMenu> implements IInputBackgroundRenderer {
     @Unique private EAPServerSettingToggleButton<YesNo> eap$AdvancedBlockingToggle;
-    @Unique private EAPServerSettingToggleButton<YesNo> eap$SmartDoublingToggle;
+    @Unique private EAPServerSettingToggleButton<SmartDoublingMode> eap$SmartDoublingToggle;
     @Unique private AETextField eap$PerProviderLimitInput;
     @Unique private int eap$PerProviderScalingLimit = 0;
     @Unique private int eap$inputBgX;
@@ -51,7 +52,7 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
     private void eap$initAdvancedBlocking(AdvPatternProviderMenu menu, Inventory playerInventory, Component title, ScreenStyle style, CallbackInfo ci) {
         this.eap$AdvancedBlockingToggle = new EAPServerSettingToggleButton<>(EAPSettings.ADVANCED_BLOCKING, YesNo.YES);
         this.addToLeftToolbar(this.eap$AdvancedBlockingToggle);
-        this.eap$SmartDoublingToggle = new EAPServerSettingToggleButton<>(EAPSettings.SMART_DOUBLING, YesNo.YES);
+        this.eap$SmartDoublingToggle = new EAPServerSettingToggleButton<>(EAPSettings.SMART_DOUBLING_MODE, SmartDoublingMode.OFF);
         this.addToLeftToolbar(this.eap$SmartDoublingToggle);
 
         if (menu instanceof IPatternProviderMenuDoublingSync sync) {
@@ -59,17 +60,19 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
         }
 
         this.eap$PerProviderLimitInput = GuiUtil.createPerProviderLimitInput(this.style, this.font, this.eap$PerProviderScalingLimit, limit -> {
-            this.eap$PerProviderScalingLimit = limit;
-            PacketDistributor.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
+            if (this.eap$SmartDoublingToggle.getCurrentValue() == SmartDoublingMode.LEGACY
+                    && this.eap$PerProviderScalingLimit != limit) {
+                this.eap$PerProviderScalingLimit = limit;
+                PacketDistributor.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
+            }
         });
-        this.addRenderableWidget(this.eap$PerProviderLimitInput);
     }
 
     /**
      * 刷新输入框的内容和可见性
      */
-    @Unique
-    private void eap$updateLimitInput() {
+    @Override
+    public void eap$updateInputLayout() {
         if (this.eap$PerProviderLimitInput == null) return;
 
         int remoteLimit = this.eap$PerProviderScalingLimit;
@@ -85,11 +88,7 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
             this.eap$PerProviderLimitInput.setValue(String.valueOf(remoteLimit));
         }
 
-        if (this.eap$SmartDoublingToggle.getCurrentValue() == YesNo.YES) {
-            // 智能翻倍启用时，确保输入框可见
-            if (!this.renderables.contains(this.eap$PerProviderLimitInput)) {
-                this.addRenderableWidget(this.eap$PerProviderLimitInput);
-            }
+        if (this.eap$SmartDoublingToggle.getCurrentValue() == SmartDoublingMode.LEGACY) {
             // 未聚焦且内容为空时，显示0
             if (!focused && this.eap$PerProviderLimitInput.getValue().trim().isEmpty()) {
                 this.eap$PerProviderLimitInput.setValue("0");
@@ -109,12 +108,17 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
                 this.eap$inputBgW = visualWidth + padding * 2;
                 this.eap$inputBgH = visualHeight + padding * 2;
             }
+            if (!this.renderables.contains(this.eap$PerProviderLimitInput)) {
+                this.addRenderableWidget(this.eap$PerProviderLimitInput);
+            }
 
             String cur = this.eap$PerProviderLimitInput.getValue();
             if (cur.isBlank()) cur = "0";
             this.eap$PerProviderLimitInput.setTooltipMessage(Collections.singletonList(Component.translatable("gui.extendedae_plus.per_provider_limit.tooltip", cur)));
         } else {
-            // 智能翻倍未启用时，移除输入框
+            if (this.getFocused() == this.eap$PerProviderLimitInput) {
+                this.setFocused(null);
+            }
             this.removeWidget(this.eap$PerProviderLimitInput);
         }
     }
@@ -123,18 +127,16 @@ public abstract class AdvPatternProviderSmartFeaturesMixin extends AEBaseScreen<
     @Inject(method = "updateBeforeRender", at = @At("HEAD"), remap = false)
     private void eap$updateAdvancedBlocking(CallbackInfo ci) {
         if (this.menu instanceof IPatternProviderMenuDoublingSync sync) {
-            this.eap$SmartDoublingToggle.set(sync.eap$getSmartDoublingSynced());
+            this.eap$SmartDoublingToggle.set(sync.eap$getSmartDoublingModeSynced());
         }
         if (this.menu instanceof IPatternProviderMenuAdvancedSync sync) {
             this.eap$AdvancedBlockingToggle.set(sync.eap$getAdvancedBlockingSynced());
         }
-
-        eap$updateLimitInput();
     }
 
     @Override
     public void eap$renderInputBackground(GuiGraphics guiGraphics) {
-        if (this.eap$SmartDoublingToggle != null && this.eap$SmartDoublingToggle.getCurrentValue() == YesNo.YES
+        if (this.eap$SmartDoublingToggle != null && this.eap$SmartDoublingToggle.getCurrentValue() == SmartDoublingMode.LEGACY
                 && this.eap$PerProviderLimitInput != null && this.eap$PerProviderLimitInput.isVisible()) {
             Icon.TOOLBAR_BUTTON_BACKGROUND.getBlitter()
                                           .dest(this.eap$inputBgX - 5, this.eap$inputBgY-3, this.eap$inputBgW + 6, this.eap$inputBgH- 2)

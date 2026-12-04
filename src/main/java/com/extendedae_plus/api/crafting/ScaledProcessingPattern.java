@@ -6,12 +6,12 @@ import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.crafting.pattern.AEProcessingPattern;
-import java.util.Arrays;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -22,16 +22,28 @@ import java.util.Objects;
 public class ScaledProcessingPattern implements IPatternDetails {
     protected final @NotNull IPatternDetails original;
     protected final long multiplier;
+    private final long legacyBatchSize;
 
     public ScaledProcessingPattern(@NotNull IPatternDetails original, long multiplier) {
+        this(original, multiplier, 0);
+    }
+
+    public ScaledProcessingPattern(@NotNull IPatternDetails original, long multiplier, long legacyBatchSize) {
         if (multiplier <= 0) throw new IllegalArgumentException("multiplier must be > 0");
+        if (legacyBatchSize < 0) throw new IllegalArgumentException("legacyBatchSize must be >= 0");
         this.original = original;
         this.multiplier = multiplier;
+        this.legacyBatchSize = legacyBatchSize;
     }
 
     public @NotNull IPatternDetails getOriginal() {return this.original;}
 
     public long getMultiplier() {return this.multiplier;}
+
+    /** 旧版计划中本组每批的固定份数。零表示执行时可按机器容量重新分批。 */
+    public long getLegacyBatchSize() {
+        return legacyBatchSize;
+    }
 
     @Override
     public AEItemKey getDefinition() {
@@ -41,6 +53,7 @@ public class ScaledProcessingPattern implements IPatternDetails {
     @Override
     public IInput[] getInputs() {
         IInput[] original = this.original.getInputs();
+        if (multiplier == 1) return original;
         IInput[] scaled = new IInput[original.length];
         for (int i = 0; i < original.length; i++) {
             scaled[i] = new ScaledInput(original[i], this.multiplier);
@@ -51,6 +64,7 @@ public class ScaledProcessingPattern implements IPatternDetails {
     @Override
     public List<GenericStack> getOutputs() {
         var original = this.original.getOutputs();
+        if (multiplier == 1) return original;
         List<GenericStack> scaled = new ArrayList<>(original.size());
         for (GenericStack g : original) {
             if (g != null) {
@@ -62,6 +76,10 @@ public class ScaledProcessingPattern implements IPatternDetails {
 
     @Override
     public void pushInputsToExternalInventory(KeyCounter[] inputHolder, PatternInputSink sink) {
+        if (multiplier == 1) {
+            original.pushInputsToExternalInventory(inputHolder, sink);
+            return;
+        }
         // 如果 sparseInputs 与 inputs 一一对应，则无需 reorder
         if (((AEProcessingPattern) this.original).getSparseInputs().size() == this.original.getInputs().length) {
             // AEProcessingPattern 的默认逻辑
@@ -97,6 +115,7 @@ public class ScaledProcessingPattern implements IPatternDetails {
 
     protected List<GenericStack> getSparseInputs() {
         var original = ((AEProcessingPattern) this.original).getSparseInputs();
+        if (multiplier == 1) return original;
         List<GenericStack> scaled = new ArrayList<>(original.size());
         for (GenericStack g : original) {
             if (g != null) {
@@ -110,6 +129,7 @@ public class ScaledProcessingPattern implements IPatternDetails {
 
     public List<GenericStack> getSparseOutputs() {
         var original = ((AEProcessingPattern) this.original).getSparseOutputs();
+        if (multiplier == 1) return original;
         List<GenericStack> scaled = new ArrayList<>(original.size());
         for (GenericStack g : original) {
             if (g != null) {
@@ -121,19 +141,20 @@ public class ScaledProcessingPattern implements IPatternDetails {
         return scaled;
     }
 
-    // equals / hashCode 必须包含 multiplier！不同倍率 = 不同 key
+    // 已展开的旧版任务均使用单份样板，固定批量仍须计入标识以区分整批与余数。
     @Override
     public int hashCode() {
         int h = this.original.hashCode();
         h = 31 * h + Long.hashCode(this.multiplier);
-        return h;
+        return 31 * h + Long.hashCode(legacyBatchSize);
     }
 
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof ScaledProcessingPattern sp)) return false;
-        return sp.original.equals(this.original) && sp.multiplier == this.multiplier;
+        return sp.original.equals(this.original) && sp.multiplier == this.multiplier
+                && sp.legacyBatchSize == this.legacyBatchSize;
     }
 
     @Override

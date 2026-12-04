@@ -43,14 +43,13 @@ public abstract class PatternProviderLogicVirtualCompletionMixin {
                     }
 
                     @Override
-                    @SuppressWarnings("unchecked")
                     public Map<IPatternDetails, AdvExecutingCraftingJobTaskProgressAccessor> getTasks(
                             AdvCraftingCPU cpu) {
                         var logic = cpu.craftingLogic;
                         if (logic instanceof AdvCraftingCPULogicAccessor la) {
                             var job = la.eap$getAdvJob();
                             if (job instanceof AdvExecutingCraftingJobAccessor ja) {
-                                return (Map<IPatternDetails, AdvExecutingCraftingJobTaskProgressAccessor>) (Map<?, ?>) ja.eap$getAdvTasks();
+                                return ja.eap$getAdvTasks();
                             }
                         }
                         return null;

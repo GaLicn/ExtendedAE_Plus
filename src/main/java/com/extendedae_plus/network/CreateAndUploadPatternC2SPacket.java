@@ -129,7 +129,10 @@ public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 				player
 			);
 			if (pattern.isEmpty()) {
-				refundBlankPattern(player, grid);
+				// 网络拒绝回存时，把空白样板退还给玩家。
+				if (!refundBlankPattern(player, grid)) {
+					player.getInventory().placeItemBackInInventory(AEItems.BLANK_PATTERN.stack());
+				}
 				player.displayClientMessage(Component.translatable("message.extendedae_plus.pattern_creation_failed"), false);
 				return;
 			}
@@ -163,17 +166,17 @@ public class CreateAndUploadPatternC2SPacket implements CustomPacketPayload {
 		return extracted > 0;
 	}
 
-	private static void refundBlankPattern(ServerPlayer player, IGrid grid) {
+	private static boolean refundBlankPattern(ServerPlayer player, IGrid grid) {
 		AEItemKey blankPatternKey = AEItemKey.of(AEItems.BLANK_PATTERN.stack());
 		IEnergyService energy = grid.getEnergyService();
 		MEStorage storage = grid.getStorageService().getInventory();
-		StorageHelper.poweredInsert(
+		return StorageHelper.poweredInsert(
 			energy,
 			storage,
 			blankPatternKey,
 			1,
 			new PlayerSource(player)
-		);
+		) > 0;
 	}
 
 	private static ItemStack createPattern(

@@ -3,6 +3,7 @@ package com.extendedae_plus;
 import appeng.api.client.StorageCellModels;
 import appeng.api.storage.StorageCells;
 import appeng.block.AEBaseEntityBlock;
+import appeng.blockentity.AEBaseBlockEntity;
 import appeng.blockentity.crafting.CraftingBlockEntity;
 import appeng.menu.locator.MenuLocators;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
@@ -28,7 +29,6 @@ import com.extendedae_plus.init.ModCreativeTabs;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.init.ModMenuTypes;
 import com.extendedae_plus.init.ModNetwork;
-import com.extendedae_plus.init.ModRecipeSerializers;
 import com.extendedae_plus.init.UpgradeCards;
 import com.extendedae_plus.menu.locator.CuriosItemLocator;
 import com.extendedae_plus.server.JeiSyncManager;
@@ -80,7 +80,6 @@ public class ExtendedAEPlus {
         ModBlockEntities.BLOCK_ENTITY_TYPES.register(modEventBus);
         ModCreativeTabs.TABS.register(modEventBus);
         ModMenuTypes.MENUS.register(modEventBus);
-        ModRecipeSerializers.SERIALIZERS.register(modEventBus);
 
         EAPComponents.DR.register(modEventBus);
         NeoForge.EVENT_BUS.register(this);
@@ -240,6 +239,13 @@ public class ExtendedAEPlus {
                     null,
                     null
             );
+
+            AEBaseBlockEntity.registerBlockEntityItem(
+                    ModBlockEntities.CRYSTAL_ASSEMBLER_PLUS_BE.get(),
+                    ModItems.CRYSTAL_ASSEMBLER_PLUS.get());
+            AEBaseBlockEntity.registerBlockEntityItem(
+                    ModBlockEntities.CIRCUIT_CUTTER_PLUS_BE.get(),
+                    ModItems.CIRCUIT_CUTTER_PLUS.get());
 
             ((AEBaseEntityBlock) ModBlocks.MIRROR_PATTERN_PROVIDER_BLOCK.get()).setBlockEntity(
                     MirrorPatternProviderBlockEntity.class,

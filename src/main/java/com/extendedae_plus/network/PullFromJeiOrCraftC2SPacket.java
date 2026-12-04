@@ -27,6 +27,8 @@ import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public class PullFromJeiOrCraftC2SPacket implements CustomPacketPayload {
+    private static final AEItemKey EMPTY_BUCKET = AEItemKey.of(Items.BUCKET);
+
     public static final Type<PullFromJeiOrCraftC2SPacket> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(ExtendedAEPlus.MODID, "pull_from_jei_or_craft"));
 
@@ -56,12 +58,11 @@ public class PullFromJeiOrCraftC2SPacket implements CustomPacketPayload {
             IGrid grid = WirelessTerminalLocator.getConnectedGrid(player, located);
             if (grid == null) return;
 
-            if (what instanceof AEFluidKey fluidKey && fluidKey.getFluid().getBucket() != Items.AIR) {
-                pullFluidBucket(player, located, grid, fluidKey);
+            if (what instanceof AEFluidKey fluidKey) {
+                pullFluidOrCraft(player, located, grid, fluidKey);
                 return;
             }
 
-            // 物品：优先从 ME 网络提取一格到背包；背包已满时维持既有行为直接放弃。
             if (what instanceof AEItemKey itemKey) {
                 var inv = player.getInventory();
                 int free = inv.getFreeSlot();
@@ -71,88 +72,80 @@ public class PullFromJeiOrCraftC2SPacket implements CustomPacketPayload {
                 IEnergyService energy = grid.getEnergyService();
                 MEStorage storage = grid.getStorageService().getInventory();
 
-                AEItemKey extractedKey = itemKey;
                 long extracted = StorageHelper.poweredExtraction(energy, storage, itemKey, targetMax, new PlayerSource(player));
-                if (extracted <= 0) {
-                    // 精确键无库存时按主键回退：JEI 条目与网络内变体可能只差数据组件。
-                    extractedKey = findVariantByPrimaryKey(storage, itemKey);
-                    if (extractedKey != null) {
-                        extracted = StorageHelper.poweredExtraction(energy, storage, extractedKey, targetMax, new PlayerSource(player));
-                    }
-                }
                 if (extracted > 0) {
-                    inv.setItem(free, extractedKey.toStack((int) extracted));
-                    finishPull(player, located, extracted);
+                    inv.setItem(free, itemKey.toStack((int) extracted));
+                    WirelessTerminalLocator.useTerminalPower(player, located, Math.max(0.5, extracted * 0.05));
+                    located.commit();
+                    player.containerMenu.broadcastChanges();
                     return;
                 }
             }
 
-            openCrafting(player, located, grid, what);
+            openCraftMenu(player, located, grid, what);
         });
     }
 
-    private static void pullFluidBucket(ServerPlayer player, LocatedTerminal located, IGrid grid, AEFluidKey fluid) {
-        int bucketAmount = AEFluidKey.AMOUNT_BUCKET;
-        ItemStack filledBucket = FluidUtil.getFilledBucket(fluid.toStack(bucketAmount));
-        if (filledBucket.isEmpty()) {
-            openCrafting(player, located, grid, fluid);
-            return;
-        }
-
-        var inv = player.getInventory();
-        if (inv.getFreeSlot() == -1 && inv.getSlotWithRemainingSpace(filledBucket) == -1) return;
-
-        var storage = grid.getStorageService().getInventory();
-        var energy = grid.getEnergyService();
+    private static void pullFluidOrCraft(ServerPlayer player, LocatedTerminal located, IGrid grid, AEFluidKey fluidKey) {
+        int amount = AEFluidKey.AMOUNT_BUCKET;
+        var fluid = fluidKey.toStack(amount);
+        ItemStack filledBucket = FluidUtil.getFilledBucket(fluid);
+        MEStorage storage = grid.getStorageService().getInventory();
         var source = new PlayerSource(player);
-        if (storage.extract(fluid, bucketAmount, Actionable.SIMULATE, source) < bucketAmount) {
-            openCrafting(player, located, grid, fluid);
+
+        if (filledBucket.getCount() != 1 || filledBucket.is(Items.BUCKET)
+                || (!fluid.getComponents().isEmpty()
+                        && FluidUtil.getFluidContained(filledBucket).filter(fluidKey::matches).isEmpty())
+                || storage.extract(fluidKey, amount, Actionable.SIMULATE, source) != amount) {
+            openCraftMenu(player, located, grid, fluidKey);
             return;
         }
 
-        var emptyBucket = AEItemKey.of(Items.BUCKET);
-        if (storage.extract(emptyBucket, 1, Actionable.SIMULATE, source) == 0) {
-            // 下单与提取使用相同的空桶键，确保样板产出的桶可用。
-            if (grid.getCraftingService().isCraftable(emptyBucket)) {
-                openCraftAmount(player, located, emptyBucket);
+        var inventory = player.getInventory();
+        if (inventory.getFreeSlot() == -1 && inventory.getSlotWithRemainingSpace(filledBucket) == -1) return;
+
+        if (storage.extract(EMPTY_BUCKET, 1, Actionable.SIMULATE, source) == 0) {
+            // 下单使用与提取相同的空桶键。
+            if (grid.getCraftingService().isCraftable(EMPTY_BUCKET)) {
+                openCraftAmount(player, located, EMPTY_BUCKET);
             }
             return;
         }
 
-        // 和 AE2 终端一样消耗 ME 中的空桶，并用带电提取装满一桶流体。
-        if (StorageHelper.poweredExtraction(energy, storage, fluid, bucketAmount, source, Actionable.SIMULATE) < bucketAmount) {
+        IEnergyService energy = grid.getEnergyService();
+        if (StorageHelper.poweredExtraction(energy, storage, fluidKey, amount, source, Actionable.SIMULATE) != amount) {
             return;
         }
-        if (storage.extract(emptyBucket, 1, Actionable.MODULATE, source) == 0) return;
+        if (StorageHelper.poweredExtraction(energy, storage, EMPTY_BUCKET, 1, source) != 1) return;
 
-        long extracted = StorageHelper.poweredExtraction(energy, storage, fluid, bucketAmount, source);
-        if (extracted < bucketAmount) {
-            // 实际提取与模拟不一致时退回流体和空桶，避免发放未装满的桶。
+        // 空桶消耗能量后再次确认能装满，提取失败时退回空桶和已取出的流体。
+        long extracted = 0;
+        if (StorageHelper.poweredExtraction(energy, storage, fluidKey, amount, source, Actionable.SIMULATE) == amount) {
+            extracted = StorageHelper.poweredExtraction(energy, storage, fluidKey, amount, source);
+        }
+        if (extracted != amount) {
             if (extracted > 0) {
-                long returned = storage.insert(fluid, extracted, Actionable.MODULATE, source);
-                if (returned < extracted) {
-                    ExtendedAEPlus.LOGGER.warn("Could not return {} mB of {} after filling a bucket failed",
-                            extracted - returned, fluid);
+                long restored = storage.insert(fluidKey, extracted, Actionable.MODULATE, source);
+                if (restored != extracted) {
+                    ExtendedAEPlus.LOGGER.warn("Could not restore {} mB of {} after a partial JEI fluid extraction",
+                            extracted - restored, fluidKey);
                 }
             }
-            if (storage.insert(emptyBucket, 1, Actionable.MODULATE, source) == 0) {
-                inv.placeItemBackInInventory(emptyBucket.toStack(1));
+            if (storage.insert(EMPTY_BUCKET, 1, Actionable.MODULATE, source) == 0) {
+                inventory.placeItemBackInInventory(EMPTY_BUCKET.toStack(1));
+                player.containerMenu.broadcastChanges();
             }
             return;
         }
 
-        inv.placeItemBackInInventory(filledBucket);
-        FluidSoundHelper.playFillSound(player, fluid);
-        finishPull(player, located, 1);
-    }
-
-    private static void finishPull(ServerPlayer player, LocatedTerminal located, long itemCount) {
-        WirelessTerminalLocator.useTerminalPower(player, located, Math.max(0.5, itemCount * 0.05));
+        inventory.placeItemBackInInventory(filledBucket);
+        FluidSoundHelper.playFillSound(player, fluidKey);
+        WirelessTerminalLocator.useTerminalPower(player, located, 0.5);
         located.commit();
         player.containerMenu.broadcastChanges();
     }
 
-    private static void openCrafting(ServerPlayer player, LocatedTerminal located, IGrid grid, AEKey what) {
+    private static void openCraftMenu(ServerPlayer player, LocatedTerminal located, IGrid grid, AEKey what) {
         AEKey craftable = CraftableKeyResolver.resolve(grid.getCraftingService(), what);
         if (craftable != null) {
             openCraftAmount(player, located, craftable);
@@ -164,25 +157,6 @@ public class PullFromJeiOrCraftC2SPacket implements CustomPacketPayload {
         if (locator != null) {
             CraftAmountMenu.open(player, locator, craftable, 1);
         }
-    }
-
-    /**
-     * 精确键无库存时，按主键在网络中找同类变体（数据组件不同的同种物品），优先取存量最多的一格。
-     */
-    private static AEItemKey findVariantByPrimaryKey(MEStorage storage, AEItemKey what) {
-        Object primaryKey = what.getPrimaryKey();
-        AEItemKey best = null;
-        long bestAmount = 0;
-        for (var entry : storage.getAvailableStacks()) {
-            if (!(entry.getKey() instanceof AEItemKey candidate) || candidate.equals(what)) continue;
-            if (!primaryKey.equals(candidate.getPrimaryKey())) continue;
-            long amount = entry.getLongValue();
-            if (amount > bestAmount) {
-                bestAmount = amount;
-                best = candidate;
-            }
-        }
-        return best;
     }
 
     @Override

@@ -6,6 +6,7 @@ import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingService;
 
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -13,6 +14,21 @@ import java.util.function.Function;
  * 用于处理不同MOD的CPU虚拟完成逻辑
  */
 public class VirtualCraftingHelper {
+    private record Dispatch(ICraftingCPU cpu, IPatternDetails task, long copies) {}
+
+    private static final ThreadLocal<Dispatch> CURRENT_DISPATCH = new ThreadLocal<>();
+
+    /** 将本次推送与发起它的 CPU 绑定，嵌套的机器回调结束后恢复外层派发。 */
+    public static boolean withDispatch(ICraftingCPU cpu, IPatternDetails task, long copies, BooleanSupplier action) {
+        var previous = CURRENT_DISPATCH.get();
+        CURRENT_DISPATCH.set(new Dispatch(cpu, task, copies));
+        try {
+            return action.getAsBoolean();
+        } finally {
+            if (previous == null) CURRENT_DISPATCH.remove();
+            else CURRENT_DISPATCH.set(previous);
+        }
+    }
 
     /**
      * 检查是否应该取消整个任务
@@ -26,11 +42,16 @@ public class VirtualCraftingHelper {
             Map<IPatternDetails, T> tasks,
             T matchedProgress,
             Function<T, Long> valueExtractor) {
+        return shouldFinishAfterDispatch(tasks, matchedProgress, 1, valueExtractor);
+    }
+
+    private static <T> boolean shouldFinishAfterDispatch(Map<IPatternDetails, T> tasks, T matchedProgress,
+            long copies, Function<T, Long> valueExtractor) {
         if (matchedProgress == null) {
             return false;
         }
         long matchedValue = valueExtractor.apply(matchedProgress);
-        if (matchedValue > 1) {
+        if (matchedValue > copies) {
             return false;
         }
 
@@ -42,7 +63,7 @@ public class VirtualCraftingHelper {
 
             long remaining = valueExtractor.apply(taskProgress);
             if (taskProgress == matchedProgress) {
-                remaining -= 1;
+                remaining -= copies;
             }
 
             if (remaining > 0) {
@@ -151,6 +172,19 @@ public class VirtualCraftingHelper {
             IManagedGridNode mainNode,
             IPatternDetails patternDetails,
             VirtualCompletionHandler<T, P> handler) {
+
+        var dispatch = CURRENT_DISPATCH.get();
+        if (dispatch != null) {
+            if (handler.isValidCPU(dispatch.cpu())) {
+                T cpu = (T) dispatch.cpu();
+                var tasks = handler.getTasks(cpu);
+                if (tasks != null && shouldFinishAfterDispatch(tasks, tasks.get(dispatch.task()), dispatch.copies(),
+                        handler::getProgressValue)) {
+                    handler.finishJob(cpu);
+                }
+            }
+            return;
+        }
 
         ICraftingService craftingService = getCraftingService(mainNode);
         if (craftingService == null) {

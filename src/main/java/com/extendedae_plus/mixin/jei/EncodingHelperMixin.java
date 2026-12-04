@@ -23,10 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Mixin(EncodingHelper.class)
 public class EncodingHelperMixin {
-    // 仅在使用 JEI 书签时为共用的样板编码逻辑添加原料优先级。
+    // getIngredientPriorities 由 AE2 的 EMI / JEI 集成共用；本注入仅在 JEI 专属集成启用时读取书签。
     @Inject(method = "getIngredientPriorities", at = @At("TAIL"), cancellable = true, remap = false)
     private static void epp$addJeiIngredientPriorities(MEStorageMenu menu, Comparator<GridInventoryEntry> comparator, CallbackInfoReturnable<Map<AEKey, Integer>> cir) {
-        if (!ModCheckUtils.useJeiBookmarks()) {
+        if (!ModCheckUtils.isJeiIntegrationEnabled()) {
             return;
         }
         Map<AEKey, Integer> result = cir.getReturnValue();

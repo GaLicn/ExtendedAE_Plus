@@ -1,7 +1,10 @@
 package com.extendedae_plus.compat.jei;
 
+import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkListAccessor;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkOverlayAccessor;
+import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.IIngredientHelper;
@@ -18,6 +21,7 @@ import mezz.jei.gui.overlay.IngredientListOverlay;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.elements.IElement;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import java.util.Collections;
@@ -31,16 +35,16 @@ public final class JeiRuntimeCompat {
 	private JeiRuntimeCompat() {}
 
 	public static void setRuntime(IJeiRuntime jeiRuntime) {
-		runtime = jeiRuntime;
+		runtime = ModCheckUtils.isJeiIntegrationEnabled() ? jeiRuntime : null;
 	}
 
 	public static IJeiRuntime getRuntime() {
-		return runtime;
+		return ModCheckUtils.isJeiIntegrationEnabled() ? runtime : null;
 	}
 
 	/** 根据 JEI 实际注册的配方对象统一解析分类标题，不依赖具体模组实现。 */
 	public static String getRecipeCategorySearchKey(Object recipe) {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null || recipe == null) {
 			return null;
 		}
@@ -81,20 +85,16 @@ public final class JeiRuntimeCompat {
 	}
 
 	public static Optional<ITypedIngredient<?>> getIngredientUnderMouse() {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null) {
 			return Optional.empty();
 		}
-		Optional<ITypedIngredient<?>> ingredient = jeiRuntime.getIngredientListOverlay().getIngredientUnderMouse();
-		if (ingredient.isPresent()) {
-			return ingredient;
-		}
-		ingredient = jeiRuntime.getBookmarkOverlay().getIngredientUnderMouse();
-		return ingredient.isPresent() ? ingredient : getRecipeIngredientUnderMouse(jeiRuntime);
+		return getOverlayIngredientUnderMouse(jeiRuntime)
+			.or(() -> getRecipeIngredientUnderMouse(jeiRuntime));
 	}
 
 	public static Optional<ITypedIngredient<?>> getIngredientUnderMouse(double mouseX, double mouseY) {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null) {
 			return Optional.empty();
 		}
@@ -104,6 +104,11 @@ public final class JeiRuntimeCompat {
 		}
 		ingredient = getIngredientUnderMouse(jeiRuntime.getBookmarkOverlay(), mouseX, mouseY);
 		return ingredient.isPresent() ? ingredient : getRecipeIngredientUnderMouse(jeiRuntime);
+	}
+
+	private static Optional<ITypedIngredient<?>> getOverlayIngredientUnderMouse(IJeiRuntime jeiRuntime) {
+		return jeiRuntime.getIngredientListOverlay().getIngredientUnderMouse()
+			.or(() -> jeiRuntime.getBookmarkOverlay().getIngredientUnderMouse());
 	}
 
 	private static Optional<ITypedIngredient<?>> getRecipeIngredientUnderMouse(IJeiRuntime jeiRuntime) {
@@ -119,25 +124,39 @@ public final class JeiRuntimeCompat {
 	}
 
 	public static boolean isCheatModeEnabled() {
-		return Internal.getClientToggleState().isCheatItemsEnabled();
+		return getRuntime() != null && Internal.getClientToggleState().isCheatItemsEnabled();
 	}
 
 	public static String getTypedIngredientDisplayName(Object typed) {
-		if (!(typed instanceof ITypedIngredient<?> typedIngredient)) {
+		if (getRuntime() == null || !(typed instanceof ITypedIngredient<?> typedIngredient)) {
 			return "";
 		}
 		return getTypedIngredientDisplayName(typedIngredient);
 	}
 
 	public static Object getTypedIngredientValue(Object typed) {
-		if (typed instanceof ITypedIngredient<?> typedIngredient) {
+		if (getRuntime() != null && typed instanceof ITypedIngredient<?> typedIngredient) {
 			return typedIngredient.getIngredient();
 		}
 		return null;
 	}
 
+	public static GenericStack toGenericStack(ITypedIngredient<?> typed) {
+		Object ingredient = typed.getIngredient();
+		if (ingredient instanceof ItemStack stack && !stack.isEmpty()) {
+			return GenericStack.fromItemStack(stack);
+		}
+		if (ingredient instanceof FluidStack stack && !stack.isEmpty()) {
+			return GenericStack.fromFluidStack(stack);
+		}
+		if (ModList.get().isLoaded("appmek") && ModList.get().isLoaded("mekanism")) {
+			return AppliedMekanisticsCompat.fromJeiIngredient(ingredient);
+		}
+		return null;
+	}
+
 	private static <T> String getTypedIngredientDisplayName(ITypedIngredient<T> typed) {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null) {
 			return "";
 		}
@@ -150,7 +169,7 @@ public final class JeiRuntimeCompat {
 	}
 
 	public static List<ITypedIngredient<?>> getBookmarkList() {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (!(jeiRuntime != null && jeiRuntime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
 			return Collections.emptyList();
 		}
@@ -160,25 +179,25 @@ public final class JeiRuntimeCompat {
 	}
 
 	public static void addBookmark(ItemStack stack) {
-		if (stack != null && !stack.isEmpty()) {
+		if (ModCheckUtils.isJeiIntegrationEnabled() && stack != null && !stack.isEmpty()) {
 			addBookmarkInternal(VanillaTypes.ITEM_STACK, stack);
 		}
 	}
 
 	public static void addBookmark(FluidStack stack) {
-		if (stack != null && !stack.isEmpty()) {
+		if (ModCheckUtils.isJeiIntegrationEnabled() && stack != null && !stack.isEmpty()) {
 			addBookmarkInternal(NeoForgeTypes.FLUID_STACK, stack);
 		}
 	}
 
 	public static void addBookmark(Object chemicalStack) {
-		if (chemicalStack != null) {
+		if (ModCheckUtils.isJeiIntegrationEnabled() && chemicalStack != null) {
 			addBookmarkUnchecked(chemicalStack);
 		}
 	}
 
 	private static <T> void addBookmarkInternal(IIngredientType<T> type, T ingredient) {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null || !(jeiRuntime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
 			return;
 		}
@@ -189,7 +208,7 @@ public final class JeiRuntimeCompat {
 	}
 
 	private static void addBookmarkUnchecked(Object ingredient) {
-		IJeiRuntime jeiRuntime = runtime;
+		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null || !(jeiRuntime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
 			return;
 		}

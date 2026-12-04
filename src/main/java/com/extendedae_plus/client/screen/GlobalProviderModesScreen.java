@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -75,7 +76,7 @@ public class GlobalProviderModesScreen extends AbstractContainerScreen<NetworkPa
                         this.menu.getBlockEntityPos()
                 ))));
 
-        addRenderableWidget(new AEStyleButton(row1X + (BTN_W + BTN_SPACING) * 2, row1Y, BTN_W, BTN_H,
+        var doublingToggle = addRenderableWidget(new AEStyleButton(row1X + (BTN_W + BTN_SPACING) * 2, row1Y, BTN_W, BTN_H,
                 Component.translatable("gui.extendedae_plus.global.toggle_smart_doubling"), b ->
                 PacketDistributor.sendToServer(new GlobalToggleProviderModesC2SPacket(
                         GlobalToggleProviderModesC2SPacket.Operation.NOOP,
@@ -83,12 +84,13 @@ public class GlobalProviderModesScreen extends AbstractContainerScreen<NetworkPa
                         GlobalToggleProviderModesC2SPacket.Operation.TOGGLE,
                         this.menu.getBlockEntityPos()
                 ))));
+        doublingToggle.setTooltip(Tooltip.create(Component.translatable("gui.extendedae_plus.global.doubling_mode_hint")));
 
         // 第二行：全开/全关按钮，居中
         int totalW2 = BTN_W * 2 + BTN_SPACING;
         int row2X = centerX - totalW2 / 2;
 
-        addRenderableWidget(new AEStyleButton(row2X, row2Y, BTN_W, BTN_H,
+        var allOn = addRenderableWidget(new AEStyleButton(row2X, row2Y, BTN_W, BTN_H,
                 Component.translatable("gui.extendedae_plus.global.all_on"), b ->
                 PacketDistributor.sendToServer(new GlobalToggleProviderModesC2SPacket(
                         GlobalToggleProviderModesC2SPacket.Operation.SET_TRUE,
@@ -96,6 +98,7 @@ public class GlobalProviderModesScreen extends AbstractContainerScreen<NetworkPa
                         GlobalToggleProviderModesC2SPacket.Operation.SET_TRUE,
                         this.menu.getBlockEntityPos()
                 ))));
+        allOn.setTooltip(Tooltip.create(Component.translatable("gui.extendedae_plus.global.doubling_mode_hint")));
 
         addRenderableWidget(new AEStyleButton(row2X + BTN_W + BTN_SPACING, row2Y, BTN_W, BTN_H,
                 Component.translatable("gui.extendedae_plus.global.all_off"), b ->
