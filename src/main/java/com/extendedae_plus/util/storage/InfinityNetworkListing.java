@@ -6,7 +6,6 @@ import appeng.api.storage.MEStorage;
 import appeng.me.cells.BasicCellInventory;
 import appeng.me.storage.DriveWatcher;
 import com.extendedae_plus.api.storage.InfinityBigIntegerCellInventory;
-import com.extendedae_plus.api.storage.InfinityCellView;
 import com.extendedae_plus.mixin.ae2.accessor.MEInventoryHandlerAccessor;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMaps;
@@ -253,17 +252,13 @@ public final class InfinityNetworkListing {
         }
 
         static MEStorage delegate(MEStorage storage) {
-            if (storage instanceof DriveWatcher drive
-                    && (drive.getClass() == DriveWatcher.class || drive instanceof InfinityCellView)) {
+            if (storage instanceof DriveWatcher drive && drive.getClass() == DriveWatcher.class) {
                 return drive.getCell();
             }
             return storage;
         }
 
         boolean unfiltered() {
-            if (storage instanceof InfinityCellView view) {
-                return view.eap$hasUnfilteredCellListing();
-            }
             return !(storage instanceof DriveWatcher drive)
                     || !((MEInventoryHandlerAccessor) drive).eap$filtersAvailableContents();
         }

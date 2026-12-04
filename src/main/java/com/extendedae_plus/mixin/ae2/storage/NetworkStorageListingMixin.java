@@ -23,21 +23,11 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
     @Shadow @Final private NavigableMap<Integer, List<MEStorage>> priorityInventory;
     @Shadow private boolean mountsInUse;
     @Unique private volatile boolean eap$mountsChanged = true;
-    @Unique private Boolean eap$hasCell;
     @Unique private InfinityNetworkListing eap$cellListing;
 
     @Inject(method = {"mount", "unmount"}, at = @At("RETURN"))
     private void eap$onMountChange(CallbackInfo ci) {
-        eap$hasCell = null;
         eap$invalidateCellListing();
-    }
-
-    @Override
-    public boolean eap$hasInfinityCell() {
-        if (eap$hasCell == null) {
-            eap$hasCell = InfinityNetworkListing.containsCell(priorityInventory.values());
-        }
-        return eap$hasCell;
     }
 
     @Override
@@ -53,7 +43,8 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
             return null;
         }
         if (eap$mountsChanged) {
-            eap$cellListing = eap$hasInfinityCell() ? InfinityNetworkListing.create(priorityInventory.values()) : null;
+            eap$cellListing = InfinityNetworkListing.containsCell(priorityInventory.values())
+                    ? InfinityNetworkListing.create(priorityInventory.values()) : null;
             eap$mountsChanged = false;
         }
         if (eap$cellListing != null) {
