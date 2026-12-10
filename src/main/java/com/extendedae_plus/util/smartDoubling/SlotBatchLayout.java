@@ -12,7 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
-import java.util.function.IntUnaryOperator;
+import java.util.function.LongUnaryOperator;
 import java.util.function.ObjLongConsumer;
 
 /** 根据各槽的真实可插入量分配整批输入，每个物理槽至多分给一种材料。 */
@@ -30,12 +30,12 @@ final class SlotBatchLayout implements MachineInputStorage {
     interface Slots {
         int size();
 
-        void probeSlot(int slot, AEKey[] keys, int[] limits, int[] accepted);
+        void probeSlot(int slot, AEKey[] keys, long[] limits, long[] accepted);
 
-        int insert(int slot, AEKey key, int amount, boolean simulate);
+        long insert(int slot, AEKey key, long amount, boolean simulate);
     }
 
-    record Placement(int slot, AEKey key, int amount) {}
+    record Placement(int slot, AEKey key, long amount) {}
 
     static Slots genericSlots(GenericInternalInventory inventory) {
         return new Slots() {
@@ -45,19 +45,19 @@ final class SlotBatchLayout implements MachineInputStorage {
             }
 
             @Override
-            public void probeSlot(int slot, AEKey[] keys, int[] limits, int[] accepted) {
+            public void probeSlot(int slot, AEKey[] keys, long[] limits, long[] accepted) {
                 var current = inventory.getKey(slot);
                 long storedAmount = inventory.getAmount(slot);
                 for (int i = 0; i < keys.length; i++) {
                     var key = keys[i];
                     if (current != null && !current.equals(key)) continue;
-                    int offer = Math.clamp(inventory.getMaxAmount(key) - storedAmount, 0, limits[i]);
+                    long offer = Math.clamp(inventory.getMaxAmount(key) - storedAmount, 0, limits[i]);
                     accepted[i] = probe(amount -> insert(slot, key, amount, true), offer);
                 }
             }
 
             @Override
-            public int insert(int slot, AEKey key, int amount, boolean simulate) {
+            public long insert(int slot, AEKey key, long amount, boolean simulate) {
                 if (slot >= inventory.size()) return 0;
                 return Math.clamp(inventory.insert(slot, key, amount, Actionable.ofSimulate(simulate)), 0, amount);
             }
@@ -119,26 +119,26 @@ final class SlotBatchLayout implements MachineInputStorage {
     static void commit(Slots storage, List<Placement> placements, BooleanSupplier targetPresent,
             ObjLongConsumer<AEKey> remainder) {
         for (var placement : placements) {
-            int inserted = targetPresent.getAsBoolean() ? storage.insert(placement.slot, placement.key, placement.amount, false) : 0;
+            long inserted = targetPresent.getAsBoolean() ? storage.insert(placement.slot, placement.key, placement.amount, false) : 0;
             if (inserted < placement.amount) remainder.accept(placement.key, placement.amount - inserted);
         }
     }
 
     /** 部分机器整笔拒绝超出单次上限的请求，先以单个单位核对权限，再查找可接收量。 */
-    static int probe(IntUnaryOperator simulate, int amount) {
+    static long probe(LongUnaryOperator simulate, long amount) {
         if (amount <= 0) return 0;
-        int inserted = simulate.applyAsInt(amount);
+        long inserted = simulate.applyAsLong(amount);
         if (inserted > 0 || amount == 1) {
             return inserted;
         }
-        if (simulate.applyAsInt(1) == 0) {
+        if (simulate.applyAsLong(1) == 0) {
             return 0;
         }
-        int low = 1;
-        int high = amount;
+        long low = 1;
+        long high = amount;
         while (high - low > 1) {
-            int middle = low + (high - low) / 2;
-            int result = simulate.applyAsInt(middle);
+            long middle = low + (high - low) / 2;
+            long result = simulate.applyAsLong(middle);
             if (result == middle) {
                 low = middle;
             } else if (result == 0) {
@@ -150,7 +150,11 @@ final class SlotBatchLayout implements MachineInputStorage {
         return low;
     }
 
-    private record Slot(int index, int[] capacities, int alternatives) {}
+    private static long saturatingAdd(long left, long right) {
+        return left + Math.min(right, Long.MAX_VALUE - left);
+    }
+
+    private record Slot(int index, long[] capacities, int alternatives) {}
 
     private static final class Snapshot {
         private static final int MAX_SEARCH_SLOTS = 18;
@@ -165,7 +169,7 @@ final class SlotBatchLayout implements MachineInputStorage {
         private int sharedStart;
         private boolean uniformShared;
         private long[] sharedCapacity;
-        private int[] sharedMaximum;
+        private long[] sharedMaximum;
         private long totalCapacity;
         private long totalUnits;
         private long solvedCopies;
@@ -177,15 +181,15 @@ final class SlotBatchLayout implements MachineInputStorage {
             units = new long[keys.length];
             capacity = new long[keys.length];
             dedicatedCapacity = new long[keys.length];
-            int[] probeLimits = new int[keys.length];
+            long[] probeLimits = new long[keys.length];
             for (int i = 0; i < keys.length; i++) {
                 units[i] = materials.get(keys[i]);
                 if (units[i] <= 0) {
                     return;
                 }
-                totalUnits += Math.min(units[i], Long.MAX_VALUE - totalUnits);
-                probeLimits[i] = units[i] > Integer.MAX_VALUE / requested
-                        ? Integer.MAX_VALUE : (int) (units[i] * requested);
+                totalUnits = saturatingAdd(totalUnits, units[i]);
+                probeLimits[i] = units[i] > Long.MAX_VALUE / requested
+                        ? Long.MAX_VALUE : units[i] * requested;
             }
             boolean singleMaterial = keys.length == 1;
             long singleRequest = Long.MAX_VALUE;
@@ -194,17 +198,17 @@ final class SlotBatchLayout implements MachineInputStorage {
             }
             int count = storage.size();
             long nextCheck = 16;
-            int[] capacities = null;
+            long[] capacities = null;
             for (int index = 0; index < count; index++) {
-                if (capacities == null) capacities = new int[keys.length];
+                if (capacities == null) capacities = new long[keys.length];
                 storage.probeSlot(index, keys, probeLimits, capacities);
                 int alternatives = 0;
-                int maximum = 0;
+                long maximum = 0;
                 int lastKey = 0;
                 for (int i = 0; i < keys.length; i++) {
-                    int accepted = capacities[i];
+                    long accepted = capacities[i];
                     if (accepted > 0) {
-                        capacity[i] += accepted;
+                        capacity[i] = saturatingAdd(capacity[i], accepted);
                         maximum = Math.max(maximum, accepted);
                         alternatives++;
                         lastKey = i;
@@ -212,10 +216,10 @@ final class SlotBatchLayout implements MachineInputStorage {
                 }
                 // 没有可插入容量的槽位无需保留探测数组。
                 if (alternatives == 0) continue;
-                if (alternatives == 1) dedicatedCapacity[lastKey] += maximum;
+                if (alternatives == 1) dedicatedCapacity[lastKey] = saturatingAdd(dedicatedCapacity[lastKey], maximum);
                 slots.add(new Slot(index, capacities, alternatives));
                 capacities = null;
-                totalCapacity += maximum;
+                totalCapacity = saturatingAdd(totalCapacity, maximum);
                 if (singleMaterial) {
                     if (capacity[0] >= singleRequest) break;
                 } else if (slots.size() == nextCheck) {
@@ -241,14 +245,14 @@ final class SlotBatchLayout implements MachineInputStorage {
             }
             uniformShared = true;
             sharedCapacity = new long[keys.length];
-            sharedMaximum = new int[keys.length];
+            sharedMaximum = new long[keys.length];
             for (int i = sharedStart; i < slots.size(); i++) {
-                int[] capacities = slots.get(i).capacities;
+                long[] capacities = slots.get(i).capacities;
                 if (uniformShared && !Arrays.equals(slots.get(sharedStart).capacities, capacities)) {
                     uniformShared = false;
                 }
                 for (int k = 0; k < keys.length; k++) {
-                    sharedCapacity[k] += capacities[k];
+                    sharedCapacity[k] = saturatingAdd(sharedCapacity[k], capacities[k]);
                     sharedMaximum[k] = Math.max(sharedMaximum[k], capacities[k]);
                 }
             }
@@ -262,7 +266,8 @@ final class SlotBatchLayout implements MachineInputStorage {
                 }
                 result = Math.min(result, capacity[i] / units[i]);
             }
-            return totalUnits == 0 ? 0 : Math.min(result, totalCapacity / totalUnits);
+            // 槽位总量可能超过 long 的表示范围，此时仅使用各材料的独立上界。
+            return totalCapacity == Long.MAX_VALUE ? result : Math.min(result, totalCapacity / totalUnits);
         }
 
         boolean findSolution(long copies) {
@@ -302,18 +307,17 @@ final class SlotBatchLayout implements MachineInputStorage {
             }
             if (uniformShared) {
                 // 相同规格的共享槽可直接按每种剩余材料所需的槽数求和，普通箱子不需要搜索槽位排列。
-                long neededSlots = 0;
-                int[] sizes = slots.get(sharedStart).capacities;
+                int availableSlots = slots.size() - sharedStart;
+                long[] sizes = slots.get(sharedStart).capacities;
                 for (int i = 0; i < keys.length; i++) {
                     if (remaining[i] > 0) {
                         if (sizes[i] == 0) {
                             return false;
                         }
-                        neededSlots += 1 + (remaining[i] - 1) / sizes[i];
+                        long needed = 1 + (remaining[i] - 1) / sizes[i];
+                        if (needed > availableSlots) return false;
+                        availableSlots -= (int) needed;
                     }
-                }
-                if (neededSlots > slots.size() - sharedStart) {
-                    return false;
                 }
                 if (output == null) {
                     return true;
@@ -374,7 +378,7 @@ final class SlotBatchLayout implements MachineInputStorage {
         }
 
         private boolean assign(Slot slot, int key, long[] remaining, @Nullable List<Placement> output) {
-            int amount = (int) Math.min(remaining[key], slot.capacities[key]);
+            long amount = Math.min(remaining[key], slot.capacities[key]);
             if (amount == 0) {
                 return false;
             }
@@ -404,7 +408,7 @@ final class SlotBatchLayout implements MachineInputStorage {
                 for (int i = 0; i < owners.length; i++) {
                     int key = owners[i];
                     if (key != -1) {
-                        output.add(new Placement(slots.get(sharedStart + i).index, keys[key], (int) remaining[key]));
+                        output.add(new Placement(slots.get(sharedStart + i).index, keys[key], remaining[key]));
                     }
                 }
             }
@@ -435,7 +439,7 @@ final class SlotBatchLayout implements MachineInputStorage {
             Slot slot = slots.get(index);
             boolean usable = false;
             for (int i = 0; i < keys.length; i++) {
-                int amount = (int) Math.min(remaining[i], slot.capacities[i]);
+                long amount = Math.min(remaining[i], slot.capacities[i]);
                 if (amount == 0) {
                     continue;
                 }

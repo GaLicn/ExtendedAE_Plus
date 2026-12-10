@@ -264,7 +264,7 @@ public final class ProviderBatchTargets {
         }
 
         @Nullable MachineInputStorage.Access access(Materials materials) {
-            return isCurrent() ? MachineInputStorage.find(level, pos, face, materials) : null;
+            return isCurrent() ? MachineInputStorage.find(level, pos, face, entity, materials) : null;
         }
     }
 

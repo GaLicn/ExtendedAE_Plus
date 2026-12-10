@@ -1,8 +1,6 @@
 package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.crafting.IPatternDetails;
-import appeng.api.stacks.AEFluidKey;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.util.smartDoubling.ProcessingBatchData.Materials;
@@ -59,7 +57,7 @@ public final class PendingMachineBatch {
             for (var entry : pending.entrySet()) {
                 var key = entry.getKey();
                 long surplus = entry.getValue() - complete * inputs.amounts().getOrDefault(key, 0L);
-                if (surplus > 0 && (key instanceof AEItemKey || key instanceof AEFluidKey)) {
+                if (surplus > 0 && ProcessingBatchData.supports(key)) {
                     var material = singleMaterials.computeIfAbsent(key, type -> Materials.of(Map.of(type, 1L)));
                     changed |= send(target, material, surplus, pending);
                 }
@@ -124,7 +122,7 @@ public final class PendingMachineBatch {
         for (int i = 0; i < list.size(); i++) {
             var stack = GenericStack.readTag(registries, list.getCompound(i));
             if (stack == null || stack.amount() <= 0
-                    || !(stack.what() instanceof AEItemKey || stack.what() instanceof AEFluidKey)
+                    || !ProcessingBatchData.supports(stack.what())
                     || inputs.putIfAbsent(stack.what(), stack.amount()) != null) return null;
         }
         return new PendingMachineBatch(Materials.of(inputs));

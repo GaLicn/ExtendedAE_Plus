@@ -72,8 +72,8 @@ record FluidBatchLayout(IFluidHandler handler, Map<AEFluidKey, Long> materials) 
         for (var input : order) {
             copies = Math.min(copies, Math.min(input.free, Integer.MAX_VALUE) / input.amount);
             if (copies == 0) return Quote.UNAVAILABLE;
-            int accepted = SlotBatchLayout.probe(amount -> fill(input.key, amount, FluidAction.SIMULATE),
-                    (int) (input.amount * copies));
+            long accepted = SlotBatchLayout.probe(amount -> fill(input.key, (int) amount, FluidAction.SIMULATE),
+                    input.amount * copies);
             copies = Math.min(copies, accepted / input.amount);
             if (copies == 0) return Quote.UNAVAILABLE;
         }
