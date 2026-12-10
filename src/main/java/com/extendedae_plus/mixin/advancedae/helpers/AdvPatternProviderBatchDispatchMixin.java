@@ -102,7 +102,7 @@ public abstract class AdvPatternProviderBatchDispatchMixin implements IMachineBa
     private boolean eap$planBatch(AdvPatternProviderLogic owner, PatternProviderTarget adapter, KeyCounter[] held,
             Operation<Boolean> original, IPatternDetails pattern, KeyCounter[] inputs,
             @Local(ordinal = 0) Direction side, @Share("eapBatch") LocalRef<Dispatch> planned) {
-        var dispatch = ProviderBatchTargets.prepare(host.getBlockEntity(), configManager, side, pattern, held);
+        var dispatch = ProviderBatchTargets.prepare(host.getBlockEntity(), configManager, side, pattern, held, adapter);
         planned.set(dispatch);
         return dispatch == null ? original.call(owner, adapter, held) : dispatch != Dispatch.REJECTED;
     }
@@ -126,7 +126,8 @@ public abstract class AdvPatternProviderBatchDispatchMixin implements IMachineBa
     @Inject(method = "sendStacksOut", at = @At("HEAD"), cancellable = true)
     private void eap$retryMachineBatch(CallbackInfoReturnable<Boolean> cir) {
         if (this.eap$pendingBatch == null || this.sendDirection == null) return;
-        boolean sent = this.eap$pendingBatch.retry(this.host.getBlockEntity(), this.sendDirection, this.sendList);
+        var side = this.sendDirection;
+        boolean sent = this.eap$pendingBatch.retry(this.host.getBlockEntity(), side, this.sendList, () -> findAdapter(side));
         if (this.sendList.isEmpty()) {
             this.sendDirection = null;
             this.eap$pendingBatch = null;

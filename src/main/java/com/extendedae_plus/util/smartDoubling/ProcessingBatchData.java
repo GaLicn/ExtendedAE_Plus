@@ -6,7 +6,6 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
-import com.extendedae_plus.util.ModCheckUtils;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
@@ -45,32 +44,32 @@ public final class ProcessingBatchData {
     }
 
     static boolean supports(AEKey key) {
-        return key instanceof AEItemKey || key instanceof AEFluidKey
-                || (ModCheckUtils.isAppMekLoading() && MekanismBatchSlots.isChemicalKey(key));
+        return key instanceof AEItemKey || key instanceof AEFluidKey || AppliedBatchInput.forKey(key) != null;
     }
 
     record Materials(Map<AEKey, Long> amounts, Map<AEItemKey, Long> items, Map<AEFluidKey, Long> fluids,
-            Map<AEKey, Long> chemicals) {
+            Map<AppliedBatchInput, Map<AEKey, Long>> applied) {
         static Materials of(Map<AEKey, Long> amounts) {
             Map<AEItemKey, Long> items = new LinkedHashMap<>();
             Map<AEFluidKey, Long> fluids = new LinkedHashMap<>();
-            Map<AEKey, Long> chemicals = null;
+            Map<AppliedBatchInput, Map<AEKey, Long>> applied = null;
             for (var entry : amounts.entrySet()) {
                 var key = entry.getKey();
                 long amount = entry.getValue();
                 if (key instanceof AEItemKey item) items.put(item, amount);
                 else if (key instanceof AEFluidKey fluid) fluids.put(fluid, amount);
                 else {
-                    if (chemicals == null) chemicals = new LinkedHashMap<>();
-                    chemicals.put(key, amount);
+                    var input = AppliedBatchInput.forKey(key);
+                    if (applied == null) applied = new LinkedHashMap<>();
+                    applied.computeIfAbsent(input, ignored -> new LinkedHashMap<>()).put(key, amount);
                 }
             }
             return new Materials(Collections.unmodifiableMap(amounts), Collections.unmodifiableMap(items),
-                    Collections.unmodifiableMap(fluids), chemicals == null ? Map.of() : Collections.unmodifiableMap(chemicals));
+                    Collections.unmodifiableMap(fluids), applied == null ? Map.of() : Collections.unmodifiableMap(applied));
         }
 
         Map<AEKey, Long> itemsAndFluids() {
-            if (chemicals.isEmpty()) return amounts;
+            if (applied.isEmpty()) return amounts;
             var combined = new LinkedHashMap<AEKey, Long>(items);
             combined.putAll(fluids);
             return combined;

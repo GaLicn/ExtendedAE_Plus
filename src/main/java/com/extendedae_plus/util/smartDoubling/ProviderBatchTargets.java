@@ -89,7 +89,7 @@ public final class ProviderBatchTargets {
                 best = Math.max(best, 1);
                 continue;
             }
-            var access = target.access(perCraft);
+            var access = target.access(perCraft, () -> findAdapter.apply(side));
             if (access == null) {
                 if (findAdapter.apply(side) != null) {
                     best = Math.max(best, Math.min(1, requested));
@@ -200,7 +200,7 @@ public final class ProviderBatchTargets {
     }
 
     public static @Nullable Dispatch prepare(BlockEntity provider, IConfigManager settings, Direction side,
-            IPatternDetails pattern, KeyCounter[] held) {
+            IPatternDetails pattern, KeyCounter[] held, PatternProviderTarget adapter) {
         if (SmartDoublingMode.get(settings) != SmartDoublingMode.MACHINE_AWARE) {
             return null;
         }
@@ -217,7 +217,7 @@ public final class ProviderBatchTargets {
         }
         var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
         if (target == null) return Dispatch.REJECTED;
-        var access = target.access(expected);
+        var access = target.access(expected, () -> adapter);
         if (access == null) {
             // 同一供应器可同时连接普通库存与 ME 存储。放大批次只派给已核实容量的方向。
             return multiplier > 1 || !target.isCurrent() ? Dispatch.REJECTED : null;
@@ -263,8 +263,8 @@ public final class ProviderBatchTargets {
                     && (entity == null ? level.getBlockState(pos) == state : !entity.isRemoved());
         }
 
-        @Nullable MachineInputStorage.Access access(Materials materials) {
-            return isCurrent() ? MachineInputStorage.find(level, pos, face, entity, materials) : null;
+        @Nullable MachineInputStorage.Access access(Materials materials, Supplier<PatternProviderTarget> adapter) {
+            return isCurrent() ? MachineInputStorage.find(this, materials, adapter) : null;
         }
     }
 

@@ -1,17 +1,14 @@
 package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.stacks.AEKey;
-import com.extendedae_plus.util.smartDoubling.MachineInputStorage.ChemicalAccess;
+import com.extendedae_plus.util.smartDoubling.AppliedBatchInput.Connection;
+import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Target;
 import me.ramidzkh.mekae2.ae2.GenericStackChemicalStorage;
 import me.ramidzkh.mekae2.ae2.MekanismKey;
 import mekanism.api.Action;
 import mekanism.api.chemical.IChemicalHandler;
 import mekanism.common.capabilities.Capabilities;
 import mekanism.common.tile.multiblock.TileEntityDynamicValve;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
 /** 将 Applied Mekanistics 样板的化学品输入映射到目标面公开的化学品罐。 */
@@ -20,11 +17,11 @@ record MekanismBatchSlots(IChemicalHandler handler) implements SlotBatchLayout.S
         return key instanceof MekanismKey;
     }
 
-    static @Nullable ChemicalAccess find(ServerLevel level, BlockPos pos, Direction face, @Nullable BlockEntity entity) {
-        var handler = level.getCapability(Capabilities.CHEMICAL.block(), pos, face);
+    static @Nullable Connection find(Target target) {
+        var handler = target.level().getCapability(Capabilities.CHEMICAL.block(), target.pos(), target.face());
         // 通用库存适配器可能与物品及流体能力共用槽位，交由原生供应器处理。
         if (handler == null || handler instanceof GenericStackChemicalStorage) return null;
-        return new ChemicalAccess(handler, new MekanismBatchSlots(handler), entity instanceof TileEntityDynamicValve);
+        return new Connection(handler, new MekanismBatchSlots(handler), target.entity() instanceof TileEntityDynamicValve);
     }
 
     @Override
