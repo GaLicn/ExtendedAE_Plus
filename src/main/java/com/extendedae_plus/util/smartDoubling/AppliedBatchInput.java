@@ -2,7 +2,6 @@ package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.stacks.AEKey;
 import appeng.helpers.patternprovider.PatternProviderTarget;
-import com.extendedae_plus.compat.AppliedExternalBatchCompat;
 import com.extendedae_plus.compat.AppliedMekanisticsBatchCompat;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Target;
@@ -38,8 +37,9 @@ enum AppliedBatchInput {
         var type = key.getType().getId();
         for (var input : INPUTS) {
             if (input.typeId.equals(type) && (input.keyId == null || input.keyId.equals(key.getId()))
-                    && input.isLoaded()
-                    && (input != CHEMICAL || AppliedMekanisticsBatchCompat.isSupported(key))) {
+                    && ModCheckUtils.isLoaded(input.typeId.getNamespace())
+                    && (input != CHEMICAL || (ModCheckUtils.isAppMekLoading()
+                        && AppliedMekanisticsBatchCompat.isSupported(key)))) {
                 return input;
             }
         }
@@ -47,15 +47,11 @@ enum AppliedBatchInput {
     }
 
     @Nullable Connection connect(Target target, Supplier<PatternProviderTarget> adapter) {
-        // 容量探测、派发与余料重试均从此处取得已通过模组加载检查的输入策略。
-        if (!isLoaded()) return null;
         if (this == CHEMICAL) {
-            return AppliedMekanisticsBatchCompat.find(target.level(), target.pos(), target.face(), target.entity());
+            return ModCheckUtils.isAppMekLoading()
+                    ? AppliedMekanisticsBatchCompat.find(target.level(), target.pos(), target.face(), target.entity())
+                    : null;
         }
-        return AppliedExternalBatchCompat.connect(adapter.get());
-    }
-
-    private boolean isLoaded() {
-        return this == CHEMICAL ? ModCheckUtils.isAppMekLoading() : ModCheckUtils.isLoaded(typeId.getNamespace());
+        return ModCheckUtils.isLoaded(typeId.getNamespace()) ? ExternalBatchSlots.connect(adapter.get()) : null;
     }
 }

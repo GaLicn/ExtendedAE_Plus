@@ -9,6 +9,7 @@ import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
+import com.extendedae_plus.compat.AppliedMekanisticsBatchCompat;
 import com.extendedae_plus.util.ModCheckUtils;
 import org.jetbrains.annotations.Nullable;
 
@@ -129,7 +130,7 @@ public final class PatternScaler {
         if (key instanceof AEItemKey) return 1L;
         if (key instanceof AEFluidKey) return 1000L;
 
-        // Mekanism Chemical 以 mB 计量，与流体一致；按类名判断，不加载可选模组的类型。
-        return "me.ramidzkh.mekae2.ae2.MekanismKey".equals(key.getClass().getName()) ? 1000L : 1L;
+        // Mekanism 化学品以 mB 计量，匹配资源类型前须确认可选模组已加载。
+        return ModCheckUtils.isAppMekLoading() && AppliedMekanisticsBatchCompat.isExactChemicalKey(key) ? 1000L : 1L;
     }
 }

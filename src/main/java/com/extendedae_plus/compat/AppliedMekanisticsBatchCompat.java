@@ -23,6 +23,10 @@ public final class AppliedMekanisticsBatchCompat {
         return key instanceof MekanismKey;
     }
 
+    public static boolean isExactChemicalKey(AEKey key) {
+        return key.getClass() == MekanismKey.class;
+    }
+
     public static @Nullable Connection find(ServerLevel level, BlockPos pos, Direction face,
             @Nullable BlockEntity entity) {
         var handler = level.getCapability(Capabilities.CHEMICAL.block(), pos, face);
