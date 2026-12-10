@@ -16,7 +16,7 @@ import java.util.function.LongUnaryOperator;
 import java.util.function.ObjLongConsumer;
 
 /** 根据各槽的真实可插入量分配整批输入，每个物理槽至多分给一种材料。 */
-final class SlotBatchLayout implements MachineInputStorage {
+public final class SlotBatchLayout implements MachineInputStorage {
     private final Slots storage;
     private final Map<? extends AEKey, Long> materials;
     private @Nullable Snapshot capacitySnapshot;
@@ -27,13 +27,15 @@ final class SlotBatchLayout implements MachineInputStorage {
         this.materials = materials;
     }
 
-    interface Slots {
+    public interface Slots {
         int size();
 
         void probeSlot(int slot, AEKey[] keys, long[] limits, long[] accepted);
 
         long insert(int slot, AEKey key, long amount, boolean simulate);
     }
+
+    public record Connection(Object handler, Slots slots, boolean sharesFluidTank) {}
 
     record Placement(int slot, AEKey key, long amount) {}
 
@@ -125,7 +127,7 @@ final class SlotBatchLayout implements MachineInputStorage {
     }
 
     /** 部分机器整笔拒绝超出单次上限的请求，先以单个单位核对权限，再查找可接收量。 */
-    static long probe(LongUnaryOperator simulate, long amount) {
+    public static long probe(LongUnaryOperator simulate, long amount) {
         if (amount <= 0) return 0;
         long inserted = simulate.applyAsLong(amount);
         if (inserted > 0 || amount == 1) {

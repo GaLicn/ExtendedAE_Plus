@@ -9,6 +9,7 @@ import com.extendedae_plus.mixin.ae2.accessor.GenericStorageAccessor;
 import com.extendedae_plus.util.smartDoubling.ProcessingBatchData.Materials;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Target;
+import com.extendedae_plus.util.smartDoubling.SlotBatchLayout.Connection;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -43,7 +44,7 @@ interface MachineInputStorage {
         var face = target.face();
         // 供应器优先向 ME 存储写入。旁路能力的槽位无法代表该存储的容量或权限。
         if (level.getCapability(AECapabilities.ME_STORAGE, pos, face) != null) return null;
-        List<AppliedBatchInput.Connection> applied = List.of();
+        List<Connection> applied = List.of();
         var appliedInputs = materials.applied().keySet();
         if (!appliedInputs.isEmpty()) {
             // 附属的外部适配器可能将多种能力映射至同一通用库存，混合输入须由原生供应器处理。
@@ -61,7 +62,7 @@ interface MachineInputStorage {
         return items == null && fluids == null && applied.isEmpty() ? null : new Access(items, fluids, applied);
     }
 
-    record Access(@Nullable IItemHandler items, @Nullable IFluidHandler fluids, List<AppliedBatchInput.Connection> applied) {
+    record Access(@Nullable IItemHandler items, @Nullable IFluidHandler fluids, List<Connection> applied) {
         boolean sameHandlers(Access other) {
             if (items != other.items || fluids != other.fluids || applied.size() != other.applied.size()) return false;
             for (int i = 0; i < applied.size(); i++) {
