@@ -1,5 +1,8 @@
 package com.extendedae_plus.mixin.emi;
 
+import appeng.menu.me.items.PatternEncodingTermMenu;
+import com.extendedae_plus.init.ModNetwork;
+import com.extendedae_plus.network.provider.RequestProvidersListC2SPacket;
 import com.extendedae_plus.util.Logger;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.recipe.handler.EmiRecipeHandler;
@@ -37,7 +40,10 @@ public abstract class EmiRecipeFillerMixin {
         }
 
         EmiRecipeHandler<?> handler = EmiRecipeFiller.getFirstValidHandler(recipe, screen);
-        if (handler == null || !handler.getClass().getName().equals("com.gtocore.integration.emi.GTAe2PatternTerminalHandler")) {
+        // 不再按处理器类名过滤：GTO 0.6.0-dev-33 起 GTOCore 移除 GTAe2PatternTerminalHandler，
+        // 样板转移改由 GTCEu 的 Ae2PatternTerminalHandler 接管。仅保留终端类型判定，
+        // 以同时兼容 GTOCore、GTCEu 与 AE2 原生处理器。
+        if (!(screen.getMenu() instanceof PatternEncodingTermMenu)) {
             return;
         }
 
@@ -48,9 +54,12 @@ public abstract class EmiRecipeFillerMixin {
                 : eap$resolveCategorySearchKey(recipe, category);
         if (key != null && !key.isBlank()) {
             RecipeTypeNameConfig.setLastProcessingName(key);
+            // 转移时刷新供应器缓存：打开终端时的首次回填可能尚未到达，编码时唯一匹配会因此落空。
+            ModNetwork.CHANNEL.sendToServer(new RequestProvidersListC2SPacket(true));
         }
-        Logger.EAP$LOGGER.info("[UploadDebug] EMI GTO fill capture: recipeClass={}, recipeId={}, category={}, key='{}', type={}, destination={}, amount={}",
-                recipe.getClass().getName(), eap$getRecipeId(recipe), eap$getCategory(recipe), key, type, destination, amount);
+        Logger.EAP$LOGGER.info("[UploadDebug] EMI fill capture: recipeClass={}, recipeId={}, category={}, handler={}, key='{}', type={}, destination={}, amount={}",
+                recipe.getClass().getName(), eap$getRecipeId(recipe), eap$getCategory(recipe),
+                handler == null ? null : handler.getClass().getName(), key, type, destination, amount);
     }
 
     private static Object eap$getRecipeId(EmiRecipe recipe) {

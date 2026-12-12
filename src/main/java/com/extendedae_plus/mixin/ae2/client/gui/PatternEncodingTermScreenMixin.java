@@ -31,6 +31,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.Locale;
+
 /**
  * 在图样编码终端界面加入一个上传按钮：
  * 点击后把当前“已编码样板”上传到任意可用的样板供应器。
@@ -232,13 +234,13 @@ public abstract class PatternEncodingTermScreenMixin {
                         if (value instanceof String recipe && !recipe.isBlank()) {
                             int separator = recipe.indexOf('/');
                             String key = separator > 0 ? recipe.substring(0, separator) : recipe;
-                            String lowerKey = key.toLowerCase(java.util.Locale.ROOT);
+                            String lowerKey = key.toLowerCase(Locale.ROOT);
                             if (lowerKey.endsWith(":shaped") || lowerKey.endsWith(":shapeless")
                                     || lowerKey.equals("shaped") || lowerKey.equals("shapeless")) {
                                 return RecipeTypeNameConfig.resolveSearchKeyAlias(
                                         RecipeTypeNameConfig.DEFAULT_CRAFTING_SEARCH_KEY);
                             }
-                            return RecipeTypeNameConfig.resolveProviderSearchKey(key);
+                            return eap$localizeRecipeKey(key);
                         }
                     } catch (NoSuchFieldException ignored) {
                     }
@@ -248,6 +250,44 @@ public abstract class PatternEncodingTermScreenMixin {
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    /**
+     * 将 GT 配方类型 ID 转换成本地化名称。GTRecipeCategory 的默认语言键为 {@code gtceu.<path>}，
+     * 例如 {@code gtceu:packer} 在中文客户端对应「打包机」；已命中自定义别名时保留别名。
+     */
+    @Unique
+    private static String eap$localizeRecipeKey(String rawKey) {
+        String normalized = rawKey == null ? "" : rawKey.trim();
+        int slash = normalized.indexOf('/');
+        if (slash >= 0) {
+            normalized = normalized.substring(0, slash);
+        }
+        String resolved = RecipeTypeNameConfig.resolveProviderSearchKey(normalized);
+        if (resolved == null || resolved.isBlank()) {
+            return resolved;
+        }
+        int colon = normalized.indexOf(':');
+        String path = colon >= 0 ? normalized.substring(colon + 1) : normalized;
+        // 已命中自定义别名或本地化名称时不再覆盖。
+        if (resolved.indexOf(':') < 0 && !resolved.equalsIgnoreCase(path)) {
+            return resolved;
+        }
+        // 仅处理 GT 命名空间或 GTO 菜单下发的纯路径，避免把其他模组的同名路径误译。
+        if (colon >= 0 && !normalized.toLowerCase(Locale.ROOT).startsWith("gtceu:")) {
+            return resolved;
+        }
+        String localized = eap$translateOrNull("gtceu." + path);
+        if (localized == null) {
+            localized = eap$translateOrNull("gtceu.recipe.category." + path);
+        }
+        return localized != null ? localized : resolved;
+    }
+
+    @Unique
+    private static String eap$translateOrNull(String key) {
+        String translated = Component.translatable(key).getString();
+        return key.equals(translated) ? null : translated;
     }
 
     @Unique

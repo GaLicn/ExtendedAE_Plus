@@ -36,13 +36,18 @@ public abstract class EmiEncodePatternHandlerMixin {
             return;
         }
 
-        String searchKey = recipeBase == null ? null : RecipeTypeNameConfig.mapRecipeTypeToSearchKey(recipeBase);
-        if ((searchKey == null || searchKey.isBlank()) && emiRecipe != null) {
+        // 优先使用 EMI 分类的本地化名称。GTCEu 的 GTEmiRecipe 对应的原版 RecipeType 只暴露
+        // gtceu:packer 这类路径，直接按 RecipeType 映射会丢失「打包机」等本地化名称。
+        String searchKey = null;
+        if (emiRecipe != null) {
             try {
                 ResourceLocation categoryId = emiRecipe.getCategory().getId();
                 searchKey = RecipeTypeNameConfig.resolveRecipeTypeSearchKey(categoryId, eap$getCategoryTitle(emiRecipe));
             } catch (Throwable ignored) {
             }
+        }
+        if ((searchKey == null || searchKey.isBlank()) && recipeBase != null) {
+            searchKey = RecipeTypeNameConfig.mapRecipeTypeToSearchKey(recipeBase);
         }
 
         if (searchKey != null && !searchKey.isBlank()) {
