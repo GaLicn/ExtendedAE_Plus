@@ -27,7 +27,7 @@ public final class CraftableKeyResolver {
         if (crafting == null || what == null) {
             return null;
         }
-        if (crafting.isCraftable(what)) {
+        if (crafting.isCraftable(what) || crafting.canEmitFor(what)) {
             return what;
         }
         return crafting.getFuzzyCraftable(what, crafting::isCraftable);
