@@ -30,7 +30,7 @@ public final class CraftableKeyResolver {
         if (crafting == null || what == null) {
             return null;
         }
-        if (crafting.isCraftable(what)) {
+        if (crafting.isCraftable(what) || crafting.canEmitFor(what)) {
             return what;
         }
         // 精确 key 不可合成：回退到同一物品 / 流体的其它组件变体。
