@@ -4,7 +4,8 @@ import appeng.client.gui.me.common.MEStorageScreen;
 import com.extendedae_plus.mixin.ae2.accessor.MEStorageScreenAccessor;  
 import com.extendedae_plus.mixin.extendedae.accessor.GuiExPatternTerminalAccessor;  
 import com.glodblock.github.extendedae.client.gui.GuiExPatternTerminal;  
-import net.minecraft.client.Minecraft;  
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;  
 import net.minecraft.network.FriendlyByteBuf;  
 import net.minecraftforge.api.distmarker.Dist;  
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -34,18 +35,19 @@ public class SetSearchTextS2CPacket {
   
     @OnlyIn(Dist.CLIENT)  
     private static void handleClient(SetSearchTextS2CPacket msg) {  
-        var screen = Minecraft.getInstance().screen;  
+        var screen = Minecraft.getInstance().screen;
+        var text = I18n.exists(msg.text) ? I18n.get(msg.text) : msg.text;  
         if (screen instanceof MEStorageScreen<?> me) {  
             try {  
                 MEStorageScreenAccessor acc = (MEStorageScreenAccessor) me;  
-                acc.eap$getSearchField().setValue(msg.text);  
-                acc.eap$setSearchText(msg.text);  
+                acc.eap$getSearchField().setValue(text);  
+                acc.eap$setSearchText(text);  
             } catch (Throwable ignored) {  
             }  
         } else if (screen instanceof GuiExPatternTerminal<?> gpt) {  
             try {  
                 GuiExPatternTerminalAccessor acc = (GuiExPatternTerminalAccessor) gpt;  
-                acc.getSearchOutField().setValue(msg.text);  
+                acc.getSearchOutField().setValue(text);  
             } catch (Throwable ignored) {  
             }  
         }  
