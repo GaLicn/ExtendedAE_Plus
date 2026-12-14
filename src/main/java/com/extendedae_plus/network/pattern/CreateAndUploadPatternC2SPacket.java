@@ -85,67 +85,53 @@ public class CreateAndUploadPatternC2SPacket {
         var ctx = ctxSupplier.get();
         ctx.enqueueWork(() -> {
             ServerPlayer player = ctx.getSender();
-            if (player == null) {
-                return;
-            }
-
-            // 1. 验证配方存在
-            RecipeManager recipeManager = player.level().getRecipeManager();
-            var recipeOpt = recipeManager.byKey(msg.recipeId);
-
-            if (recipeOpt.isEmpty()) {
-                player.displayClientMessage(
-                        Component.translatable("message.extendedae_plus.recipe_not_found"),
-                        false
-                );
-                return;
-            }
-
-            Recipe<?> recipe = recipeOpt.get();
-
-            // 2. 获取AE网络
-            IGrid grid = getPlayerGrid(player);
-            if (grid == null) {
-                player.displayClientMessage(
-                        Component.translatable("message.extendedae_plus.no_network"),
-                        false
-                );
-                return;
-            }
-
-            // 3. 消耗空白样板
-            if (!consumeBlankPattern(player, grid)) {
-                player.displayClientMessage(
-                        Component.translatable("message.extendedae_plus.no_blank_pattern"),
-                        false
-                );
-                return;
-            }
-
-            // 4. 创建样板
-            ItemStack pattern = createPattern(recipe, msg.isCraftingPattern, msg.selectedIngredients, msg.outputs,msg.isAllowSubstitutes,msg.isFluidSubstitutes, player);
-
-            if (pattern.isEmpty()) {
-                // 创建失败，退还空白样板到网络
-                refundBlankPattern(player, grid);
-                player.displayClientMessage(
-                        Component.translatable("message.extendedae_plus.pattern_creation_failed"),
-                        false
-                );
-                return;
-            }
-
-            // 5. 上传样板到装配矩阵
-            boolean uploaded = MatrixUploadUtil.uploadPatternToMatrix(player, pattern, grid, true);
-
-            if (!uploaded) {
-                // 上传失败，将样板塞到背包。
-                if (!(player.getInventory().add(pattern))) {
-                    player.drop(pattern.copy(),false);
-                }
-            }
+            if (player != null) handleForPlayer(msg, player);
         });
         ctx.setPacketHandled(true);
+    }
+
+    public static void handleForPlayer(CreateAndUploadPatternC2SPacket msg, ServerPlayer player) {
+        // 1. 验证配方存在
+        RecipeManager recipeManager = player.level().getRecipeManager();
+        var recipeOpt = recipeManager.byKey(msg.recipeId);
+
+        if (recipeOpt.isEmpty()) {
+            player.displayClientMessage(
+                    Component.translatable("message.extendedae_plus.recipe_not_found"),
+                    false
+            );
+            return;
+        }
+
+        Recipe<?> recipe = recipeOpt.get();
+
+        IGrid grid = getPlayerGrid(player);
+        boolean takenFromInventory = CreateCtrlQPatternC2SPacket.consumeBlankPatternFromInventory(player);
+        boolean takenFromNetwork = !takenFromInventory && grid != null && consumeBlankPattern(player, grid);
+        if (!takenFromInventory && !takenFromNetwork) {
+            String message = grid == null ? "message.extendedae_plus.no_network" : "message.extendedae_plus.no_blank_pattern";
+            player.displayClientMessage(Component.translatable(message), false);
+            return;
+        }
+
+        // 4. 创建样板
+        ItemStack pattern = createPattern(recipe, msg.isCraftingPattern, msg.selectedIngredients, msg.outputs,msg.isAllowSubstitutes,msg.isFluidSubstitutes, player);
+
+        if (pattern.isEmpty()) {
+            if (!takenFromNetwork || !refundBlankPattern(player, grid)) {
+                player.getInventory().placeItemBackInInventory(AEItems.BLANK_PATTERN.stack());
+            }
+            player.displayClientMessage(
+                    Component.translatable("message.extendedae_plus.pattern_creation_failed"),
+                    false
+            );
+            return;
+        }
+
+        // 5. 上传样板到装配矩阵
+        if (grid == null || !MatrixUploadUtil.uploadPatternToMatrix(player, pattern, grid, true)) {
+            player.getInventory().placeItemBackInInventory(pattern);
+        }
     }
 
     /**
@@ -156,21 +142,7 @@ public class CreateAndUploadPatternC2SPacket {
         return WirelessTerminalLocator.getConnectedGrid(player, located);
     }
 
-    /**
-     * 消耗空白样板：优先从玩家背包消耗，其次从 AE 网络提取。
-     * 仅查网络会导致"身上有空白样板仍提示没有空白样板"，与 Ctrl+Q 流程行为对齐。
-     */
     private static boolean consumeBlankPattern(ServerPlayer player, IGrid grid) {
-        // 1) 玩家背包
-        var inventory = player.getInventory();
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
-            ItemStack stack = inventory.getItem(i);
-            if (stack.is(AEItems.BLANK_PATTERN.asItem())) {
-                stack.shrink(1);
-                return true;
-            }
-        }
-        // 2) AE 网络
         AEItemKey blankPatternKey = AEItemKey.of(AEItems.BLANK_PATTERN.stack());
         IEnergyService energy = grid.getEnergyService();
         MEStorage storage = grid.getStorageService().getInventory();
@@ -186,26 +158,18 @@ public class CreateAndUploadPatternC2SPacket {
         return extracted > 0;
     }
 
-    /**
-     * 退还空白样板：优先退回玩家背包，背包放不下再存回网络
-     */
-    private static void refundBlankPattern(ServerPlayer player, IGrid grid) {
-        // 1) 退回背包
-        if (player.getInventory().add(AEItems.BLANK_PATTERN.stack())) {
-            return;
-        }
-        // 2) 存回网络
+    private static boolean refundBlankPattern(ServerPlayer player, IGrid grid) {
         AEItemKey blankPatternKey = AEItemKey.of(AEItems.BLANK_PATTERN.stack());
         IEnergyService energy = grid.getEnergyService();
         MEStorage storage = grid.getStorageService().getInventory();
 
-        StorageHelper.poweredInsert(
+        return StorageHelper.poweredInsert(
                 energy,
                 storage,
                 blankPatternKey,
                 1,
                 new PlayerSource(player)
-        );
+        ) > 0;
     }
 
     /**

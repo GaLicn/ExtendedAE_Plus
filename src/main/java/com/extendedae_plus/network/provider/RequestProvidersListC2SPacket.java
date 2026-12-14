@@ -47,22 +47,7 @@ public class RequestProvidersListC2SPacket {
 
             // Ctrl+Q pending 模式：不依赖编码终端，直接基于玩家网络给出列表（负数索引 ID）
             if (ProviderUploadUtil.hasPendingCtrlQPattern(player)) {
-                List<PatternContainer> containers = ProviderUploadUtil.listAvailableProvidersFromPlayerNetwork(player);
-                List<Long> idxIds = new ArrayList<>();
-                List<String> names = new ArrayList<>();
-                List<Integer> slots = new ArrayList<>();
-                for (int i = 0; i < containers.size(); i++) {
-                    var c = containers.get(i);
-                    if (c == null) continue;
-                    int empty = ProviderUploadUtil.getAvailableSlots(c);
-                    // 槽满但还能装扩容卡的供应器也列出：上传时会自动取卡扩容
-                    if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(c)) continue;
-                    long encodedId = -1L - i;
-                    idxIds.add(encodedId);
-                    names.add(PatternProviderDataUtil.getProviderDisplayName(c));
-                    slots.add(empty);
-                }
-                ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(idxIds, names, slots, msg.silent), player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
+                sendPendingProviders(player, msg.silent);
                 return;
             }
 
@@ -111,5 +96,23 @@ public class RequestProvidersListC2SPacket {
             ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(idxIds, names, slots, msg.silent), player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         });
         ctx.setPacketHandled(true);
+    }
+
+    public static void sendPendingProviders(ServerPlayer player, boolean silent) {
+        List<PatternContainer> containers = ProviderUploadUtil.listAvailableProvidersFromPlayerNetwork(player);
+        List<Long> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < containers.size(); i++) {
+            PatternContainer container = containers.get(i);
+            if (container == null) continue;
+            int empty = ProviderUploadUtil.getAvailableSlots(container);
+            if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(container)) continue;
+            ids.add(-1L - i);
+            names.add(PatternProviderDataUtil.getProviderDisplayName(container));
+            slots.add(empty);
+        }
+        ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(ids, names, slots, silent),
+                player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
     }
 }

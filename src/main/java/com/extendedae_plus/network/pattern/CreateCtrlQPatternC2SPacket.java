@@ -9,7 +9,6 @@ import appeng.api.storage.MEStorage;
 import appeng.api.storage.StorageHelper;
 import appeng.core.definitions.AEItems;
 import appeng.me.helpers.PlayerSource;
-import com.extendedae_plus.init.ModNetwork;
 import com.extendedae_plus.network.provider.RequestProvidersListC2SPacket;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
 import com.extendedae_plus.util.wireless.WirelessTerminalLocator;
@@ -110,21 +109,22 @@ public class CreateCtrlQPatternC2SPacket {
 
             Recipe<?> recipe = recipeOpt.get();
 
-            if (!consumeBlankPattern(player)) {
+            if (!consumeBlankPatternFromInventory(player) && !tryExtractFromNetwork(player)) {
                 player.displayClientMessage(Component.translatable("message.extendedae_plus.no_blank_pattern"), false);
                 return;
             }
 
             ItemStack pattern = createPattern(recipe, msg.isCraftingPattern, msg.selectedIngredients, msg.outputs,msg.isAllowSubstitutes,msg.isFluidSubstitutes, player);
             if (pattern.isEmpty()) {
-                player.getInventory().add(AEItems.BLANK_PATTERN.stack());
+                player.getInventory().placeItemBackInInventory(AEItems.BLANK_PATTERN.stack());
                 player.displayClientMessage(Component.translatable("message.extendedae_plus.pattern_creation_failed"), false);
                 return;
             }
 
             if (msg.openProviderSelector) {
+                ProviderUploadUtil.returnPendingCtrlQPatternToInventory(player);
                 ProviderUploadUtil.beginPendingCtrlQUpload(player, pattern);
-                ModNetwork.CHANNEL.sendToServer(new RequestProvidersListC2SPacket());
+                RequestProvidersListC2SPacket.sendPendingProviders(player, false);
                 return;
             }
 
@@ -135,8 +135,7 @@ public class CreateCtrlQPatternC2SPacket {
         ctx.setPacketHandled(true);
     }
 
-    private static boolean consumeBlankPattern(ServerPlayer player) {
-        //先从背包消耗
+    static boolean consumeBlankPatternFromInventory(ServerPlayer player) {
         Inventory inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             ItemStack stack = inventory.getItem(i);
@@ -144,10 +143,6 @@ public class CreateCtrlQPatternC2SPacket {
                 stack.shrink(1);
                 return true;
             }
-        }
-        //没有再从网络消耗
-        if (tryExtractFromNetwork(player)) {
-            return true;
         }
         return false;
     }

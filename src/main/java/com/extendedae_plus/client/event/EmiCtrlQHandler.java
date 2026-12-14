@@ -11,12 +11,20 @@ import com.extendedae_plus.network.pattern.CreateCtrlQPatternC2SPacket;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.RecipeFinderUtil;
 import com.extendedae_plus.util.RecipeInfo;
+import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.emi.emi.api.recipe.EmiRecipe;
+import dev.emi.emi.bom.BoM;
+import dev.emi.emi.bom.MaterialNode;
+import dev.emi.emi.bom.MaterialTree;
+import dev.emi.emi.screen.BoMScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
@@ -26,6 +34,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
 /**
  * Ctrl+Q 快速创建样板（EMI 路径）。
@@ -43,7 +53,7 @@ public final class EmiCtrlQHandler {
 		}
 		// isActiveAndMatches 才会校验修饰键（Ctrl）与冲突上下文；KeyMapping.matches 对裸键也会命中
 		if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(
-				com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(event.getKeyCode()))) {
+				InputConstants.Type.KEYSYM.getOrCreate(event.getKeyCode()))) {
 			return;
 		}
 		// 双查看器仲裁：EMI 在场时本类接管，JEI 分支让位（与 InputEvents 的分派优先级一致）。
@@ -55,7 +65,19 @@ public final class EmiCtrlQHandler {
 		boolean isFluidSubstitutes = Screen.hasAltDown();
 
 		// 合成链（配方树/BoM）界面内禁用快捷键编码：批量编码由界面上的 A 按钮承担
-		if (screen instanceof dev.emi.emi.screen.BoMScreen) {
+		if (screen instanceof BoMScreen) {
+			return;
+		}
+
+		EmiRecipe bookmark = EmiHelper.getRecipeBookmarkUnderMouse();
+		if (bookmark != null) {
+			event.setCanceled(true);
+			try {
+				handleRecipeBookmark(bookmark, isAllowSubstitutes, isFluidSubstitutes);
+			} catch (RuntimeException error) {
+				EAP$LOGGER.warn("根据 EMI 配方书签创建样板失败", error);
+				displayMessage("message.extendedae_plus.pattern_creation_failed");
+			}
 			return;
 		}
 
@@ -92,6 +114,33 @@ public final class EmiCtrlQHandler {
 		event.setCanceled(true);
 	}
 
+	private static void handleRecipeBookmark(EmiRecipe bookmark, boolean allowSubstitutes, boolean fluidSubstitutes) {
+		Recipe<?> backing = EmiRecipeCompat.findBackingRecipe(bookmark);
+		if (backing == null) {
+			displayMessage("message.extendedae_plus.recipe_not_found");
+			return;
+		}
+		RecipeInfo selected = EmiRecipeCompat.fromEmiRecipe(bookmark, backing);
+		if (selected == null) {
+			displayMessage("message.extendedae_plus.pattern_creation_failed");
+			return;
+		}
+		if (selected.isCraftingRecipe()) {
+			RecipeTypeNameConfig.presetCraftingProviderSearchKey();
+			ModNetwork.CHANNEL.sendToServer(new CreateAndUploadPatternC2SPacket(backing.getId(), true,
+					selected.selectBestInputs(Map.of()), convertOutputsToItemStacks(selected), allowSubstitutes, fluidSubstitutes));
+		} else {
+			RecipeTypeNameConfig.setLastProcessingName(RecipeTypeNameConfig.mapRecipeTypeToSearchKey(backing));
+			ModNetwork.CHANNEL.sendToServer(new CreateCtrlQPatternC2SPacket(backing.getId(), false,
+					selected.selectBestInputs(Map.of()), convertOutputsToItemStacks(selected), true, allowSubstitutes, fluidSubstitutes));
+		}
+	}
+
+	private static void displayMessage(String key) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null) mc.player.displayClientMessage(Component.translatable(key), true);
+	}
+
 	private static List<ItemStack> convertOutputsToItemStacks(RecipeInfo recipeInfo) {
 		return recipeInfo.getOutputs().stream()
 			.map(genericStack -> {
@@ -111,7 +160,7 @@ public final class EmiCtrlQHandler {
 	 */
 	public static int encodeBoMTreeAll(boolean isAllowSubstitutes, boolean isFluidSubstitutes) {
 		Minecraft mc = Minecraft.getInstance();
-		dev.emi.emi.bom.MaterialTree tree = dev.emi.emi.bom.BoM.tree;
+		MaterialTree tree = BoM.tree;
 		if (tree == null || tree.goal == null) {
 			if (mc.player != null) {
 				mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
@@ -121,12 +170,12 @@ public final class EmiCtrlQHandler {
 
 		Set<ResourceLocation> seen = new HashSet<>();
 		int sent = 0;
-		Deque<dev.emi.emi.bom.MaterialNode> stack = new ArrayDeque<>();
+		Deque<MaterialNode> stack = new ArrayDeque<>();
 		stack.push(tree.goal);
 		while (!stack.isEmpty()) {
-			dev.emi.emi.bom.MaterialNode node = stack.pop();
+			MaterialNode node = stack.pop();
 			if (node.children != null) {
-				for (dev.emi.emi.bom.MaterialNode child : node.children) {
+				for (MaterialNode child : node.children) {
 					stack.push(child);
 				}
 			}

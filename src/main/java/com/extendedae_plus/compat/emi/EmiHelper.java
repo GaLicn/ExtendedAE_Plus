@@ -2,10 +2,14 @@ package com.extendedae_plus.compat.emi;
 
 import appeng.api.stacks.AEFluidKey;
 import dev.emi.emi.api.EmiApi;
+import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.EmiStackInteraction;
 import appeng.api.stacks.GenericStack;
+import dev.emi.emi.config.SidebarType;
+import dev.emi.emi.runtime.EmiFavorite;
 import dev.emi.emi.screen.EmiScreenManager;
+import dev.emi.emi.screen.EmiScreenManager.SidebarEmiStackInteraction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
@@ -65,6 +69,18 @@ public final class EmiHelper {
 		} catch (Throwable ignored) {
 			return ItemStack.EMPTY;
 		}
+	}
+
+	@Nullable
+	public static EmiRecipe getRecipeBookmarkUnderMouse() {
+		EmiStackInteraction interaction = EmiScreenManager.getHoveredStack(
+				(int) getGuiMouseX(), (int) getGuiMouseY(), false, true);
+		if (interaction instanceof SidebarEmiStackInteraction sidebar
+				&& sidebar.getType() == SidebarType.FAVORITES
+				&& !(sidebar.getStack() instanceof EmiFavorite.Synthetic)) {
+			return sidebar.getRecipeContext();
+		}
+		return null;
 	}
 
 	public static ItemStack getIngredientUnderMouse(double mouseX, double mouseY) {
