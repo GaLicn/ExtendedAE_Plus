@@ -1,61 +1,32 @@
 package com.extendedae_plus.network.provider;
 
-import appeng.menu.implementations.PatternProviderMenu;
-import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
-import com.extendedae_plus.mixin.advancedae.accessor.AdvPatternProviderMenuAdvancedAccessor;
-import com.extendedae_plus.mixin.ae2.accessor.PatternProviderMenuAccessor;
+import com.extendedae_plus.api.config.SmartDoublingMode;
+import com.extendedae_plus.api.smartDoubling.IPatternProviderMenuDoublingSync;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
-import net.pedroksl.advanced_ae.gui.advpatternprovider.AdvPatternProviderMenu;
 
 import java.util.function.Supplier;
 
-/**
- * C2S: set per-provider scaling limit for the currently opened provider and pattern index
- */
-public class SetPerProviderScalingLimitC2SPacket {
-    private final int limit;
-
-    public SetPerProviderScalingLimitC2SPacket(int limit) {
-        this.limit = limit;
+public record SetPerProviderScalingLimitC2SPacket(int limit) {
+    public static void encode(SetPerProviderScalingLimitC2SPacket message, FriendlyByteBuf buffer) {
+        buffer.writeInt(message.limit);
     }
 
-    public static void encode(SetPerProviderScalingLimitC2SPacket msg, FriendlyByteBuf buf) {
-        buf.writeInt(msg.limit);
+    public static SetPerProviderScalingLimitC2SPacket decode(FriendlyByteBuf buffer) {
+        return new SetPerProviderScalingLimitC2SPacket(buffer.readInt());
     }
 
-    public static SetPerProviderScalingLimitC2SPacket decode(FriendlyByteBuf buf) {
-        return new SetPerProviderScalingLimitC2SPacket(buf.readInt());
-    }
+    public static void handle(SetPerProviderScalingLimitC2SPacket message, Supplier<NetworkEvent.Context> contextSupplier) {
+        var context = contextSupplier.get();
+        context.enqueueWork(() -> {
+            var player = context.getSender();
+            if (player == null || !(player.containerMenu instanceof IPatternProviderMenuDoublingSync menu)) return;
 
-    public static void handle(SetPerProviderScalingLimitC2SPacket msg, Supplier<NetworkEvent.Context> ctxSupplier) {
-        var ctx = ctxSupplier.get();
-        ctx.enqueueWork(() -> {
-            try {
-                ServerPlayer player = ctx.getSender();
-                if (player == null) return;
-                var containerMenu = player.containerMenu;
-                if (containerMenu instanceof PatternProviderMenu menu) {
-                    var accessor = (PatternProviderMenuAccessor) menu;
-                    var logic = accessor.eap$logic();
-                    if (logic instanceof ISmartDoublingHolder handler) {
-                        handler.eap$setProviderSmartDoublingLimit(msg.limit);
-                        logic.saveChanges();
-                    }
-                } else if (containerMenu instanceof AdvPatternProviderMenu advMenu) {
-                    var accessor = (AdvPatternProviderMenuAdvancedAccessor) advMenu;
-                    var logic = accessor.eap$logic();
-                    if (logic instanceof ISmartDoublingHolder handler) {
-                        handler.eap$setProviderSmartDoublingLimit(msg.limit);
-                        logic.saveChanges();
-                    }
-                }
-            } catch (Throwable ignored) {
+            var holder = menu.eap$getSmartDoublingHolder();
+            if (holder != null && holder.eap$getSmartDoublingMode() == SmartDoublingMode.LEGACY) {
+                holder.eap$setProviderSmartDoublingLimit(message.limit);
             }
         });
-        ctx.setPacketHandled(true);
+        context.setPacketHandled(true);
     }
 }
-
-

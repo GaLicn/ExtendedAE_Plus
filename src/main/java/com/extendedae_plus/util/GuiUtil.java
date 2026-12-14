@@ -1,5 +1,6 @@
 package com.extendedae_plus.util;
 
+import appeng.api.config.Setting;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.PatternDetailsHelper;
@@ -12,6 +13,8 @@ import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.core.AEConfig;
+import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.gui.NewIcon;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -23,6 +26,8 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -216,14 +221,21 @@ public class GuiUtil {
         };
     }
 
-    /**
-     * 智能翻倍开关：关闭为红色斜杠，开启为手动上限的铅笔
-     */
-    public static SettingToggleButton<YesNo> createSmartDoublingToggle(boolean initial,
-                                                                       Runnable onClick,
-                                                                       Supplier<List<Component>> tooltipSupplier) {
-        return createIconToggle(initial, onClick, tooltipSupplier,
-                NewIcon.SMART_DOUBLING_LEGACY, NewIcon.SMART_DOUBLING_OFF);
+    public static SettingToggleButton<SmartDoublingMode> createSmartDoublingToggle(
+            SmartDoublingMode initial, Consumer<Boolean> onClick) {
+        return createIconToggle(EAPSettings.SMART_DOUBLING_MODE, initial, onClick, mode -> {
+            String description = switch (mode) {
+                case OFF -> "extendedae_plus.gui.smart_doubling.disabled_desc";
+                case MACHINE_AWARE -> "extendedae_plus.gui.smart_doubling.machine_aware_desc";
+                case LEGACY -> "extendedae_plus.gui.smart_doubling.legacy_desc";
+            };
+            return List.of(Component.translatable("extendedae_plus.gui.smart_doubling.title"),
+                    Component.translatable(description));
+        }, mode -> switch (mode) {
+            case OFF -> NewIcon.SMART_DOUBLING_OFF;
+            case MACHINE_AWARE -> NewIcon.SMART_DOUBLING_MACHINE_AWARE;
+            case LEGACY -> NewIcon.SMART_DOUBLING_LEGACY;
+        });
     }
 
     /**
@@ -232,31 +244,29 @@ public class GuiUtil {
     public static SettingToggleButton<YesNo> createSmartBlockingToggle(boolean initial,
                                                                        Runnable onClick,
                                                                        Supplier<List<Component>> tooltipSupplier) {
-        return createIconToggle(initial, onClick, tooltipSupplier,
-                NewIcon.SMART_BLOCKING_ON, NewIcon.SMART_BLOCKING_OFF);
+        return createIconToggle(Settings.BLOCKING_MODE, initial ? YesNo.YES : YesNo.NO,
+                backwards -> onClick.run(), mode -> tooltipSupplier.get(),
+                mode -> mode == YesNo.YES ? NewIcon.SMART_BLOCKING_ON : NewIcon.SMART_BLOCKING_OFF);
     }
 
     /**
      * 行为与 {@link #createToggle} 相同，图标按开关状态换成自定义贴图
      */
-    private static SettingToggleButton<YesNo> createIconToggle(boolean initial,
-                                                               Runnable onClick,
-                                                               Supplier<List<Component>> tooltipSupplier,
-                                                               Blitter onIcon,
-                                                               Blitter offIcon) {
+    private static <T extends Enum<T>> SettingToggleButton<T> createIconToggle(
+            Setting<T> setting, T initial, Consumer<Boolean> onClick, Function<T, List<Component>> tooltip,
+            Function<T, Blitter> icon) {
         return new SettingToggleButton<>(
-                Settings.BLOCKING_MODE,
-                initial ? YesNo.YES : YesNo.NO,
-                (btn, backwards) -> onClick.run()
+                setting, initial,
+                (btn, backwards) -> onClick.accept(backwards)
         ) {
             @Override
             public List<Component> getTooltipMessage() {
-                return tooltipSupplier.get();
+                return tooltip.apply(getCurrentValue());
             }
 
             @Override
             protected Icon getIcon() {
-                // 只让 AE2 画底板，图标在 renderWidget 里叠上去
+                // 使用 AE2 的原生按钮底板，自定义图标在渲染阶段覆盖。
                 return Icon.TOOLBAR_BUTTON_BACKGROUND;
             }
 
@@ -266,7 +276,7 @@ public class GuiUtil {
                 if (!this.visible || this.isHalfSize()) {
                     return;
                 }
-                Blitter blitter = (getCurrentValue() == YesNo.YES ? onIcon : offIcon).copy();
+                Blitter blitter = icon.apply(getCurrentValue()).copy();
                 if (!this.active) {
                     blitter.opacity(0.5f);
                 }
@@ -291,16 +301,8 @@ public class GuiUtil {
         input.setMaxLength(6);
         input.setBordered(false);
         input.setValue(String.valueOf(initialValue));
-        input.setResponder(s -> {
-            try {
-                String sValue = (s == null || s.isBlank()) ? "0" : s.replaceFirst("^0+(?=.)", "");
-                if (!sValue.equals(s)) {
-                    input.setValue(sValue);
-                }
-                int limit = Integer.parseInt(sValue);
-                onCommit.accept(limit);
-            } catch (Throwable ignored) {}
-        });
+        input.setFilter(value -> value.chars().allMatch(character -> character >= '0' && character <= '9'));
+        input.setResponder(value -> onCommit.accept(value.isEmpty() ? 0 : Integer.parseInt(value)));
         return input;
     }
 }
