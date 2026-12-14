@@ -77,10 +77,6 @@ public final class CtrlQPatternKeyHandler {
 		} else {
 			Optional<ITypedIngredient<?>> ingredient = JeiRuntimeCompat.getIngredientUnderMouse();
 			if (ingredient.isEmpty()) {
-				Minecraft mc = Minecraft.getInstance();
-				if (mc.player != null) {
-					mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.hover_item_first"), true);
-				}
 				return false;
 			}
 

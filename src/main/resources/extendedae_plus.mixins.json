@@ -150,6 +150,7 @@
     "ae2.client.gui.SlotGridLayoutMixin",
     "ae2.menu.CraftConfirmMenuGoBackMixin",
     "emi.AE2EmiEncodePatternTransferHandlerMixin",
+    "emi.EmiFavoriteMixin",
     "emi.EmiScreenManagerScreenSpaceMixin",
     "emi.EmiHeaderButtonMixin",
     "emi.BoMScreenMixin",

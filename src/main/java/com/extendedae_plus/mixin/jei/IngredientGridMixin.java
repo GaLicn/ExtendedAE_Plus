@@ -54,7 +54,7 @@ public abstract class IngredientGridMixin {
 
         var search = ModKeybindings.FILL_SEARCH_KEY;
         if (InputEvents.supportsSearch(Minecraft.getInstance().screen) && !search.isUnbound()) {
-            boolean supportsModSearch = ingredient.getItemStack().isPresent();
+            boolean supportsModSearch = !JeiRuntimeCompat.getTypedIngredientSearchText(ingredient, true).isEmpty();
             if (supportsModSearch && (search.getKeyModifier() == KeyModifier.ALT || KeyModifier.ALT.matches(search.getKey()))) {
                 eap$addKeyHint(hints, search, "tooltip.extendedae_plus.jei_bookmark_mod_search");
             } else {

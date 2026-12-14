@@ -4,6 +4,7 @@ import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.compat.jei.JeiRuntimeCompat;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiRecipe;
+import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.EmiStackInteraction;
 import dev.emi.emi.config.SidebarType;
 import dev.emi.emi.runtime.EmiFavorite;
@@ -24,6 +25,22 @@ import javax.annotation.Nullable;
 public final class EmiHelper {
 
 	private EmiHelper() {}
+
+	public static String getIngredientSearchTextUnderMouse(boolean namespaceOnly) {
+		EmiStack stack = toEmiStack(EmiApi.getHoveredStack(true));
+		if (stack == null) {
+			stack = toEmiStack(EmiApi.getHoveredStack((int) getGuiMouseX(), (int) getGuiMouseY(), true));
+		}
+		if (stack == null) {
+			return "";
+		}
+		if (namespaceOnly) {
+			var id = stack.getId();
+			return id == null ? "" : "@" + id.getNamespace();
+		}
+		GenericStack converted = EmiRecipeCompat.toGenericStack(stack);
+		return converted == null ? stack.getName().getString() : converted.what().getDisplayName().getString();
+	}
 
 	/** 获取鼠标悬浮的物品（GUI 缩放坐标），无悬浮或非物品时返回 {@link ItemStack#EMPTY}。 */
 	public static ItemStack getIngredientUnderMouse() {
@@ -157,6 +174,22 @@ public final class EmiHelper {
 		} catch (Throwable ignored) {
 			return ItemStack.EMPTY;
 		}
+	}
+
+	@Nullable
+	private static EmiStack toEmiStack(@Nullable EmiStackInteraction interaction) {
+		if (interaction == null || interaction.isEmpty()) {
+			return null;
+		}
+		var stacks = interaction.getStack().getEmiStacks();
+		if (stacks == null || stacks.isEmpty()) {
+			return null;
+		}
+		EmiStack stack = stacks.getFirst();
+		if (stack == null || stack.isEmpty()) {
+			return null;
+		}
+		return stack.getAmount() > 0 ? stack : stack.copy().setAmount(Math.max(1, interaction.getStack().getAmount()));
 	}
 
 	private static double getGuiMouseX() {

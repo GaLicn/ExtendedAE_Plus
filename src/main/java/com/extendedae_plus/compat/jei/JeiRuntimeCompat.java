@@ -1,5 +1,6 @@
 package com.extendedae_plus.compat.jei;
 
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkListAccessor;
@@ -27,6 +28,7 @@ import mezz.jei.gui.overlay.elements.IElement;
 import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
 import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -130,6 +132,10 @@ public final class JeiRuntimeCompat {
 		return ingredient.isPresent() ? ingredient : getRecipeIngredientUnderMouse(jeiRuntime);
 	}
 
+	public static Object getHoveredTypedIngredient(double mouseX, double mouseY) {
+		return getIngredientUnderMouse(mouseX, mouseY).or(JeiRuntimeCompat::getIngredientUnderMouse).orElse(null);
+	}
+
 	private static Optional<ITypedIngredient<?>> getOverlayIngredientUnderMouse(IJeiRuntime jeiRuntime) {
 		return jeiRuntime.getIngredientListOverlay().getIngredientUnderMouse()
 			.or(() -> jeiRuntime.getBookmarkOverlay().getIngredientUnderMouse());
@@ -177,6 +183,38 @@ public final class JeiRuntimeCompat {
 			return AppliedMekanisticsCompat.fromJeiIngredient(ingredient);
 		}
 		return null;
+	}
+
+	public static GenericStack toGenericStackFromTypedIngredient(Object typed) {
+		return typed instanceof ITypedIngredient<?> ingredient ? toGenericStack(ingredient) : null;
+	}
+
+	public static String getTypedIngredientSearchText(Object typed, boolean namespaceOnly) {
+		return typed instanceof ITypedIngredient<?> ingredient
+			? getTypedIngredientSearchTextInternal(ingredient, namespaceOnly) : "";
+	}
+
+	private static <T> String getTypedIngredientSearchTextInternal(ITypedIngredient<T> typed, boolean namespaceOnly) {
+		IJeiRuntime jeiRuntime = getRuntime();
+		if (jeiRuntime == null) {
+			return "";
+		}
+		IIngredientHelper<T> helper = jeiRuntime.getIngredientManager().getIngredientHelper(typed.getType());
+		T ingredient = typed.getIngredient();
+		if (namespaceOnly) {
+			ResourceLocation id = helper.getResourceLocation(ingredient);
+			return id == null ? "" : "@" + id.getNamespace();
+		}
+		if (ingredient instanceof ItemStack stack) {
+			return stack.getHoverName().getString();
+		}
+		if (ingredient instanceof FluidStack stack) {
+			AEFluidKey key = AEFluidKey.of(stack);
+			if (key != null) {
+				return key.getDisplayName().getString();
+			}
+		}
+		return helper.getDisplayName(ingredient);
 	}
 
 	private static <T> String getTypedIngredientDisplayName(ITypedIngredient<T> typed) {
