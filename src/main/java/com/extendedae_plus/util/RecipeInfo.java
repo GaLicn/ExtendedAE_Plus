@@ -1,6 +1,5 @@
 package com.extendedae_plus.util;
 
-import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import net.minecraft.world.item.Item;
@@ -120,10 +119,7 @@ public class RecipeInfo {
     private ItemStack toItemStack(GenericStack stack) {
         if (stack.what() instanceof AEItemKey itemKey) {
             return itemKey.toStack((int) stack.amount());
-        } else if (stack.what() instanceof AEFluidKey) {
-            // 流体需要包装成特殊的 ItemStack
-            return GenericStack.wrapInItemStack(stack);
         }
-        return ItemStack.EMPTY;
+        return GenericStack.wrapInItemStack(stack);
     }
 }

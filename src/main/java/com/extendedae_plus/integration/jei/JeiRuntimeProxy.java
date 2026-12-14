@@ -2,14 +2,20 @@ package com.extendedae_plus.integration.jei;
 
 import appeng.api.stacks.AEFluidKey;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.inputs.RecipeSlotUnderMouse;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.IRecipeManager;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.runtime.IJeiRuntime;
 import mezz.jei.common.Internal;
 import mezz.jei.common.input.MouseUtil;
 import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.bookmarks.RecipeBookmark;
+import mezz.jei.gui.input.IRecipeFocusSource;
+import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
+import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -65,6 +71,24 @@ public final class JeiRuntimeProxy {
 
     public static Optional<ITypedIngredient<?>> getIngredientUnderMouse() {
         return getIngredientUnderMouse(MouseUtil.getX(), MouseUtil.getY());
+    }
+
+    public static Optional<IRecipeLayoutDrawable<?>> getRecipeLayoutForHoveredOutput() {
+        IJeiRuntime current = runtime;
+        if (current == null || !(current.getRecipesGui() instanceof RecipesGui recipesGui)) return Optional.empty();
+
+        double mouseX = MouseUtil.getX();
+        double mouseY = MouseUtil.getY();
+        if (((IRecipeFocusSource) current.getIngredientListOverlay()).getIngredientUnderMouse(mouseX, mouseY).findFirst().isPresent()
+                || ((IRecipeFocusSource) current.getBookmarkOverlay()).getIngredientUnderMouse(mouseX, mouseY).findFirst().isPresent()) {
+            return Optional.empty();
+        }
+        return recipesGui.getRecipeLayoutUnderMouse(mouseX, mouseY)
+                .<IRecipeLayoutDrawable<?>>map(IRecipeLayoutWithButtons::getRecipeLayout)
+                .filter(layout -> layout.getSlotUnderMouse(mouseX, mouseY)
+                        .map(RecipeSlotUnderMouse::slot)
+                        .filter(slot -> slot.getRole() == RecipeIngredientRole.OUTPUT && slot.getDisplayedIngredient().isPresent())
+                        .isPresent());
     }
 
     public static Optional<ITypedIngredient<?>> getIngredientUnderMouse(double mouseX, double mouseY) {

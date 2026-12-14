@@ -9,6 +9,10 @@ import dev.emi.emi.api.stack.EmiStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+
+import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,31 +55,34 @@ public final class EmiRecipeCompat {
 	 * 因此物品、流体与已注册转换器的自定义键（如 Mekanism 化学品）均可参与。
 	 */
 	public static RecipeInfo fromEmiRecipe(EmiRecipe recipe) {
-		if (recipe == null || recipe.getId() == null || recipe.getOutputs().isEmpty()) {
-			return null;
-		}
+		Recipe<?> vanilla = findBackingRecipe(recipe);
+		return vanilla == null ? null : fromEmiRecipe(recipe, vanilla);
+	}
 
-		var mc = Minecraft.getInstance();
-		if (mc.level == null) {
-			return null;
-		}
+	@Nullable
+	public static Recipe<?> findBackingRecipe(@Nullable EmiRecipe recipe) {
+		var level = Minecraft.getInstance().level;
+		if (recipe == null || level == null) return null;
+		Recipe<?> backing = recipe.getBackingRecipe();
+		if (backing != null) return backing;
+		return recipe.getId() == null ? null : level.getRecipeManager().byKey(recipe.getId()).orElse(null);
+	}
 
-		// 1.20.1：byKey 直接返回 Optional<Recipe<?>>；要求配方存在于客户端注册表，
-		// 否则服务端也无法解析（recipe_not_found），直接跳过。
-		var recipeOpt = mc.level.getRecipeManager().byKey(recipe.getId());
-		if (recipeOpt.isEmpty()) {
-			return null;
-		}
-		net.minecraft.world.item.crafting.Recipe<?> vanilla = recipeOpt.get();
+	@Nullable
+	public static RecipeInfo fromEmiRecipe(EmiRecipe recipe, Recipe<?> vanilla) {
 		boolean crafting = vanilla instanceof CraftingRecipe;
 
-		GenericStack output = firstOutput(recipe);
-		if (output == null) {
+		List<GenericStack> outputs = new ArrayList<>();
+		for (EmiStack output : recipe.getOutputs()) {
+			GenericStack converted = EmiStackCompat.toGenericStack(output);
+			if (converted != null) outputs.add(converted);
+		}
+		if (outputs.isEmpty()) {
 			return null;
 		}
 
 		List<List<GenericStack>> inputs;
-		if (crafting && vanilla instanceof net.minecraft.world.item.crafting.ShapedRecipe shaped) {
+		if (crafting && vanilla instanceof ShapedRecipe shaped) {
 			// 有序配方：getIngredients() 是宽×高的紧凑行主序，必须按宽度还原到 3x3 的真实槽位
 			// （如 1x3 竖条形的材料应位于槽位 0,3,6），否则 AE2 解码时 matches() 复验失败 → 无效样板。
 			var ingredients = shaped.getIngredients();
@@ -116,23 +123,13 @@ public final class EmiRecipeCompat {
 				for (EmiStack option : slot.getEmiStacks()) {
 					GenericStack gs = EmiStackCompat.toGenericStack(option);
 					if (gs != null) {
-						candidates.add(gs);
+						candidates.add(new GenericStack(gs.what(), slot.getAmount()));
 					}
 				}
 				inputs.add(candidates);
 			}
 		}
 
-		return new RecipeInfo(vanilla, crafting, inputs, List.of(output));
-	}
-
-	private static GenericStack firstOutput(EmiRecipe recipe) {
-		for (EmiStack out : recipe.getOutputs()) {
-			GenericStack gs = EmiStackCompat.toGenericStack(out);
-			if (gs != null) {
-				return gs;
-			}
-		}
-		return null;
+		return new RecipeInfo(vanilla, crafting, inputs, outputs);
 	}
 }

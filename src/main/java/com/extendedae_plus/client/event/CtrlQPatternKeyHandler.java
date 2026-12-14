@@ -1,5 +1,7 @@
 package com.extendedae_plus.client.event;
 
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.client.ModKeybindings;
 import com.extendedae_plus.init.ModNetwork;
 import com.extendedae_plus.integration.jei.JeiRuntimeProxy;
@@ -9,6 +11,7 @@ import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.RecipeFinderUtil;
 import com.extendedae_plus.util.RecipeInfo;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
+import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.ITypedIngredient;
@@ -45,7 +48,7 @@ public class CtrlQPatternKeyHandler {
         // 使用 KeyMapping
         // isActiveAndMatches 才会校验修饰键（Ctrl）与冲突上下文；KeyMapping.matches 对裸键也会命中
         if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(
-                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(keyCode))) {
+                InputConstants.Type.KEYSYM.getOrCreate(keyCode))) {
             return;
         }
 
@@ -69,33 +72,20 @@ public class CtrlQPatternKeyHandler {
             return;
         }
 
-        // 普通书签分支：保持原有逻辑
-        // 获取鼠标悬浮的物品
-        Optional<ITypedIngredient<?>> ingredient = JeiRuntimeProxy.getIngredientUnderMouse();
-
-        if (ingredient.isEmpty()) {
-            return;
+        var hoveredLayout = JeiRuntimeProxy.getRecipeLayoutForHoveredOutput();
+        RecipeInfo selectedRecipeInfo;
+        if (hoveredLayout.isPresent()) {
+            selectedRecipeInfo = RecipeFinderUtil.getRecipeInfo(hoveredLayout.get());
+        } else {
+            Optional<ITypedIngredient<?>> ingredient = JeiRuntimeProxy.getIngredientUnderMouse();
+            if (ingredient.isEmpty()) return;
+            selectedRecipeInfo = RecipeFinderUtil.selectBestRecipe(RecipeFinderUtil.findRecipesByIngredient(ingredient.get()));
         }
-
-        // 查找相关配方（使用新的 API，包含完整数量信息）
-        Minecraft mc = Minecraft.getInstance();
-        List<RecipeInfo> recipes = RecipeFinderUtil.findRecipesByIngredient(
-            ingredient.get()
-        );
-
-        if (recipes.isEmpty()) {
-            if (mc.player != null) {
-                mc.player.displayClientMessage(
-                    Component.translatable("message.extendedae_plus.no_recipes_found"),
-                    true
-                );
-            }
-            return;
-        }
-
-        // 自动选择最佳配方（优先工作台配方）
-        RecipeInfo selectedRecipeInfo = RecipeFinderUtil.selectBestRecipe(recipes);
         if (selectedRecipeInfo == null) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
+            }
             return;
         }
 
@@ -127,20 +117,20 @@ public class CtrlQPatternKeyHandler {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
 
-        var recipeId = bookmark.getRecipeUid();
-        if (minecraft.level.getRecipeManager().byKey(recipeId).isEmpty()) {
-            if (minecraft.player != null) {
-                minecraft.player.displayClientMessage(
-                        Component.translatable("message.extendedae_plus.recipe_not_found"), true);
-            }
-            return;
-        }
-
         RecipeInfo recipeInfo = RecipeFinderUtil.getRecipeInfo(bookmark.getRecipeCategory(), bookmark.getRecipe());
         if (recipeInfo == null) {
             if (minecraft.player != null) {
                 minecraft.player.displayClientMessage(
                         Component.translatable("message.extendedae_plus.no_recipes_found"), true);
+            }
+            return;
+        }
+
+        var recipeId = recipeInfo.getRecipe().getId();
+        if (minecraft.level.getRecipeManager().byKey(recipeId).isEmpty()) {
+            if (minecraft.player != null) {
+                minecraft.player.displayClientMessage(
+                        Component.translatable("message.extendedae_plus.recipe_not_found"), true);
             }
             return;
         }
@@ -202,11 +192,11 @@ public class CtrlQPatternKeyHandler {
     private static List<ItemStack> convertOutputsToItemStacks(RecipeInfo recipeInfo) {
         return recipeInfo.getOutputs().stream()
             .map(genericStack -> {
-                if (genericStack.what() instanceof appeng.api.stacks.AEItemKey itemKey) {
+                if (genericStack.what() instanceof AEItemKey itemKey) {
                     return itemKey.toStack((int) genericStack.amount());
                 } else {
                     // 流体或其他类型，使用包装
-                    return appeng.api.stacks.GenericStack.wrapInItemStack(genericStack);
+                    return GenericStack.wrapInItemStack(genericStack);
                 }
             })
             .toList();
