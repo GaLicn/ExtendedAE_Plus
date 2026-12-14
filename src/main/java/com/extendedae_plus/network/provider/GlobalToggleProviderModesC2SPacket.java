@@ -3,21 +3,25 @@ package com.extendedae_plus.network.provider;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.networking.IGrid;
-import appeng.blockentity.crafting.PatternProviderBlockEntity;
-import appeng.helpers.patternprovider.PatternProviderLogic;
+import appeng.api.util.IConfigManager;
+import appeng.api.util.IConfigurableObject;
+import appeng.helpers.patternprovider.PatternContainer;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
-import appeng.parts.crafting.PatternProviderPart;
 import com.extendedae_plus.api.advancedBlocking.IAdvancedBlocking;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.ISmartDoublingHolder;
+import com.extendedae_plus.compat.AdvancedAEPatternProviderCompat;
 import com.extendedae_plus.content.controller.NetworkPatternControllerBlockEntity;
+import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -89,105 +93,87 @@ public class GlobalToggleProviderModesC2SPacket {
             if (grid == null) return;
 
             int affected = applyToAllProviders(grid, msg);
-            // 向发起玩家反馈影响数量，便于判断按钮是否生效
-            player.displayClientMessage(Component.translatable("extendedae_plus.chat.pattern_provider.global_toggle_applied", affected), true);        });
+            player.displayClientMessage(
+                    Component.translatable("extendedae_plus.chat.pattern_provider.global_toggle_applied", affected), true);
+        });
         ctx.setPacketHandled(true);
     }
 
-    private static int applyToAllProviders(IGrid grid, GlobalToggleProviderModesC2SPacket msg) {
+    private static int applyToAllProviders(IGrid grid, GlobalToggleProviderModesC2SPacket message) {
         int affected = 0;
-        // 去重集合，避免同一逻辑重复计数
-        Set<PatternProviderLogic> all = new HashSet<>();
-
-        // 方块形式的样板供应器（全部/在线）
-        try {
-            Set<PatternProviderBlockEntity> blocksAll = grid.getMachines(PatternProviderBlockEntity.class);
-            Set<PatternProviderBlockEntity> blocksActive = grid.getActiveMachines(PatternProviderBlockEntity.class);
-            for (PatternProviderBlockEntity be : blocksAll) if (be != null && be.getLogic() != null) all.add(be.getLogic());
-            for (PatternProviderBlockEntity be : blocksActive) if (be != null && be.getLogic() != null) all.add(be.getLogic());
-        } catch (Throwable ignored) {}
-
-        // Part 形式的样板供应器（全部/在线）
-        try {
-            Set<PatternProviderPart> partsAll = grid.getMachines(PatternProviderPart.class);
-            Set<PatternProviderPart> partsActive = grid.getActiveMachines(PatternProviderPart.class);
-            for (PatternProviderPart part : partsAll) if (part != null && part.getLogic() != null) all.add(part.getLogic());
-            for (PatternProviderPart part : partsActive) if (part != null && part.getLogic() != null) all.add(part.getLogic());
-        } catch (Throwable ignored) {}
-
-        // 兼容：任意实现了 PatternProviderLogicHost 的机器（例如 ExtendedAE 的 PartExPatternProvider）
-        try {
-            Set<PatternProviderLogicHost> hostsAll = grid.getMachines(PatternProviderLogicHost.class);
-            Set<PatternProviderLogicHost> hostsActive = grid.getActiveMachines(PatternProviderLogicHost.class);
-            for (PatternProviderLogicHost host : hostsAll) if (host != null && host.getLogic() != null) all.add(host.getLogic());
-            for (PatternProviderLogicHost host : hostsActive) if (host != null && host.getLogic() != null) all.add(host.getLogic());
-        } catch (Throwable ignored) {}
-
-        // 兼容：显式匹配第三方具体类（通过反射），避免 AE2 仅按精确类型匹配导致 interface 不返回的问题
-        collectByClassName(grid, all, "com.glodblock.github.extendedae.common.parts.PartExPatternProvider");
-        collectByClassName(grid, all, "com.glodblock.github.extendedae.common.tileentities.TileExPatternProvider");
-
-        for (PatternProviderLogic logic : all) {
-            if (applyToLogic(logic, msg)) affected++;
+        for (var provider : providers(grid).values()) {
+            if (message.applyTo(provider)) {
+                affected++;
+            }
         }
         return affected;
     }
 
-    private static void collectByClassName(IGrid grid, Set<PatternProviderLogic> out, String className) {
-        try {
-            Class<?> cls = Class.forName(className);
-            // 收集全部与在线两类机器
-            Set<?> all = grid.getMachines((Class) cls);
-            Set<?> active = grid.getActiveMachines((Class) cls);
-            for (Object o : all) addLogicIfPresent(out, o);
-            for (Object o : active) addLogicIfPresent(out, o);
-        } catch (Throwable ignored) {}
-    }
-
-    private static void addLogicIfPresent(Set<PatternProviderLogic> out, Object o) {
-        try {
-            if (o instanceof PatternProviderLogicHost host) {
-                var logic = host.getLogic();
-                if (logic != null) out.add(logic);
-                return;
+    static Map<ISmartDoublingHolder, Provider> providers(IGrid grid) {
+        Map<ISmartDoublingHolder, Provider> providers = new IdentityHashMap<>();
+        // AE2 按节点宿主的具体类建立索引，包括供应器方块、面板和第三方实现。
+        for (var machineClass : grid.getMachineClasses()) {
+            if (!PatternContainer.class.isAssignableFrom(machineClass)) continue;
+            for (var machine : grid.getMachines(machineClass)) {
+                var provider = fromMachine(machine);
+                if (provider != null) {
+                    providers.putIfAbsent(provider.logic, provider);
+                }
             }
-            // 兜底：若对象有 getLogic 方法且返回 PatternProviderLogic
-            var m = o.getClass().getMethod("getLogic");
-            Object ret = m.invoke(o);
-            if (ret instanceof PatternProviderLogic logic) out.add(logic);
-        } catch (Throwable ignored) {}
+        }
+        return providers;
     }
 
-    private static boolean applyToLogic(PatternProviderLogic logic, GlobalToggleProviderModesC2SPacket msg) {
-        if (logic == null) return false;
+    private static @Nullable Provider fromMachine(Object machine) {
+        if (machine instanceof PatternProviderLogicHost host && host.getLogic() instanceof ISmartDoublingHolder logic) {
+            return new Provider(logic, host.getConfigManager(), host::saveChanges);
+        }
+        if (machine instanceof PatternContainer container && machine instanceof IConfigurableObject host
+                && ModCheckUtils.isLoaded(ModCheckUtils.MODID_AAE)) {
+            var logic = AdvancedAEPatternProviderCompat.getBatchLimits(container);
+            if (logic != null) {
+                return new Provider(logic, host.getConfigManager(), () -> {
+                    if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_AAE)) {
+                        AdvancedAEPatternProviderCompat.saveChanges(container);
+                    }
+                });
+            }
+        }
+        return null;
+    }
+
+    record Provider(ISmartDoublingHolder logic, IConfigManager settings, Runnable saveChanges) {}
+
+    private boolean applyTo(Provider provider) {
         boolean changed = false;
-        // 1) 阻挡模式（AE2 内置设置）
-        if (msg.opBlocking != Op.NOOP) {
-            boolean current = safeIsBlocking(logic);
-            boolean target = computeTarget(current, msg.opBlocking);
-            var cm = logic.getConfigManager();
-            if (cm != null) {
-                cm.putSetting(Settings.BLOCKING_MODE, target ? YesNo.YES : YesNo.NO);
-                changed = changed || (current != target);
+        var settings = provider.settings;
+        if (opBlocking != Op.NOOP && settings.hasSetting(Settings.BLOCKING_MODE)) {
+            boolean current = settings.getSetting(Settings.BLOCKING_MODE) == YesNo.YES;
+            boolean target = computeTarget(current, opBlocking);
+            if (current != target) {
+                settings.putSetting(Settings.BLOCKING_MODE, target ? YesNo.YES : YesNo.NO);
+                changed = true;
             }
         }
-        // 2) 高级阻挡（mixin 接口）
-        if (msg.opAdvancedBlocking != Op.NOOP && logic instanceof IAdvancedBlocking adv) {
-            boolean current = adv.eap$getAdvancedBlocking();
-            boolean target = computeTarget(current, msg.opAdvancedBlocking);
-            adv.eap$setAdvancedBlocking(target);
-            changed = changed || (current != target);
+        if (opAdvancedBlocking != Op.NOOP && provider.logic instanceof IAdvancedBlocking advanced) {
+            boolean current = advanced.eap$getAdvancedBlocking();
+            boolean target = computeTarget(current, opAdvancedBlocking);
+            if (current != target) {
+                advanced.eap$setAdvancedBlocking(target);
+                changed = true;
+            }
         }
-        // 3) 智能翻倍（mixin 接口）
-        if (msg.opSmartDoubling != Op.NOOP && logic instanceof ISmartDoublingHolder sd) {
-            boolean current = sd.eap$getSmartDoubling();
-            boolean target = computeTarget(current, msg.opSmartDoubling);
-            sd.eap$setSmartDoubling(target);
-            changed = changed || (current != target);
+        if (opSmartDoubling != Op.NOOP) {
+            var current = provider.logic.eap$getSmartDoublingMode();
+            var target = computeTarget(current != SmartDoublingMode.OFF, opSmartDoubling)
+                    ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
+            if (current != target) {
+                provider.logic.eap$setSmartDoublingMode(target);
+                changed = true;
+            }
         }
-        // 保存更改并让 AE2 同步
         if (changed) {
-            try { logic.saveChanges(); } catch (Throwable ignored) {}
+            provider.saveChanges.run();
         }
         return changed;
     }
@@ -197,11 +183,7 @@ public class GlobalToggleProviderModesC2SPacket {
             case SET_TRUE -> true;
             case SET_FALSE -> false;
             case TOGGLE -> !current;
-            default -> current;
+            case NOOP -> current;
         };
-    }
-
-    private static boolean safeIsBlocking(PatternProviderLogic logic) {
-        try { return logic.isBlocking(); } catch (Throwable t) { return false; }
     }
 }
