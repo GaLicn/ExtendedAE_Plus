@@ -1,9 +1,11 @@
 package com.extendedae_plus.compat;
 
-import appeng.crafting.pattern.AEProcessingPattern;
+import appeng.api.crafting.IPatternDetails;
+import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPatternAdv;
 import net.pedroksl.advanced_ae.common.patterns.AdvProcessingPattern;
+import org.jetbrains.annotations.Nullable;
 
 import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
@@ -26,7 +28,7 @@ public final class AdvancedAEScaledPatternBridge {
             // 引用字面量会触发 ScaledProcessingPatternAdv 的加载与链接，
             // AAE 缺失或与编译版本不兼容时在这里抛出 LinkageError。
             Class<?> patternClass = ScaledProcessingPatternAdv.class;
-            patternClass.getConstructor(AEProcessingPattern.class, long.class);
+            patternClass.getConstructor(IPatternDetails.class, long.class);
             return true;
         } catch (LinkageError | ReflectiveOperationException e) {
             // AAE 在场但类结构对不上（版本不匹配或依赖缺失），退回普通样板。
@@ -40,10 +42,31 @@ public final class AdvancedAEScaledPatternBridge {
      *
      * @return 不是 AdvancedAE 样板时返回 {@code null}，由调用方回退到普通样板
      */
-    public static ScaledProcessingPattern tryCreate(AEProcessingPattern base, long multiplier) {
+    public static IPatternDetails tryCreate(IPatternDetails base, long multiplier) {
+        return tryCreate(base, multiplier, 0);
+    }
+
+    public static @Nullable ScaledProcessingPattern tryCreate(IPatternDetails base, long multiplier, long legacyBatchSize) {
         return base instanceof AdvProcessingPattern adv
-                ? new ScaledProcessingPatternAdv(adv, multiplier)
+                ? new ScaledProcessingPatternAdv(adv, multiplier, legacyBatchSize)
                 : null;
+    }
+
+    /** 无分面设置的高级样板使用单面库存，可按该面的物品槽计算容量。 */
+    public static @Nullable GenericStack[] singleFaceInputs(IPatternDetails pattern) {
+        if (pattern instanceof AdvProcessingPattern advanced && !hasAssignedSide(advanced)) {
+            return advanced.getSparseInputs();
+        }
+        return null;
+    }
+
+    public static boolean hasAssignedSide(AdvProcessingPattern pattern) {
+        var sides = pattern.getDirectionMap();
+        if (sides == null) return false;
+        for (var side : sides.values()) {
+            if (side != null) return true;
+        }
+        return false;
     }
 
     private AdvancedAEScaledPatternBridge() {}
