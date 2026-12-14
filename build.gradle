@@ -17,6 +17,11 @@ sourceSets {
             srcDir 'src/generated/resources'
         }
     }
+    test {
+        // GameTest 使用专用源集编译，以隔离各组测试的可选模组依赖。
+        java.exclude 'com/extendedae_plus/gametest/**'
+        resources.exclude 'machine-batch/**', 'worn-tool/**'
+    }
 }
 
 loom {
@@ -281,5 +286,5 @@ if (providers.gradleProperty('wornToolGameTest').isPresent()) {
 }
 
 if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
-    apply from: 'src/machineBatchGameTest/game-test.gradle'
+    apply from: 'src/test/machine-batch-gametest.gradle'
 }

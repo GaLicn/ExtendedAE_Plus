@@ -15,6 +15,7 @@ import appeng.core.definitions.AEItems;
 import appeng.crafting.CraftingPlan;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
+import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.content.matrix.HybridCoreBlockEntity;
 import com.extendedae_plus.init.ModBlocks;
 import com.extendedae_plus.mixin.advancedae.accessor.AdvCraftingCPULogicAccessor;
@@ -74,6 +75,44 @@ public class MatrixNetworkGameTests {
     @GameTest(template = "igloo/top", timeoutTicks = 700)
     public static void infusionCrystalLimitedByMatrix(GameTestHelper helper) {
         run(helper, AEBlocks.CRAFTING_STORAGE_64K.block(), ModBlocks.CRAFTING_ACCELERATOR_1024x.get(), true, 530, 512, 18);
+    }
+
+    @GameTest(template = "igloo/top", timeoutTicks = 700)
+    public static void ordinaryMatrixPatternDispatchesEntireOrder(GameTestHelper helper) {
+        int crafts = 24;
+        var scenario = buildNetwork(helper, AEBlocks.CRAFTING_STORAGE_64K.block(), null, true, crafts);
+        var core = (HybridCoreBlockEntity) helper.getBlockEntity(MATRIX_MIN.offset(1, 1, 1));
+        var coal = item("minecraft:coal");
+        var coalBlock = item("minecraft:coal_block");
+        core.getPatternInventory().setItemDirect(1, scenario.encode("minecraft:coal_block", coalBlock,
+                coal, coal, coal, coal, coal, coal, coal, coal, coal));
+        helper.startSequence()
+                .thenWaitUntil(scenario::awaitNetwork)
+                .thenExecute(() -> {
+                    scenario.stock(coal, 9L * crafts + 1);
+                    scenario.request(coalBlock);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(scenario.plan.isDone(), "等待煤炭块合成计划"))
+                .thenExecute(() -> {
+                    var plan = scenario.completedPlan();
+                    boolean dispatchedAsOneBatch = plan.patternTimes().size() == 1
+                            && plan.patternTimes().entrySet().stream().anyMatch(entry -> entry.getValue() == 1L
+                                    && entry.getKey() instanceof ScaledMolecularAssemblerPattern scaled
+                                    && scaled.getMultiplier() == crafts);
+                    helper.assertTrue(!plan.simulation() && dispatchedAsOneBatch, "计划应生成覆盖整笔订单的单个倍率样板");
+                    scenario.submit(plan);
+                    var grid = scenario.drive.getMainNode().getGrid();
+                    var crafting = (CraftingService) grid.getCraftingService();
+                    var cpu = (CraftingCPUCluster) crafting.getCpus().iterator().next();
+                    int dispatched = cpu.craftingLogic.executeCrafting(1, crafting, grid.getEnergyService(), helper.getLevel());
+                    helper.assertTrue(dispatched == 1 && core.eap$getSuperMatrixCluster().getConcurrentExecutions() == crafts,
+                            "超级装配矩阵应以一次派发接收并登记整笔煤炭块订单");
+                })
+                .thenWaitUntil(() -> {
+                    var stock = scenario.drive.getMainNode().getGrid().getStorageService().getInventory().getAvailableStacks();
+                    helper.assertTrue(stock.get(coalBlock) == crafts && stock.get(coal) == 1, "等待整批煤炭块入库");
+                })
+                .thenSucceed();
     }
 
     private static Block quantumComputer() {
@@ -211,24 +250,35 @@ public class MatrixNetworkGameTests {
             this.stock(this.essence, 8 * this.crafts);
             this.stock(this.shard, 4 * this.crafts);
             this.stock(this.gemstone, this.crafts);
-            this.plan = this.drive.getMainNode().getGrid().getCraftingService().beginCraftingCalculation(
-                    this.helper.getLevel(), () -> this.source, this.product, this.crafts, CalculationStrategy.REPORT_MISSING_ITEMS);
+            this.request(this.product);
         }
 
-        private void submit() {
-            ICraftingPlan result;
+        private void request(AEItemKey output) {
+            this.plan = this.drive.getMainNode().getGrid().getCraftingService().beginCraftingCalculation(
+                    this.helper.getLevel(), () -> this.source, output, this.crafts, CalculationStrategy.REPORT_MISSING_ITEMS);
+        }
+
+        private ICraftingPlan completedPlan() {
             try {
-                result = this.plan.get();
+                return this.plan.get();
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(interrupted);
             } catch (ExecutionException failed) {
                 throw new IllegalStateException(failed.getCause());
             }
+        }
+
+        private void submit() {
+            var result = this.completedPlan();
             this.helper.assertTrue(!result.simulation() && result.usedItems().get(this.worn) == 1,
                     "合成计划必须使用库存中的一颗已磨损水晶");
             this.helper.assertTrue(result.patternTimes().size() == 1 && result.usedItems().get(this.gemstone) == 0,
                     "精华订单意外安排了新水晶的制作");
+            this.submit(result);
+        }
+
+        private void submit(ICraftingPlan result) {
             var submitted = this.drive.getMainNode().getGrid().getCraftingService()
                     .submitJob(result, null, null, true, this.source);
             this.helper.assertTrue(submitted.successful(), "合成 CPU 拒绝订单 " + submitted.errorCode());
@@ -238,7 +288,7 @@ public class MatrixNetworkGameTests {
             var hybrid = (HybridCoreBlockEntity) this.helper.getBlockEntity(MATRIX_MIN.offset(1, 1, 1));
             var matrix = hybrid.eap$getSuperMatrixCluster();
             this.helper.assertTrue(matrix.getStats().parallelBudget() - matrix.getAvailableExecutions() == expectedCrafts,
-                    "矩阵未在一次发配中接收 " + expectedCrafts + " 份精华");
+                    "矩阵未在一次发配中接收 " + expectedCrafts + " 份配方");
         }
 
         private void verifyMixedDispatch(AEItemKey coal, AEItemKey iron) {

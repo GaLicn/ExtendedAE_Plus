@@ -1,0 +1,197 @@
+import java.util.zip.ZipFile
+
+def profile = providers.gradleProperty('machineBatchProfile').getOrElse('all')
+if (!(profile in ['all', 'core', 'machines', 'none', 'mekanism', 'lightning', 'neoeco', 'production'])) {
+    throw new GradleException("未知的智能翻倍测试配置 ${profile}")
+}
+
+def production = profile == 'production'
+def externalMachines = profile in ['all', 'machines', 'production']
+def appliedResources = profile in ['all', 'production']
+def removeApplied = profile in ['none', 'mekanism']
+def isolated = profile in ['lightning', 'neoeco']
+def enderIo = 'maven.modrinth:enderio:nJnmg29v'
+def thermalFoundation = 'maven.modrinth:thermal-foundation:44ilyZbi'
+def extraRuntime = ['just-enough-characters-']
+if (removeApplied) {
+    extraRuntime += ['applied-flux-', 'applied-mekanistics-']
+}
+if (profile == 'none') {
+    extraRuntime += ['mekanism-']
+}
+if (profile == 'lightning') {
+    // 当前项目的可选附属版本低于闪电科技 2.1.4 声明的共装版本区间。
+    extraRuntime += ['advancedae-', 'applied-flux-', 'applied-energistics-2-wireless-terminals-', 'jade-', 'emi-forge-']
+}
+if (profile == 'neoeco') {
+    extraRuntime += ['guideme-']
+}
+if (production) {
+    // 正式专服使用 AE2 发行包。GTCEu 1.4.6 要求 Jade 11.6.3 及以上，Configuration 由模组内嵌提供。
+    extraRuntime += ['appliedenergistics2-forge-', 'jade-', 'configuration-']
+}
+
+def testClasses = layout.buildDirectory.dir("classes/java/machine-batch-${profile}")
+sourceSets {
+    machineBatchGameTest {
+        java.setSrcDirs(['src/test/java'])
+        resources.setSrcDirs(['src/test/resources/machine-batch'])
+        java.destinationDirectory = testClasses
+        java.exclude '**/WornToolGameTests.java', '**/MatrixNetworkGameTests.java',
+                '**/StandardToolCpuGameTests.java'
+        if (isolated) {
+            java.include '**/MachineBatchTestMod.java', '**/BatchDispatchTestNetwork.java',
+                    profile == 'lightning' ? '**/LightningTechBatchGameTests.java' : '**/NeoEcoBatchGameTests.java'
+        } else {
+            java.include 'com/extendedae_plus/gametest/**'
+            java.exclude '**/LightningTechBatchGameTests.java', '**/NeoEcoBatchGameTests.java'
+            if (!production) {
+                java.exclude '**/BotaniaBatchGameTests.java', '**/GtceuBatchGameTests.java'
+            }
+            if (!externalMachines) {
+                java.exclude '**/ExternalMachineBatchGameTests.java'
+            }
+            if (!appliedResources) {
+                java.exclude '**/AppliedResourceBatchGameTests.java'
+            }
+            if (removeApplied) {
+                java.exclude '**/MekanismMachineBatchGameTests.java'
+            }
+        }
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath.filter { file ->
+            !extraRuntime.any { prefix -> file.name.toLowerCase(Locale.ROOT).startsWith(prefix) }
+        }
+    }
+}
+
+loom.createRemapConfigurations(sourceSets.machineBatchGameTest)
+
+tasks.named('compileMachineBatchGameTestJava', JavaCompile) {
+    destinationDirectory = testClasses
+}
+
+// Loom 会剥离内嵌 JAR。开发专服单独加载这些前置，正式专服由 Forge 从原始模组包加载。
+def nestedDependency = { String artifact, String jarName ->
+    providers.provider {
+        def source = configurations.detachedConfiguration(dependencies.create(artifact)).singleFile
+        def output = layout.buildDirectory.file("machine-batch-dependencies/${jarName}").get().asFile
+        if (!output.isFile()) {
+            output.parentFile.mkdirs()
+            new ZipFile(source).withCloseable { zip ->
+                zip.getInputStream(zip.getEntry("META-INF/jarjar/${jarName}")).withCloseable { input ->
+                    output.withOutputStream { it << input }
+                }
+            }
+        }
+        output
+    }
+}
+
+dependencies {
+    if (externalMachines) {
+        modMachineBatchGameTestRuntimeOnly enderIo
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:industrial-foregoing:5AvbNHYU'
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:titanium:Hiz07O4L'
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:thermal-expansion:Ux2Z0ow1'
+        modMachineBatchGameTestRuntimeOnly thermalFoundation
+        modMachineBatchGameTestImplementation 'maven.modrinth:cofh-core:kglS53Hd'
+        if (!production) {
+            modMachineBatchGameTestRuntimeOnly files(
+                    nestedDependency(thermalFoundation, 'thermal_core-1.20.1-11.0.6.24.jar'),
+                    nestedDependency(enderIo, 'Registrate-MC1.20-1.3.11.jar'),
+                    nestedDependency(enderIo, 'GraphLib3-3.0.7.jar'))
+        }
+    }
+    if (appliedResources) {
+        modMachineBatchGameTestImplementation 'maven.modrinth:ars-energistique:xpgyRm6m'
+        modMachineBatchGameTestImplementation 'maven.modrinth:ars-nouveau:Hw2aD01e'
+        modMachineBatchGameTestImplementation 'maven.modrinth:applied-pneumatics:QH8D7GGN'
+        modMachineBatchGameTestImplementation 'maven.modrinth:pneumaticcraft-repressurized:ohRZqkHb'
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:patchouli:94dtOLgZ'
+    }
+    if (production) {
+        // Applied Botanics 的 Forge 客户端入口通过发行环境的侧检查加载。
+        modMachineBatchGameTestImplementation 'maven.modrinth:applied-botanics:ByiqRpj3'
+        modMachineBatchGameTestImplementation 'maven.modrinth:botania:npY4sRWF'
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:gregtechceu-modern:nZxGOOrS'
+    }
+    if (profile == 'lightning') {
+        modMachineBatchGameTestImplementation 'maven.modrinth:ae2-lightning-tech:RoG4v66B'
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:thunderbolt-core:v6bJHg61'
+    }
+    if (profile == 'neoeco') {
+        def neoEco = 'maven.modrinth:neoecoae:HhvCyNDd'
+        modMachineBatchGameTestImplementation neoEco
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:ldlib:FX8CaaJ8'
+        modMachineBatchGameTestRuntimeOnly 'maven.modrinth:guideme:9YGnKYDF'
+        modMachineBatchGameTestRuntimeOnly files(nestedDependency(neoEco, 'Registrate-MC1.20-1.3.11.jar'))
+    }
+}
+
+if (production) {
+    def remapTaskType = plugins.getPlugin('dev.architectury.loom').class.classLoader
+            .loadClass('net.fabricmc.loom.task.RemapJarTask')
+    def testJar = tasks.register('machineBatchTestJar', Jar) {
+        from(tasks.named('compileMachineBatchGameTestJava').flatMap { it.destinationDirectory },
+                tasks.named('processMachineBatchGameTestResources').map { it.destinationDir })
+        archiveClassifier = 'machine-batch-test-dev'
+        destinationDirectory = layout.buildDirectory.dir('machine-batch-test-jars')
+    }
+    def remappedTestJar = tasks.register('remapMachineBatchTestJar', remapTaskType) {
+        inputFile.set(testJar.flatMap { it.archiveFile })
+        classpath.from(sourceSets.machineBatchGameTest.compileClasspath)
+        sourceNamespace = 'named'
+        targetNamespace = 'srg'
+        archiveClassifier = 'machine-batch-test'
+        destinationDirectory = layout.buildDirectory.dir('machine-batch-test-jars')
+        addNestedDependencies = false
+        dependsOn(testJar)
+    }
+    tasks.register('stageMachineBatchProduction') {
+        dependsOn('remapJar', remappedTestJar)
+        doLast {
+            def runtime = [
+                    configurations.modImplementation, configurations.modRuntimeOnly,
+                    configurations.modMachineBatchGameTestImplementation, configurations.modMachineBatchGameTestRuntimeOnly
+            ].collectMany { it.resolve().toList() }
+            def releasedAE2 = configurations.detachedConfiguration(
+                    dependencies.create('maven.modrinth:ae2:7KVs6HMQ')).singleFile
+            copy {
+                from(tasks.named('remapJar').get().archiveFile, remappedTestJar.get().archiveFile, releasedAE2)
+                from(runtime) {
+                    exclude { entry -> extraRuntime.any { entry.name.toLowerCase(Locale.ROOT).startsWith(it) } }
+                }
+                duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+                into layout.buildDirectory.dir('machine-batch-production/mods')
+            }
+        }
+    }
+}
+
+loom.runs {
+    machineBatchGameTest {
+        environment 'gametestserver'
+        forgeTemplate 'gameTestServer'
+        source sourceSets.machineBatchGameTest
+        runDir "build/machine-batch-game-${profile}"
+        property 'forge.enabledGameTestNamespaces', 'eap_machine_batch_test'
+        mods {
+            extendedae_plus { sourceSet sourceSets.main }
+            eap_machine_batch_test { sourceSet sourceSets.machineBatchGameTest }
+        }
+    }
+}
+
+tasks.named('runMachineBatchGameTest') {
+    def report = file("${loom.runs.machineBatchGameTest.runDir}/machine-batch-results.xml")
+    doFirst {
+        report.parentFile.mkdirs()
+        report.text = ''
+    }
+    doLast {
+        if (!report.text || new XmlSlurper().parse(report).testsuite.testcase.isEmpty()) {
+            throw new GradleException("Forge 未生成含测试用例的 GameTest 报告 ${report}")
+        }
+    }
+}

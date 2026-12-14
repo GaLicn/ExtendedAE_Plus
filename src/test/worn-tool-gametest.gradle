@@ -6,6 +6,10 @@ if (comparisonJar.isPresent()) {
 
 sourceSets {
     wornToolGameTest {
+        java.setSrcDirs(['src/test/java'])
+        java.include '**/WornToolGameTests.java', '**/MatrixNetworkGameTests.java',
+                '**/StandardToolCpuGameTests.java'
+        resources.setSrcDirs(['src/test/resources/worn-tool'])
         compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
         // Just Enough Characters 在构造器中引用客户端搜索类，专用 GameTest 服务器无法加载该模组。
         runtimeClasspath += productionClasspath.filter { !it.name.startsWith('just-enough-characters-') }
