@@ -4,6 +4,7 @@ import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.inventories.InternalInventory;
 import appeng.helpers.patternprovider.PatternContainer;
 import com.extendedae_plus.content.matrix.PatternCorePlusBlockEntity;
+import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixBlockEntity;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixPattern;
 import net.minecraft.core.BlockPos;
@@ -82,6 +83,9 @@ public class ReturnLastPatternC2SPacket {
         if (record.matrixPlus()) {
             if (blockEntity instanceof PatternCorePlusBlockEntity plus && plus.isFormed() && plus.getMainNode().isActive()) {
                 return plus.getTerminalPatternInventory();
+            }
+            if (blockEntity instanceof SuperAssemblerMatrixBlockEntity superMatrix && superMatrix.isVisibleInTerminal()) {
+                return superMatrix.getTerminalPatternInventory();
             }
             return null;
         }
