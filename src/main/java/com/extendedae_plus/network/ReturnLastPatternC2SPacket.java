@@ -37,21 +37,18 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
 
             ProviderUploadUtil.LastUploadRecord record = ProviderUploadUtil.getLastUploadRecord(player);
-            if (record == null || record.slot() < 0) {
+            if (record == null || record.slot() < 0 || record.pattern().isEmpty()) {
                 return;
             }
 
             if (record.isMatrix()) {
                 InternalInventory inv = findMatrixInventory(player, record);
-                if (inv != null) {
-                    returnPatternFromSlot(player, inv, record.slot(), ItemStack.EMPTY);
+                if (inv != null && returnPatternFromSlot(player, inv, record.slot(), record.pattern())) {
+                    ProviderUploadUtil.clearLastUploadRecord(player);
                 }
                 return;
             }
 
-            if (record.pattern().isEmpty()) {
-                return;
-            }
             PatternContainer targetContainer = ProviderUploadUtil.findProviderContainer(player, record);
             if (targetContainer == null || !targetContainer.isVisibleInTerminal()) {
                 return;
@@ -101,7 +98,7 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
 
         ItemStack stack = inv.getStackInSlot(slot);
         if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)
-                || (!expectedPattern.isEmpty() && !ItemStack.isSameItemSameComponents(stack, expectedPattern))) {
+                || !ItemStack.isSameItemSameComponents(stack, expectedPattern)) {
             return false;
         }
 

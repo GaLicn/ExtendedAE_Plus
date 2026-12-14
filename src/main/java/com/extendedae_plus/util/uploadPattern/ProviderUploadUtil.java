@@ -148,8 +148,18 @@ public final class ProviderUploadUtil {
         data.remove(LAST_UPLOAD_MATRIX_PLUS_KEY);
     }
 
-    public static void recordMatrixUpload(ServerPlayer player, BlockPos pos, String dimension, boolean isPlus, int slot) {
-        if (player == null || pos == null || slot < 0) {
+    public static void recordMatrixUpload(ServerPlayer player, BlockPos pos, String dimension, boolean isPlus,
+                                          InternalInventory inventory, int slot) {
+        if (player == null) {
+            return;
+        }
+        if (pos == null || dimension == null || dimension.isEmpty() || inventory == null || slot < 0 || slot >= inventory.size()) {
+            clearLastUploadRecord(player);
+            return;
+        }
+        ItemStack pattern = inventory.getStackInSlot(slot);
+        if (pattern.isEmpty() || !PatternDetailsHelper.isEncodedPattern(pattern)) {
+            clearLastUploadRecord(player);
             return;
         }
 
@@ -159,9 +169,9 @@ public final class ProviderUploadUtil {
         data.putInt(LAST_UPLOAD_SLOT_KEY, slot);
         data.putLong(LAST_UPLOAD_POS_KEY, pos.asLong());
         data.putString(LAST_UPLOAD_SIDE_KEY, "");
-        data.putString(LAST_UPLOAD_DIM_KEY, dimension == null ? "" : dimension);
+        data.putString(LAST_UPLOAD_DIM_KEY, dimension);
         data.putBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY, isPlus);
-        data.remove(LAST_UPLOAD_PATTERN_KEY);
+        data.put(LAST_UPLOAD_PATTERN_KEY, pattern.saveOptional(player.registryAccess()));
     }
 
     public static LastUploadRecord getLastUploadRecord(ServerPlayer player) {
