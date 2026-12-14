@@ -1,4 +1,13 @@
 {
+  "extendedae_plus.memory_card_area.empty": "The memory card has no saved machine settings.",
+  "extendedae_plus.memory_card_area.anchor": "First corner set. Keep holding Ctrl and right-click the other corner to apply settings.",
+  "extendedae_plus.memory_card_area.too_large": "Each side of the selection can be at most %s blocks long.",
+  "extendedae_plus.memory_card_area.too_many_targets": "More than %s targets in the selection. Select a smaller area.",
+  "extendedae_plus.memory_card_area.no_targets": "No eligible targets in the selection.",
+  "extendedae_plus.memory_card_area.applied": "Processed %s memory card settings targets.",
+  "extendedae_plus.memory_card_area.tooltip.empty": "Hold Shift and right-click a machine to save its settings first.",
+  "extendedae_plus.memory_card_area.tooltip.select": "Hold Ctrl and right-click two corners to apply settings in bulk.",
+  "extendedae_plus.memory_card_area.tooltip.persist": "After setting the first corner, the selection stays when Ctrl is released.",
   "gui.expatternprovider.toggle_slots": "Toggle Slots",
   "gui.expatternprovider.hide_slots": "Hide Slots",
   "gui.expatternprovider.show_slots": "Show Slots",

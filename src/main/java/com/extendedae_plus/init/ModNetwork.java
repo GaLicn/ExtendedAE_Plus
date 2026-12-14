@@ -22,7 +22,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
     // 库存包增加连接状态，拒绝按旧格式解码的客户端或服务端。
-    private static final String PROTOCOL_VERSION = "3";
+    private static final String PROTOCOL_VERSION = "4";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(ExtendedAEPlus.MODID, "main"))
             .networkProtocolVersion(() -> PROTOCOL_VERSION)
@@ -259,6 +259,12 @@ public final class ModNetwork {
                 .encoder(SyncNetworkInventoryS2CPacket::encode)
                 .decoder(SyncNetworkInventoryS2CPacket::decode)
                 .consumerNetworkThread(SyncNetworkInventoryS2CPacket::handle)
+                .add();
+
+        CHANNEL.messageBuilder(MemoryCardAreaC2SPacket.class, nextId(), NetworkDirection.PLAY_TO_SERVER)
+                .encoder(MemoryCardAreaC2SPacket::encode)
+                .decoder(MemoryCardAreaC2SPacket::decode)
+                .consumerNetworkThread(MemoryCardAreaC2SPacket::handle)
                 .add();
     }
 
