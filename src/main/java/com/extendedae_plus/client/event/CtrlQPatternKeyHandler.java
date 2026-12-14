@@ -144,15 +144,14 @@ public final class CtrlQPatternKeyHandler {
 				return;
 			}
 
-			List<RecipeInfo> recipeInfos = findRecipeInfosForBookmark(recipeBookmark);
-			if (recipeInfos.isEmpty()) {
+			RecipeInfo matching = findRecipeInfoForBookmark(recipeBookmark, recipeId);
+			if (matching == null) {
 				if (mc.player != null) {
 					mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
 				}
 				return;
 			}
 
-			RecipeInfo matching = matchById(recipeInfos, recipeId);
 			List<ItemStack> selectedIngredients = selectIngredientsWithJeiPriority(matching);
 			List<ItemStack> selectedOutputs = convertOutputsToItemStacks(matching);
 			RecipeTypeNameConfig.presetCraftingProviderSearchKey();
@@ -167,6 +166,7 @@ public final class CtrlQPatternKeyHandler {
 			));
 		} catch (RuntimeException e) {
 			LOGGER.warn("[CtrlQ] 处理合成书签失败", e);
+			showPatternCreationFailed();
 		}
 	}
 
@@ -193,19 +193,17 @@ public final class CtrlQPatternKeyHandler {
 				return;
 			}
 
-			setLastProcessingNameFromRecipe(recipeBookmark.getRecipe());
-
-			List<RecipeInfo> recipeInfos = findRecipeInfosForBookmark(recipeBookmark);
-			if (recipeInfos.isEmpty()) {
+			RecipeInfo matching = findRecipeInfoForBookmark(recipeBookmark, recipeId);
+			if (matching == null) {
 				if (mc.player != null) {
 					mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
 				}
 				return;
 			}
 
-			RecipeInfo matching = matchById(recipeInfos, recipeId);
 			List<ItemStack> selectedIngredients = selectIngredientsWithJeiPriority(matching);
 			List<ItemStack> selectedOutputs = convertOutputsToItemStacks(matching);
+			setLastProcessingNameFromRecipe(recipeBookmark.getRecipe());
 
 			PacketDistributor.sendToServer(new CreateCtrlQPatternC2SPacket(
 				recipeId,
@@ -218,49 +216,32 @@ public final class CtrlQPatternKeyHandler {
 			));
 		} catch (RuntimeException e) {
 			LOGGER.warn("[CtrlQ] 处理加工书签失败", e);
+			showPatternCreationFailed();
 		}
 	}
 
-	private static List<RecipeInfo> findRecipeInfosForBookmark(RecipeBookmark<?, ?> recipeBookmark) {
-		Optional<ITypedIngredient<?>> hovered = castTypedIngredient(JeiRuntimeCompat.getIngredientUnderMouse());
-		if (hovered.isPresent()) {
-			List<RecipeInfo> infos = RecipeFinderUtil.findRecipesByIngredient(hovered.get());
-			if (!infos.isEmpty()) {
-				return infos;
-			}
+	private static <R> RecipeInfo findRecipeInfoForBookmark(RecipeBookmark<R, ?> bookmark, ResourceLocation recipeId) {
+		var runtime = JeiRuntimeCompat.getRuntime();
+		if (runtime == null) {
+			return null;
 		}
-
-		// 书签创建时已确定展示用材料（优先产出槽，其次输入槽），直接用它反查配方。
-		ITypedIngredient<?> displayIngredient = recipeBookmark.getDisplayIngredient();
-		if (displayIngredient != null) {
-			return RecipeFinderUtil.findRecipesByIngredient(displayIngredient);
-		}
-		return List.of();
-	}
-
-	private static RecipeInfo matchById(List<RecipeInfo> recipeInfos, ResourceLocation recipeId) {
-		for (RecipeInfo info : recipeInfos) {
-			if (recipeId.equals(info.getRecipeId())) {
-				return info;
-			}
-		}
-		return recipeInfos.get(0);
+		return runtime.getRecipeManager()
+			.createRecipeLayoutDrawable(bookmark.getRecipeCategory(), bookmark.getRecipe(),
+				runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup())
+			.map(RecipeFinderUtil::extractRecipeInfo)
+			.filter(info -> recipeId.equals(info.getRecipeId()))
+			.orElse(null);
 	}
 
 	private static ResourceLocation getRecipeId(RecipeBookmark<?, ?> recipeBookmark) {
 		return ((RecipeBookmarkAccessor) recipeBookmark).eap$getRecipeUid();
 	}
 
-	@SuppressWarnings("unchecked")
-	private static Optional<ITypedIngredient<?>> castTypedIngredient(Optional<?> opt) {
-		if (opt == null || opt.isEmpty()) {
-			return Optional.empty();
+	private static void showPatternCreationFailed() {
+		var player = Minecraft.getInstance().player;
+		if (player != null) {
+			player.displayClientMessage(Component.translatable("message.extendedae_plus.pattern_creation_failed"), true);
 		}
-		Object value = opt.get();
-		if (value instanceof ITypedIngredient<?>) {
-			return (Optional<ITypedIngredient<?>>) (Optional<?>) Optional.of(value);
-		}
-		return Optional.empty();
 	}
 
 	private static void setLastProcessingNameFromRecipe(Object recipeBase) {
