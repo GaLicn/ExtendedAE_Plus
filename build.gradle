@@ -279,3 +279,7 @@ tasks.named('test') {
 if (providers.gradleProperty('wornToolGameTest').isPresent()) {
     apply from: 'src/test/worn-tool-gametest.gradle'
 }
+
+if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
+    apply from: 'src/machineBatchGameTest/game-test.gradle'
+}
