@@ -4,7 +4,6 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IManagedGridNode;
-import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.upgrades.IUpgradeInventory;
@@ -26,6 +25,8 @@ import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.mixin.ae2.accessor.CraftingCpuLogicAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobAccessor;
+import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor;
+import com.extendedae_plus.util.VirtualCraftingHelper;
 import com.extendedae_plus.util.Logger;
 import com.extendedae_plus.util.wireless.ChannelCardConnectionController;
 import net.minecraft.nbt.CompoundTag;
@@ -41,7 +42,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -156,44 +156,20 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             return;
         }
 
-        var be = this.host.getBlockEntity();
-        if (be == null || be.getLevel() == null || be.getLevel().isClientSide) {
-            return;
-        }
+        VirtualCraftingHelper.completeAfterDispatch(this.mainNode, cpu -> {
+            if (!(cpu instanceof CraftingCPUCluster cluster)
+                    || !(cluster.craftingLogic instanceof CraftingCpuLogicAccessor logic)) return null;
+            var job = logic.extendedae_plus$getJob();
+            if (!(job instanceof ExecutingCraftingJobAccessor accessor)
+                    || !VirtualCraftingHelper.isFinalDispatch(accessor.extendedae_plus$getTasks(), patternDetails,
+                            ExecutingCraftingJobTaskProgressAccessor::extendedae_plus$getValue)) return null;
 
-        var grid = getGrid();
-        if (grid == null) {
-            return;
-        }
-
-        var craftingService = grid.getCraftingService();
-        if (craftingService == null) {
-            return;
-        }
-
-        for (ICraftingCPU cpu : craftingService.getCpus()) {
-            if (!cpu.isBusy()) {
-                continue;
-            }
-            if (cpu instanceof CraftingCPUCluster cluster) {
-                if (cluster.craftingLogic instanceof CraftingCpuLogicAccessor logicAccessor) {
-                    var job = logicAccessor.extendedae_plus$getJob();
-                    if (job instanceof ExecutingCraftingJobAccessor accessor) {
-                        var tasks = accessor.extendedae_plus$getTasks();
-                        var progress = tasks.get(patternDetails);
-                        if (eap$compatShouldFinishWholeJob(tasks, progress)) {
-                            cluster.updateOutput(null);
-                            try {
-                                logicAccessor.extendedae_plus$invokeFinishJob(true);
-                            } catch (Throwable ignored) {
-                                cluster.cancelJob();
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+            return () -> {
+                if (logic.extendedae_plus$getJob() != job) return;
+                cluster.updateOutput(null);
+                logic.extendedae_plus$invokeFinishJob(true);
+            };
+        });
     }
     
     @Unique
@@ -466,36 +442,10 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     private record LegacyPatternStack(int originalSlot, ItemStack stack) {
     }
 
-    @Unique
-    private boolean eap$compatShouldFinishWholeJob(
-            Map<IPatternDetails, com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor> tasks,
-            com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor matchedProgress) {
-        if (matchedProgress == null || matchedProgress.extendedae_plus$getValue() > 1) {
-            return false;
-        }
-
-        for (var entry : tasks.entrySet()) {
-            var taskProgress = entry.getValue();
-            if (taskProgress == null) {
-                continue;
-            }
-
-            long remaining = taskProgress.extendedae_plus$getValue();
-            if (taskProgress == matchedProgress) {
-                remaining -= 1;
-            }
-
-            if (remaining > 0) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    @Inject(method = "pushPattern", at = @At("HEAD"))
-    private void eap$compatOnPushPattern(IPatternDetails patternDetails, KeyCounter[] inputHolder, CallbackInfoReturnable<Boolean> cir) {
-        eap$compatTryVirtualCompletion(patternDetails);
+    @Inject(method = "pushPattern", at = @At("RETURN"))
+    private void eap$compatOnPushPattern(IPatternDetails patternDetails, KeyCounter[] inputHolder,
+            CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ()) eap$compatTryVirtualCompletion(patternDetails);
     }
 
     @Unique

@@ -8,6 +8,7 @@ import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.SettingToggleButton;
 import com.extendedae_plus.api.IInputBackgroundRenderer;
 import com.extendedae_plus.api.advancedBlocking.IPatternProviderMenuAdvancedSync;
+import com.extendedae_plus.api.config.SmartDoublingMode;
 import com.extendedae_plus.api.smartDoubling.IPatternProviderMenuDoublingSync;
 import com.extendedae_plus.init.ModNetwork;
 import com.extendedae_plus.network.provider.SetPerProviderScalingLimitC2SPacket;
@@ -43,13 +44,13 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
     // 高级阻挡模式切换按钮
     @Unique private SettingToggleButton<YesNo> eap$AdvancedBlockingToggle;
     // 智能翻倍切换按钮
-    @Unique private SettingToggleButton<YesNo> eap$SmartDoublingToggle;
+    @Unique private SettingToggleButton<SmartDoublingMode> eap$SmartDoublingToggle;
     // 智能翻倍上限输入框
     @Unique private AETextField eap$PerProviderLimitInput;
     // 当前高级阻挡模式是否启用
     @Unique private boolean eap$AdvancedBlockingEnabled = false;
-    // 当前智能翻倍是否启用
-    @Unique private boolean eap$SmartDoublingEnabled = false;
+    // 菜单同步的智能翻倍模式
+    @Unique private SmartDoublingMode eap$SmartDoublingMode = SmartDoublingMode.OFF;
     // 当前智能翻倍上限
     @Unique private int eap$PerProviderScalingLimit = 0;
     @Unique private int eap$inputBgX;
@@ -70,7 +71,7 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
                 this.eap$AdvancedBlockingEnabled = sync.eap$getAdvancedBlockingSynced();
             }
             if (menu instanceof IPatternProviderMenuDoublingSync sync) {
-                this.eap$SmartDoublingEnabled = sync.eap$getSmartDoublingSynced();
+                this.eap$SmartDoublingMode = sync.eap$getSmartDoublingModeSynced();
                 this.eap$PerProviderScalingLimit = sync.eap$getScalingLimit();
             }
         } catch (Throwable t) {
@@ -98,23 +99,18 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
 
         // 智能翻倍
         this.eap$SmartDoublingToggle = createSmartDoublingToggle(
-                eap$SmartDoublingEnabled,
-                () -> ModNetwork.CHANNEL.sendToServer(new ToggleSmartDoublingC2SPacket()),
-                () -> {
-                    var t = Component.translatable("extendedae_plus.gui.smart_doubling.title");
-                    var line = eap$SmartDoublingEnabled
-                            ? Component.translatable("extendedae_plus.gui.smart_doubling.enabled_desc")
-                            : Component.translatable("extendedae_plus.gui.smart_doubling.disabled_desc");
-                    return List.of(t, line);
-                }
+                this.eap$SmartDoublingMode,
+                backwards -> ModNetwork.CHANNEL.sendToServer(new ToggleSmartDoublingC2SPacket(backwards))
         );
-        this.eap$SmartDoublingToggle.set(eap$SmartDoublingEnabled ? YesNo.YES : YesNo.NO);
         this.addToLeftToolbar(this.eap$SmartDoublingToggle);
 
         // 缩放上限输入框
         this.eap$PerProviderLimitInput = GuiUtil.createPerProviderLimitInput(this.style, this.font, this.eap$PerProviderScalingLimit, limit -> {
-            this.eap$PerProviderScalingLimit = limit;
-            ModNetwork.CHANNEL.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
+            if (this.eap$SmartDoublingMode == SmartDoublingMode.LEGACY
+                    && this.eap$PerProviderScalingLimit != limit) {
+                this.eap$PerProviderScalingLimit = limit;
+                ModNetwork.CHANNEL.sendToServer(new SetPerProviderScalingLimitC2SPacket(limit));
+            }
         });
     }
 
@@ -143,8 +139,8 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
             this.eap$AdvancedBlockingToggle.set(eap$AdvancedBlockingEnabled ? YesNo.YES : YesNo.NO);
         }
         if (this.eap$SmartDoublingToggle != null && this.menu instanceof IPatternProviderMenuDoublingSync sync) {
-            this.eap$SmartDoublingEnabled = sync.eap$getSmartDoublingSynced();
-            this.eap$SmartDoublingToggle.set(eap$SmartDoublingEnabled ? YesNo.YES : YesNo.NO);
+            this.eap$SmartDoublingMode = sync.eap$getSmartDoublingModeSynced();
+            this.eap$SmartDoublingToggle.set(this.eap$SmartDoublingMode);
         }
     }
 
@@ -168,7 +164,7 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
             this.eap$PerProviderLimitInput.setValue(String.valueOf(remoteLimit));
         }
 
-        if (this.eap$SmartDoublingEnabled) {
+        if (this.eap$SmartDoublingMode == SmartDoublingMode.LEGACY) {
             if (!focused && this.eap$PerProviderLimitInput.getValue().trim().isEmpty()) {
                 this.eap$PerProviderLimitInput.setValue("0");
             }
@@ -195,13 +191,16 @@ public abstract class AdvPatternProviderScreenMixin extends AEBaseScreen<AdvPatt
             if (cur.isBlank()) cur = "0";
             this.eap$PerProviderLimitInput.setTooltipMessage(Collections.singletonList(Component.translatable("extendedae_plus.gui.per_provider_limit.tooltip", cur)));
         } else {
+            if (this.getFocused() == this.eap$PerProviderLimitInput) {
+                this.setFocused(null);
+            }
             this.removeWidget(this.eap$PerProviderLimitInput);
         }
     }
 
     @Override
     public void eap$renderInputBackground(GuiGraphics guiGraphics) {
-        if (this.eap$SmartDoublingEnabled
+        if (this.eap$SmartDoublingMode == SmartDoublingMode.LEGACY
                 && this.eap$PerProviderLimitInput != null && this.eap$PerProviderLimitInput.isVisible()) {
             Icon.TOOLBAR_BUTTON_BACKGROUND.getBlitter()
                                           .dest(this.eap$inputBgX - 5, this.eap$inputBgY - 3, this.eap$inputBgW + 6, this.eap$inputBgH - 2)

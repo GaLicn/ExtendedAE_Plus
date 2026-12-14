@@ -25,8 +25,6 @@ import java.util.Map;
 @Mixin(value = CraftingSimulationState.class, remap = false)
 public abstract class CraftingSimulationStateMixin {
 
-    private static final int MAX_SUPER_MATRIX_DISPATCHES = 10;
-
     /**
      * 替换 CraftingPlan 构建逻辑，在此统一处理样板倍率
      */
@@ -45,7 +43,13 @@ public abstract class CraftingSimulationStateMixin {
             IPatternDetails details = entry.getKey();
             long totalAmount = entry.getValue();
 
-            // 只有声明支持智能倍增的样板才参与缩放，避免影响其它 provider。
+            // 处理样板保留基础份数，机器能力由服务端线程查询。
+            if (PatternScaler.isProcessingTask(details)) {
+                finalCrafts.put(details, totalAmount);
+                continue;
+            }
+
+            // 只有支持智能翻倍的样板参与计划缩放。
             if (!(details instanceof ISmartDoublingAwarePattern aware)) {
                 finalCrafts.put(details, totalAmount);
                 continue;
@@ -62,8 +66,9 @@ public abstract class CraftingSimulationStateMixin {
                 continue;
             }
 
+            // 普通矩阵样板按整笔订单提交，由矩阵按实际并行容量执行。
             long perCraftLimit = details instanceof StrictMolecularAssemblerPattern
-                    ? getSuperMatrixDispatchSize(totalAmount)
+                    ? totalAmount
                     : aware.eap$getMultiplierLimit();
 
             if (perCraftLimit <= 0 && ModConfig.INSTANCE.smartScalingMaxMultiplier > 0) {
@@ -133,12 +138,6 @@ public abstract class CraftingSimulationStateMixin {
             return scaled.getOriginal();
         }
         return pattern;
-    }
-
-    private static long getSuperMatrixDispatchSize(long targetAmount) {
-        // 按目标数量动态分包，最多十次发配即可覆盖完整订单。
-        return targetAmount / MAX_SUPER_MATRIX_DISPATCHES
-                + (targetAmount % MAX_SUPER_MATRIX_DISPATCHES == 0 ? 0 : 1);
     }
 
     private static int countProvidersUpTo(Iterable<ICraftingProvider> providers, long maxNeeded) {

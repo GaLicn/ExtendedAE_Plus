@@ -4,135 +4,183 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import appeng.api.stacks.KeyCounter;
 import appeng.crafting.pattern.AEProcessingPattern;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class ScaledProcessingPattern implements IPatternDetails {
-    private final AEProcessingPattern original;
-    private final long multiplier;
+import java.util.Arrays;
+import java.util.Objects;
 
-    public ScaledProcessingPattern(@NotNull AEProcessingPattern original, long multiplier) {
+/**
+ * 缩放后的处理样板，结构完全模拟 AEProcessingPattern。
+ * 保持 sparse/condensed/inputs 的一致性，同时保存原始样板。
+ */
+public class ScaledProcessingPattern implements IPatternDetails {
+    protected final @NotNull IPatternDetails original;
+    protected final long multiplier;
+    private final long legacyBatchSize;
+
+    public ScaledProcessingPattern(@NotNull IPatternDetails original, long multiplier) {
+        this(original, multiplier, 0);
+    }
+
+    public ScaledProcessingPattern(@NotNull IPatternDetails original, long multiplier, long legacyBatchSize) {
         if (multiplier <= 0) throw new IllegalArgumentException("multiplier must be > 0");
+        if (legacyBatchSize < 0) throw new IllegalArgumentException("legacyBatchSize must be >= 0");
         this.original = original;
         this.multiplier = multiplier;
+        this.legacyBatchSize = legacyBatchSize;
     }
 
-    public AEProcessingPattern getOriginal() {return original;}
+    public @NotNull IPatternDetails getOriginal() {return this.original;}
 
-    public long getMultiplier() {return multiplier;}
+    public long getMultiplier() {return this.multiplier;}
 
-    @Override
-    public final AEItemKey getDefinition() {
-        return original.getDefinition();
+    /** 旧版计划中本组每批的固定份数。零表示执行时可按机器容量重新分批。 */
+    public long getLegacyBatchSize() {
+        return legacyBatchSize;
     }
 
     @Override
-    public final IInput[] getInputs() {
-        IPatternDetails.IInput[] original = this.original.getInputs();
+    public AEItemKey getDefinition() {
+        return this.original.getDefinition();
+    }
+
+    @Override
+    public IInput[] getInputs() {
+        IInput[] original = this.original.getInputs();
+        if (multiplier == 1) return original;
         IInput[] scaled = new IInput[original.length];
         for (int i = 0; i < original.length; i++) {
-            scaled[i] = new ScaledInput(original[i], multiplier);
+            scaled[i] = new ScaledInput(original[i], this.multiplier);
         }
         return scaled;
     }
 
     @Override
-    public final GenericStack[] getOutputs() {
-        GenericStack[] original = this.original.getOutputs();
-        GenericStack[] scaled = new GenericStack[original.length];
-        for (int i = 0; i < original.length; i++) {
-            if (original[i] != null) {
-                scaled[i] = new GenericStack(original[i].what(), original[i].amount() * multiplier);
+    public GenericStack[] getOutputs() {
+        return scaleStacks(this.original.getOutputs());
+    }
+
+    @Override
+    public void pushInputsToExternalInventory(KeyCounter[] inputHolder, PatternInputSink sink) {
+        if (multiplier == 1) {
+            original.pushInputsToExternalInventory(inputHolder, sink);
+            return;
+        }
+        // 如果 sparseInputs 与 inputs 一一对应，则无需 reorder
+        if (((AEProcessingPattern) this.original).getSparseInputs().length == this.original.getInputs().length) {
+            // AEProcessingPattern 的默认逻辑
+            IPatternDetails.super.pushInputsToExternalInventory(inputHolder, sink);
+            return;
+        }
+
+        // 否则必须按 sparse 输入顺序推送
+        var allInputs = new KeyCounter();
+        for (var ctr : inputHolder) {
+            allInputs.addAll(ctr);
+        }
+
+        var sparse = this.getSparseInputs(); // 使用已缩放倍率的顺序表
+
+        for (var sparseInput : sparse) {
+            if (sparseInput == null) continue;
+
+            var key = sparseInput.what();
+            long amount = sparseInput.amount();
+
+            long available = allInputs.get(key);
+            if (available < amount) {
+                throw new IllegalStateException(
+                        "Expected " + amount + " of " + key + " but only " + available + " available"
+                );
+            }
+
+            sink.pushInput(key, amount);
+            allInputs.remove(key, amount);
+        }
+    }
+
+    public GenericStack[] getSparseInputs() {
+        return scaleStacks(((AEProcessingPattern) this.original).getSparseInputs());
+    }
+
+    public GenericStack[] getSparseOutputs() {
+        return scaleStacks(((AEProcessingPattern) this.original).getSparseOutputs());
+    }
+
+    // 已展开的旧版任务均使用单份样板，固定批量仍须计入标识以区分整批与余数。
+    private GenericStack[] scaleStacks(GenericStack[] stacks) {
+        if (multiplier == 1) return stacks;
+        var scaled = new GenericStack[stacks.length];
+        for (int index = 0; index < stacks.length; index++) {
+            var stack = stacks[index];
+            if (stack != null) {
+                scaled[index] = new GenericStack(stack.what(), Math.multiplyExact(stack.amount(), multiplier));
             }
         }
         return scaled;
     }
 
-    // 兼容性方法
-    public final GenericStack[] getSparseInputs() {
-        GenericStack[] original = this.original.getSparseInputs();
-        GenericStack[] scaled = new GenericStack[original.length];
-        for (int i = 0; i < original.length; i++) {
-            if (original[i] != null) {
-                scaled[i] = new GenericStack(original[i].what(), original[i].amount() * multiplier);
-            }
-        }
-        return scaled;
-    }
-
-    public final GenericStack[] getSparseOutputs() {
-        GenericStack[] original = this.original.getSparseOutputs();
-        GenericStack[] scaled = new GenericStack[original.length];
-        for (int i = 0; i < original.length; i++) {
-            if (original[i] != null) {
-                scaled[i] = new GenericStack(original[i].what(), original[i].amount() * multiplier);
-            }
-        }
-        return scaled;
-    }
-
-    // equals / hashCode 必须包含 multiplier！不同倍率 = 不同 key
     @Override
     public int hashCode() {
-        int h = original.hashCode();
-        h = 31 * h + Long.hashCode(multiplier);
-        return h;
+        int h = this.original.hashCode();
+        h = 31 * h + Long.hashCode(this.multiplier);
+        return 31 * h + Long.hashCode(legacyBatchSize);
     }
 
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof ScaledProcessingPattern sp)) return false;
-        return sp.original.equals(this.original) && sp.multiplier == this.multiplier;
+        return sp.original.equals(this.original) && sp.multiplier == this.multiplier
+                && sp.legacyBatchSize == this.legacyBatchSize;
     }
 
     @Override
     public String toString() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("Scaled[Mult=").append(multiplier).append("] ");
+        StringBuilder sb = new StringBuilder("Scaled[Mult=")
+                .append(this.multiplier)
+                .append("] ");
 
-        // 输入
         sb.append("Inputs: [");
-        IInput[] inputs = original.getInputs();
-        for (int i = 0; i < inputs.length; i++) {
-            IInput input = inputs[i];
-            GenericStack[] stacks = input.getPossibleInputs();
-            if (stacks != null && stacks.length > 0) {
-                GenericStack stack = stacks[0];
-                sb.append(stack.what()).append("×").append(input.getMultiplier());
-                if (i < inputs.length - 1) sb.append(", ");
-            }
-        }
+        sb.append(String.join(", ",
+                Arrays.stream(this.original.getInputs())
+                        .filter(i -> i.getPossibleInputs() != null && i.getPossibleInputs().length > 0)
+                        .map(i -> {
+                            GenericStack stack = i.getPossibleInputs()[0];
+                            return stack.what() + "×" + i.getMultiplier();
+                        })
+                        .toArray(String[]::new)
+        ));
         sb.append("] ");
 
-        // 输出
         sb.append("Outputs: [");
-        GenericStack[] outputs = original.getOutputs();
-        for (int i = 0; i < outputs.length; i++) {
-            GenericStack stack = outputs[i];
-            if (stack != null) {
-                sb.append(stack.what()).append("×").append(stack.amount());
-                if (i < outputs.length - 1) sb.append(", ");
-            }
-        }
+        sb.append(String.join(", ",
+                Arrays.stream(this.original.getOutputs())
+                        .filter(Objects::nonNull)
+                        .map(s -> s.what() + "×" + s.amount())
+                        .toArray(String[]::new)
+        ));
         sb.append("]");
 
         return sb.toString();
     }
 
+
     private record ScaledInput(IInput original, long multiplier) implements IInput {
         @Override
-        public GenericStack[] getPossibleInputs() {return original.getPossibleInputs();}
+        public GenericStack[] getPossibleInputs() {return this.original.getPossibleInputs();}
 
         @Override
-        public long getMultiplier() {return original.getMultiplier() * multiplier;}
+        public long getMultiplier() {return this.original.getMultiplier() * this.multiplier;}
 
         @Override
-        public boolean isValid(AEKey input, Level level) {return original.isValid(input, level);}
+        public boolean isValid(AEKey input, Level level) {return this.original.isValid(input, level);}
 
         @Override
-        public @Nullable AEKey getRemainingKey(AEKey template) {return original.getRemainingKey(template);}
+        public @Nullable AEKey getRemainingKey(AEKey template) {return this.original.getRemainingKey(template);}
     }
 }

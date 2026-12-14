@@ -4,14 +4,17 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
-import appeng.api.stacks.GenericStack;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import appeng.crafting.pattern.AEProcessingPattern;
 import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
+import com.extendedae_plus.api.smartDoubling.ISmartDoublingAwarePattern;
 import com.extendedae_plus.compat.AdvancedAEScaledPatternBridge;
+import com.extendedae_plus.compat.AppliedMekanisticsBatchCompat;
 import com.extendedae_plus.util.ModCheckUtils;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashSet;
+import java.util.Set;
 
 public final class PatternScaler {
     /**
@@ -25,41 +28,61 @@ public final class PatternScaler {
 
     private PatternScaler() {}
 
+    public static boolean isProcessingTask(IPatternDetails pattern) {
+        return pattern instanceof ISmartDoublingAwarePattern && !(pattern instanceof IMolecularAssemblerSupportedPattern);
+    }
+
     /**
      * 创建缩放样板。
      * 自动支持原版 AE 和可选 AAE 的 AdvProcessingPattern。
      */
-    public static ScaledProcessingPattern createScaled(AEProcessingPattern base, long multiplier) {
-        // Advanced AE 扩展：桥接类返回 null 表示不是 AAE 样板，落到下面的普通样板。
+    public static IPatternDetails createScaled(IPatternDetails base, long multiplier) {
+        if (base instanceof IMolecularAssemblerSupportedPattern molecularPattern) {
+            return new ScaledMolecularAssemblerPattern(molecularPattern, multiplier);
+        }
+        return scaledProcessing(base, multiplier, 0);
+    }
+
+    /** 创建保留旧版计划批量的处理样板。CPU 中的单份任务和实际推送使用相同的组标识。 */
+    public static ScaledProcessingPattern legacyBatch(IPatternDetails base, long multiplier, long legacyBatchSize) {
+        if (legacyBatchSize <= 0) throw new IllegalArgumentException("legacyBatchSize must be > 0");
+        return scaledProcessing(base, multiplier, legacyBatchSize);
+    }
+
+    private static ScaledProcessingPattern scaledProcessing(IPatternDetails base, long multiplier, long legacyBatchSize) {
         if (ADV_AVAILABLE) {
-            ScaledProcessingPattern advPattern = AdvancedAEScaledPatternBridge.tryCreate(base, multiplier);
+            var advPattern = AdvancedAEScaledPatternBridge.tryCreate(base, multiplier, legacyBatchSize);
             if (advPattern != null) {
                 return advPattern;
             }
         }
 
-        // 回退原版
-        return new ScaledProcessingPattern(base, multiplier);
-    }
-
-    public static IPatternDetails createScaled(IPatternDetails base, long multiplier) {
-        if (base instanceof AEProcessingPattern processingPattern) {
-            return createScaled(processingPattern, multiplier);
-        }
-        if (base instanceof IMolecularAssemblerSupportedPattern molecularPattern) {
-            return new ScaledMolecularAssemblerPattern(molecularPattern, multiplier);
-        }
-        return base;
+        return new ScaledProcessingPattern(base, multiplier, legacyBatchSize);
     }
 
     /** 判断样板输入候选与产物是否存在回流键。 */
     public static boolean hasInputOutputOverlap(IPatternDetails pattern) {
+        return !feedbackOutputs(pattern).isEmpty();
+    }
+
+    /** 判断回流键是否与当前合成请求的最终产物相同。 */
+    public static boolean hasFinalOutputFeedback(IPatternDetails pattern, @Nullable AEKey finalOutput) {
+        return finalOutput != null && feedbackOutputs(pattern).contains(finalOutput);
+    }
+
+    private static Set<AEKey> feedbackOutputs(IPatternDetails pattern) {
+        var data = ProcessingBatchData.cached(pattern);
+        return data == null ? findFeedbackOutputs(pattern) : data.feedbackOutputs;
+    }
+
+    static Set<AEKey> findFeedbackOutputs(IPatternDetails pattern) {
         var inputs = pattern.getInputs();
         var outputs = pattern.getOutputs();
         if (inputs == null || outputs == null || outputs.length == 0) {
-            return false;
+            return Set.of();
         }
 
+        Set<AEKey> feedback = null;
         for (var input : inputs) {
             if (input == null) continue;
             var candidates = input.getPossibleInputs();
@@ -68,50 +91,19 @@ public final class PatternScaler {
                 if (candidate == null) continue;
                 for (var output : outputs) {
                     if (output != null && output.what().matches(candidate)) {
-                        return true;
+                        if (feedback == null) feedback = new HashSet<>();
+                        feedback.add(output.what());
                     }
                 }
             }
         }
-        return false;
-    }
-
-    /** 判断回流键是否与当前合成请求的最终产物相同。 */
-    public static boolean hasFinalOutputFeedback(IPatternDetails pattern, @Nullable AEKey finalOutput) {
-        if (finalOutput == null) {
-            return false;
-        }
-
-        var inputs = pattern.getInputs();
-        var outputs = pattern.getOutputs();
-        if (inputs == null || outputs == null || outputs.length == 0) {
-            return false;
-        }
-
-        GenericStack requestedOutput = new GenericStack(finalOutput, 1);
-        for (var input : inputs) {
-            if (input == null || input.getPossibleInputs() == null) {
-                continue;
-            }
-            for (var candidate : input.getPossibleInputs()) {
-                if (candidate == null) {
-                    continue;
-                }
-                for (var output : outputs) {
-                    if (output != null && output.what().matches(candidate)
-                            && output.what().matches(requestedOutput)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+        return feedback == null ? Set.of() : feedback;
     }
 
     /**
-     * 计算基于 limit 的最大允许倍率（单次输出主物品 ≤ limit）
+     * 根据单批材料数量上限计算可派发的最大配方份数。
      */
-    public static int getComputedMul(AEProcessingPattern proc, int limit) {
+    public static int getComputedMul(IPatternDetails proc, int limit) {
         if (limit <= 0) return 0; // 0 = 不限制
 
         long minMul = Long.MAX_VALUE;
@@ -138,7 +130,7 @@ public final class PatternScaler {
         if (key instanceof AEItemKey) return 1L;
         if (key instanceof AEFluidKey) return 1000L;
 
-        // Mekanism Chemical 以 mB 计量，与流体一致；按类名判断，不加载可选模组的类型。
-        return "me.ramidzkh.mekae2.ae2.MekanismKey".equals(key.getClass().getName()) ? 1000L : 1L;
+        // Mekanism 化学品以 mB 计量，匹配资源类型前须确认可选模组已加载。
+        return AppliedBatchInput.isMekanismLoaded() && AppliedMekanisticsBatchCompat.isExactChemicalKey(key) ? 1000L : 1L;
     }
 }
