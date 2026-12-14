@@ -181,6 +181,9 @@ public final class CtrlQPendingUploadUtil {
 			ProviderUploadUtil.ExpansionInsertResult result = ProviderUploadUtil.insertWithExpansion(
 					player, grid, container, toInsert, new CtrlQPatternFilter());
 			if (result.remain().getCount() < remain.getCount()) {
+				ProviderUploadUtil.recordProviderUpload(player, providerId, container,
+						ProviderUploadUtil.findLastChangedSlot(container.getTerminalPatternInventory(),
+								result.before(), result.slotLimit()));
 				remain = result.remain();
 				if (remain.isEmpty()) {
 					return ItemStack.EMPTY;

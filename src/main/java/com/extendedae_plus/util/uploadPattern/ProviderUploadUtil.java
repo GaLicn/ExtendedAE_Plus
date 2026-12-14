@@ -30,7 +30,6 @@ import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.mixin.ae2.accessor.PatternAccessTermContainerTrackerAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.PatternAccessTermMenuAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
-import com.extendedae_plus.mixin.ae2.accessor.PatternProviderLogicAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -46,7 +45,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -66,6 +64,7 @@ public final class ProviderUploadUtil {
     private static final String LAST_UPLOAD_POS_KEY = "eap_last_upload_pos";
     private static final String LAST_UPLOAD_SIDE_KEY = "eap_last_upload_side";
     private static final String LAST_UPLOAD_DIM_KEY = "eap_last_upload_dim";
+    private static final String LAST_UPLOAD_PATTERN_KEY = "eap_last_upload_pattern";
     private static final String LAST_UPLOAD_MATRIX_PLUS_KEY = "eap_last_upload_matrix_plus";
     private static final String LAST_UPLOAD_KIND_PROVIDER = "provider";
     private static final String LAST_UPLOAD_KIND_MATRIX = "matrix";
@@ -76,7 +75,8 @@ public final class ProviderUploadUtil {
     private ProviderUploadUtil() {
     }
 
-    public record LastUploadRecord(String kind, long providerId, int slot, long pos, String side, String dimension, boolean matrixPlus) {
+    public record LastUploadRecord(String kind, long providerId, int slot, long pos, String side, String dimension,
+                                   boolean matrixPlus, ItemStack pattern) {
         public boolean isMatrix() {
             return LAST_UPLOAD_KIND_MATRIX.equals(this.kind);
         }
@@ -122,7 +122,17 @@ public final class ProviderUploadUtil {
     // ------------------------------------------------------------------
 
     public static void recordProviderUpload(ServerPlayer player, long providerId, PatternContainer container, int slot) {
-        if (player == null || container == null || slot < 0) {
+        if (player == null) {
+            return;
+        }
+        InternalInventory inventory = container == null ? null : container.getTerminalPatternInventory();
+        if (inventory == null || slot < 0 || slot >= inventory.size()) {
+            clearLastUploadRecord(player);
+            return;
+        }
+        ItemStack pattern = inventory.getStackInSlot(slot);
+        if (pattern.isEmpty() || !PatternDetailsHelper.isEncodedPattern(pattern)) {
+            clearLastUploadRecord(player);
             return;
         }
 
@@ -134,6 +144,7 @@ public final class ProviderUploadUtil {
         data.putLong(LAST_UPLOAD_POS_KEY, locator != null ? locator.pos() : Long.MIN_VALUE);
         data.putString(LAST_UPLOAD_SIDE_KEY, locator != null ? locator.side() : "");
         data.putString(LAST_UPLOAD_DIM_KEY, locator != null ? locator.dimension() : "");
+        data.put(LAST_UPLOAD_PATTERN_KEY, pattern.saveOptional(player.registryAccess()));
         data.remove(LAST_UPLOAD_MATRIX_PLUS_KEY);
     }
 
@@ -150,6 +161,7 @@ public final class ProviderUploadUtil {
         data.putString(LAST_UPLOAD_SIDE_KEY, "");
         data.putString(LAST_UPLOAD_DIM_KEY, dimension == null ? "" : dimension);
         data.putBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY, isPlus);
+        data.remove(LAST_UPLOAD_PATTERN_KEY);
     }
 
     public static LastUploadRecord getLastUploadRecord(ServerPlayer player) {
@@ -169,22 +181,41 @@ public final class ProviderUploadUtil {
                 data.getLong(LAST_UPLOAD_POS_KEY),
                 data.getString(LAST_UPLOAD_SIDE_KEY),
                 data.getString(LAST_UPLOAD_DIM_KEY),
-                data.getBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY)
+                data.getBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY),
+                data.contains(LAST_UPLOAD_PATTERN_KEY)
+                        ? ItemStack.parseOptional(player.registryAccess(), data.getCompound(LAST_UPLOAD_PATTERN_KEY))
+                        : ItemStack.EMPTY
         );
     }
 
+    public static void clearLastUploadRecord(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        CompoundTag data = player.getPersistentData();
+        data.remove(LAST_UPLOAD_KIND_KEY);
+        data.remove(LAST_UPLOADED_PROVIDER_KEY);
+        data.remove(LAST_UPLOAD_SLOT_KEY);
+        data.remove(LAST_UPLOAD_POS_KEY);
+        data.remove(LAST_UPLOAD_SIDE_KEY);
+        data.remove(LAST_UPLOAD_DIM_KEY);
+        data.remove(LAST_UPLOAD_MATRIX_PLUS_KEY);
+        data.remove(LAST_UPLOAD_PATTERN_KEY);
+    }
+
     public static PatternContainer findProviderContainer(ServerPlayer player, LastUploadRecord record) {
-        if (player == null || record == null || record.isMatrix()) {
+        if (player == null || record == null || record.isMatrix() || record.pos() == Long.MIN_VALUE
+                || record.dimension().isEmpty()) {
             return null;
         }
-
-        Level level = findLevel(player, record.dimension());
-        PatternContainer located = null;
-        IGrid grid = findPlayerGrid(player);
-        if (grid != null && record.pos() != Long.MIN_VALUE && dimensionMatches(level, record.dimension())) {
-            located = findProviderContainerByLocation(grid, record.pos(), record.side(), record.dimension());
+        IGrid menuGrid = resolveGrid(player.containerMenu);
+        PatternContainer located = findProviderContainerByLocation(menuGrid, record.pos(), record.side(), record.dimension());
+        if (located != null) {
+            return located;
         }
-        return located != null ? located : findProviderContainerByLegacyId(player, record.providerId());
+        IGrid wirelessGrid = CtrlQPendingUploadUtil.findPlayerGrid(player);
+        return wirelessGrid == menuGrid ? null
+                : findProviderContainerByLocation(wirelessGrid, record.pos(), record.side(), record.dimension());
     }
 
     public static Level findLevel(ServerPlayer player, String dimension) {
@@ -311,58 +342,22 @@ public final class ProviderUploadUtil {
     // 供应器定位
     // ------------------------------------------------------------------
 
-    private static PatternContainer findProviderContainerByLegacyId(ServerPlayer player, long providerId) {
-        if (providerId >= 0) {
-            PatternAccessTermMenu accessMenu = getPatternAccessMenu(player);
-            return accessMenu != null ? getPatternContainerById(accessMenu, providerId) : null;
-        }
-
-        int index = decodeProviderIndex(providerId);
-        if (index < 0) {
-            return null;
-        }
-
-        List<PatternContainer> providers;
-        if (player.containerMenu instanceof PatternEncodingTermMenu encMenu) {
-            providers = listAvailableProvidersFromGrid(encMenu);
-        } else {
-            IGrid grid = findPlayerGrid(player);
-            providers = grid != null ? listAvailableProvidersFromGrid(grid) : Collections.emptyList();
-        }
-        return index < providers.size() ? providers.get(index) : null;
-    }
-
-    private static int decodeProviderIndex(long providerId) {
-        if (providerId >= 0) return -1;
-        long idx = -1L - providerId;
-        if (idx > Integer.MAX_VALUE) return -1;
-        return (int) idx;
-    }
-
     private static PatternContainer findProviderContainerByLocation(IGrid grid, long pos, String side, String dimension) {
         if (grid == null) {
             return null;
         }
 
-        try {
-            for (var machineClass : grid.getMachineClasses()) {
-                if (!PatternContainer.class.isAssignableFrom(machineClass)) {
-                    continue;
-                }
-                @SuppressWarnings("unchecked")
-                Class<? extends PatternContainer> containerClass = (Class<? extends PatternContainer>) machineClass;
-                for (PatternContainer container : grid.getMachines(containerClass)) {
-                    if (container != null && matchesContainer(container, pos, side, dimension)) {
-                        return container;
-                    }
-                }
-                for (PatternContainer container : grid.getActiveMachines(containerClass)) {
-                    if (container != null && matchesContainer(container, pos, side, dimension)) {
-                        return container;
-                    }
+        for (var machineClass : grid.getMachineClasses()) {
+            if (!PatternContainer.class.isAssignableFrom(machineClass)) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Class<? extends PatternContainer> containerClass = (Class<? extends PatternContainer>) machineClass;
+            for (PatternContainer container : grid.getActiveMachines(containerClass)) {
+                if (container != null && matchesContainer(container, pos, side, dimension)) {
+                    return container;
                 }
             }
-        } catch (Throwable ignored) {
         }
         return null;
     }
@@ -376,52 +371,26 @@ public final class ProviderUploadUtil {
     }
 
     private static HostLocator getHostLocator(PatternContainer container) {
-        if (!(container instanceof PatternProviderLogicAccessor accessor)) {
-            return null;
-        }
-
-        PatternProviderLogicHost host = accessor.eap$host();
-        if (host == null) {
-            return null;
-        }
-
-        BlockEntity blockEntity = host.getBlockEntity();
-        if (blockEntity == null) {
-            return null;
-        }
-
+        BlockEntity blockEntity;
         String side = "";
-        if (host instanceof AEBasePart part) {
+        if (container instanceof AEBasePart part) {
+            if (part.getSide() == null) {
+                return null;
+            }
+            blockEntity = part.getBlockEntity();
             side = part.getSide().getSerializedName();
-        }
-        String dimension = blockEntity.getLevel() != null
-                ? blockEntity.getLevel().dimension().location().toString()
-                : "";
-        return new HostLocator(blockEntity.getBlockPos().asLong(), side, dimension);
-    }
-
-    private static IGrid findPlayerGrid(ServerPlayer player) {
-        if (player == null || player.containerMenu == null) {
+        } else if (container instanceof BlockEntity entity) {
+            blockEntity = entity;
+        } else if (container instanceof PatternProviderLogicHost host) {
+            blockEntity = host.getBlockEntity();
+        } else {
             return null;
         }
-
-        try {
-            if (player.containerMenu instanceof AEBaseMenu abm) {
-                Object target = abm.getTarget();
-                if (target instanceof IActionHost host && host.getActionableNode() != null) {
-                    return host.getActionableNode().getGrid();
-                }
-            }
-        } catch (Throwable ignored) {
+        if (blockEntity == null || blockEntity.getLevel() == null) {
+            return null;
         }
-        return null;
-    }
-
-    private static boolean dimensionMatches(Level level, String dimension) {
-        if (dimension == null || dimension.isEmpty()) {
-            return true;
-        }
-        return level != null && dimension.equals(level.dimension().location().toString());
+        String dimension = blockEntity.getLevel().dimension().location().toString();
+        return new HostLocator(blockEntity.getBlockPos().asLong(), side, dimension);
     }
 
     // ------------------------------------------------------------------

@@ -44,11 +44,14 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
             if (record.isMatrix()) {
                 InternalInventory inv = findMatrixInventory(player, record);
                 if (inv != null) {
-                    returnPatternFromSlot(player, inv, record.slot());
+                    returnPatternFromSlot(player, inv, record.slot(), ItemStack.EMPTY);
                 }
                 return;
             }
 
+            if (record.pattern().isEmpty()) {
+                return;
+            }
             PatternContainer targetContainer = ProviderUploadUtil.findProviderContainer(player, record);
             if (targetContainer == null || !targetContainer.isVisibleInTerminal()) {
                 return;
@@ -56,7 +59,9 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
 
             InternalInventory inv = targetContainer.getTerminalPatternInventory();
             if (inv != null && ProviderUploadUtil.isAccessiblePatternSlot(targetContainer, record.slot())) {
-                returnPatternFromSlot(player, inv, record.slot());
+                if (returnPatternFromSlot(player, inv, record.slot(), record.pattern())) {
+                    ProviderUploadUtil.clearLastUploadRecord(player);
+                }
             }
         });
     }
@@ -89,13 +94,14 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
         return null;
     }
 
-    private static boolean returnPatternFromSlot(ServerPlayer player, InternalInventory inv, int slot) {
+    private static boolean returnPatternFromSlot(ServerPlayer player, InternalInventory inv, int slot, ItemStack expectedPattern) {
         if (slot < 0 || slot >= inv.size()) {
             return false;
         }
 
         ItemStack stack = inv.getStackInSlot(slot);
-        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)) {
+        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)
+                || (!expectedPattern.isEmpty() && !ItemStack.isSameItemSameComponents(stack, expectedPattern))) {
             return false;
         }
 
