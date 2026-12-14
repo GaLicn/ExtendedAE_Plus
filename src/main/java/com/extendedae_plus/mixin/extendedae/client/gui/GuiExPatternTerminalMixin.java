@@ -2,6 +2,7 @@ package com.extendedae_plus.mixin.extendedae.client.gui;
 
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.implementations.blockentities.PatternContainerGroup;
+import appeng.api.stacks.AEKey;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.Icon;
 import appeng.client.gui.me.patternaccess.PatternContainerRecord;
@@ -12,6 +13,7 @@ import com.extendedae_plus.api.IExPatternTerminalSelection;
 import com.extendedae_plus.config.ModConfigs;
 import com.extendedae_plus.mixin.extendedae.accessor.GuiExPatternTerminalAccessor;
 import com.extendedae_plus.mixin.extendedae.accessor.GuiExPatternTerminalGroupHeaderRowAccessor;
+import com.extendedae_plus.mixin.extendedae.accessor.GuiExPatternTerminalSlotsRowAccessor;
 import com.extendedae_plus.network.OpenProviderUiC2SPacket;
 import com.extendedae_plus.network.UploadInventoryPatternToProviderC2SPacket;
 import com.extendedae_plus.util.GuiUtil;
@@ -20,6 +22,7 @@ import com.glodblock.github.extendedae.client.gui.GuiExPatternTerminal;
 import com.glodblock.github.extendedae.container.ContainerExPatternTerminal;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -43,6 +46,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -63,6 +67,14 @@ public abstract class GuiExPatternTerminalMixin extends AEBaseScreen<AEBaseMenu>
     @Unique
     private boolean eap$showSlots;
     @Unique
+    private static Boolean eap$lastMergeEmptySlots;
+    @Unique
+    private IconButton eap$mergeEmptySlotsButton;
+    @Unique
+    private boolean eap$mergeEmptySlots;
+    @Unique
+    private final Map<Long, Integer> eap$visibleSlots = new HashMap<>();
+    @Unique
     private long eap$currentlyChoicePatterProvider = -1;
     @Unique
     private final Map<Integer, Button> eap$openUIButtons = new HashMap<>();
@@ -70,6 +82,15 @@ public abstract class GuiExPatternTerminalMixin extends AEBaseScreen<AEBaseMenu>
     protected GuiExPatternTerminalMixin(AEBaseMenu menu, Inventory playerInventory, Component title,
                                         ScreenStyle style) {
         super(menu, playerInventory, title, style);
+    }
+
+    @WrapOperation(method = "getOrComputePatternSearchData", at = @At(value = "INVOKE",
+            target = "Lappeng/api/stacks/AEKey;getDisplayName()Lnet/minecraft/network/chat/Component;", remap = false),
+            remap = false, require = 2)
+    private Component eap$includePatternModId(AEKey key, Operation<Component> original) {
+        Component name = original.call(key);
+        String modId = key.getModId();
+        return modId == null ? name : Component.literal(name.getString() + " @" + modId);
     }
 
     /**
@@ -196,6 +217,10 @@ public abstract class GuiExPatternTerminalMixin extends AEBaseScreen<AEBaseMenu>
         } catch (Throwable ignored) {
             eap$showSlots = false;
         }
+        if (eap$lastMergeEmptySlots == null) {
+            eap$lastMergeEmptySlots = ModConfigs.PATTERN_TERMINAL_MERGE_EMPTY_SLOTS_DEFAULT.get();
+        }
+        eap$mergeEmptySlots = eap$lastMergeEmptySlots;
 
         eap$toggleSlotsButton = new IconButton(button -> {
             eap$showSlots = !eap$showSlots;
@@ -212,6 +237,21 @@ public abstract class GuiExPatternTerminalMixin extends AEBaseScreen<AEBaseMenu>
         eap$toggleSlotsButton.setTooltip(Tooltip.create(
                 Component.translatable("gui.expatternprovider.toggle_slots")));
         addToLeftToolbar(eap$toggleSlotsButton);
+
+        eap$mergeEmptySlotsButton = new IconButton(button -> {
+            eap$mergeEmptySlots = !eap$mergeEmptySlots;
+            eap$lastMergeEmptySlots = eap$mergeEmptySlots;
+            GuiExPatternTerminalAccessor terminal = (GuiExPatternTerminalAccessor) (Object) this;
+            terminal.eap$refreshList();
+        }) {
+            @Override
+            protected Icon getIcon() {
+                return eap$mergeEmptySlots ? Icon.PATTERN_TERMINAL_NOT_FULL : Icon.PATTERN_TERMINAL_ALL;
+            }
+        };
+        eap$mergeEmptySlotsButton.setTooltip(Tooltip.create(Component.translatable(
+                eap$mergeEmptySlots ? "gui.expatternprovider.unmerge_empty_slots" : "gui.expatternprovider.merge_empty_slots")));
+        addToLeftToolbar(eap$mergeEmptySlotsButton);
     }
 
     /**
@@ -242,45 +282,91 @@ public abstract class GuiExPatternTerminalMixin extends AEBaseScreen<AEBaseMenu>
             eap$toggleSlotsButton.setTooltip(Tooltip.create(Component.translatable(
                     eap$showSlots ? "gui.expatternprovider.hide_slots" : "gui.expatternprovider.show_slots")));
         }
+        if (eap$mergeEmptySlotsButton != null) {
+            eap$mergeEmptySlotsButton.setTooltip(Tooltip.create(Component.translatable(
+                    eap$mergeEmptySlots ? "gui.expatternprovider.unmerge_empty_slots" : "gui.expatternprovider.merge_empty_slots")));
+        }
         eap$clearOpenButtons();
     }
 
     @Inject(method = "refreshList", at = @At("TAIL"), remap = false, require = 0)
     private void eap$onRefreshListEnd(CallbackInfo ci) {
-        if (eap$showSlots) {
+        eap$visibleSlots.clear();
+        if (eap$showSlots && !eap$mergeEmptySlots) {
             return;
         }
+        GuiExPatternTerminalAccessor terminal = (GuiExPatternTerminalAccessor) (Object) this;
+        @SuppressWarnings("unchecked")
+        ArrayList<Object> rows = (ArrayList<Object>) (ArrayList<?>) terminal.getRows();
+        HashMap<Integer, HighlightButton> highlightButtons = terminal.eap$getHighlightButtons();
+        HashMap<Integer, HighlightButton> rebuiltButtons = new HashMap<>();
+        ArrayList<Object> rebuiltRows = new ArrayList<>(rows.size());
 
-        try {
-            GuiExPatternTerminalAccessor terminal = (GuiExPatternTerminalAccessor) (Object) this;
-            @SuppressWarnings("unchecked")
-            ArrayList<Object> rows = (ArrayList<Object>) (ArrayList<?>) terminal.getRows();
-            HashMap<Integer, HighlightButton> highlightButtons = terminal.eap$getHighlightButtons();
-            HashMap<Integer, HighlightButton> rebuiltButtons = new HashMap<>();
-            int newIndex = 0;
-
-            for (int index = 0; index < rows.size(); index++) {
-                Object row = rows.get(index);
-                if (!(row instanceof GuiExPatternTerminalGroupHeaderRowAccessor)) {
+        for (int index = 0; index < rows.size(); index++) {
+            Object row = rows.get(index);
+            int newIndex = rebuiltRows.size();
+            if (!eap$showSlots) {
+                if (row instanceof GuiExPatternTerminalGroupHeaderRowAccessor) {
+                    rebuiltRows.add(row);
+                    HighlightButton button = highlightButtons.get(index + 1);
+                    if (button != null) {
+                        rebuiltButtons.put(newIndex, button);
+                    }
+                }
+                continue;
+            }
+            if (row instanceof GuiExPatternTerminalSlotsRowAccessor slotsRow) {
+                PatternContainerRecord container = slotsRow.getContainer();
+                int visibleSlots = eap$visibleSlots.computeIfAbsent(container.getServerId(),
+                        unused -> eap$countVisibleSlots(container));
+                if (slotsRow.getOffset() >= visibleSlots) {
                     continue;
                 }
-
-                rows.set(newIndex, row);
-                HighlightButton button = highlightButtons.get(index + 1);
-                if (button != null) {
-                    rebuiltButtons.put(newIndex, button);
-                }
-                newIndex++;
+                slotsRow.eap$setSlots(Math.min(slotsRow.getSlots(), visibleSlots - slotsRow.getOffset()));
             }
-
-            while (rows.size() > newIndex) {
-                rows.removeLast();
+            rebuiltRows.add(row);
+            HighlightButton button = highlightButtons.get(index);
+            if (button != null) {
+                rebuiltButtons.put(newIndex, button);
             }
-            highlightButtons.clear();
-            highlightButtons.putAll(rebuiltButtons);
-            terminal.eap$resetScrollbar();
-        } catch (Throwable ignored) {
         }
+        Set<HighlightButton> retainedButtons = new HashSet<>(rebuiltButtons.values());
+        highlightButtons.values().stream().filter(button -> !retainedButtons.contains(button)).forEach(this::removeWidget);
+        rows.clear();
+        rows.addAll(rebuiltRows);
+        highlightButtons.clear();
+        highlightButtons.putAll(rebuiltButtons);
+        terminal.eap$resetScrollbar();
+    }
+
+    @Inject(method = "postIncrementalUpdate", at = @At("TAIL"), remap = false, require = 1)
+    private void eap$refreshAfterInventoryChange(long id, Int2ObjectMap<ItemStack> changes, CallbackInfo ci) {
+        if (changes.isEmpty()) {
+            return;
+        }
+        GuiExPatternTerminalAccessor terminal = (GuiExPatternTerminalAccessor) (Object) this;
+        PatternContainerRecord container = terminal.eap$getById().get(id);
+        if (container == null) {
+            return;
+        }
+        terminal.eap$getCachedSearches().clear();
+        Integer previousSlots = eap$visibleSlots.get(id);
+        if (!terminal.getSearchField().getValue().isEmpty()
+                || eap$showSlots && eap$mergeEmptySlots && previousSlots != null
+                && previousSlots != eap$countVisibleSlots(container)) {
+            terminal.eap$setNeedsRefresh(true);
+        }
+    }
+
+    @Unique
+    private int eap$countVisibleSlots(PatternContainerRecord container) {
+        var inventory = container.getInventory();
+        for (int slot = inventory.size() - 1; slot >= 0; slot--) {
+            if (!inventory.getStackInSlot(slot).isEmpty()) {
+                return Math.min(inventory.size(), slot + 2);
+            }
+        }
+        return Math.min(inventory.size(), 1);
     }
 
     @WrapOperation(

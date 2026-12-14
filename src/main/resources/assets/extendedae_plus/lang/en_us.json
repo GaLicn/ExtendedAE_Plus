@@ -2,6 +2,8 @@
   "gui.expatternprovider.toggle_slots": "Toggle Slot Display",
   "gui.expatternprovider.hide_slots": "Hide Slots",
   "gui.expatternprovider.show_slots": "Show Slots",
+  "gui.expatternprovider.merge_empty_slots": "Merge Empty Slots",
+  "gui.expatternprovider.unmerge_empty_slots": "Unmerge Empty Slots",
   "gui.expatternprovider.clear_selection": "Clear Selection",
   "tooltip.extendedae_plus.show_pattern_scaling_controls": "Show Pattern Scaling Controls",
   "tooltip.extendedae_plus.hide_pattern_scaling_controls": "Hide Pattern Scaling Controls",

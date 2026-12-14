@@ -2,6 +2,8 @@
   "gui.expatternprovider.toggle_slots": "切换槽位显示",
   "gui.expatternprovider.hide_slots": "隐藏槽位",
   "gui.expatternprovider.show_slots": "显示槽位",
+  "gui.expatternprovider.merge_empty_slots": "合并空槽位",
+  "gui.expatternprovider.unmerge_empty_slots": "取消合并空槽位",
   "gui.expatternprovider.clear_selection": "取消选择",
   "tooltip.extendedae_plus.show_pattern_scaling_controls": "显示样板倍率按钮",
   "tooltip.extendedae_plus.hide_pattern_scaling_controls": "隐藏样板倍率按钮",

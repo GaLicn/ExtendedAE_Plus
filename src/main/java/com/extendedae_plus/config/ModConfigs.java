@@ -12,6 +12,7 @@ public final class ModConfigs {
     public static final ModConfigSpec CLIENT_SPEC;
     public static final ModConfigSpec.BooleanValue SHOW_ENCODER_PATTERN_PLAYER;
     public static final ModConfigSpec.BooleanValue PATTERN_TERMINAL_SHOW_SLOTS_DEFAULT;
+    public static final ModConfigSpec.BooleanValue PATTERN_TERMINAL_MERGE_EMPTY_SLOTS_DEFAULT;
     public static final ModConfigSpec.BooleanValue JEI_NETWORK_OVERLAY_ENABLED;
     public static final ModConfigSpec.BooleanValue EXTENDED_PATTERN_PROVIDER_SHOW_SCALING_CONTROLS;
     // 样板自动上传属客户端偏好：由客户端决定并在编码动作时随包上报，服务端据此执行。
@@ -49,6 +50,12 @@ public final class ModConfigs {
                         "影响进入界面时SlotsRow的默认可见性，仅影响客户端显示"
                 )
                 .define("patternTerminalShowSlotsDefault", true);
+        PATTERN_TERMINAL_MERGE_EMPTY_SLOTS_DEFAULT = clientBuilder
+                .comment(
+                        "样板终端默认是否合并空槽位",
+                        "开启后显示至最后一个非空槽位之后的一个空槽位，且不超过供应器容量"
+                )
+                .define("patternTerminalMergeEmptySlotsDefault", true);
         JEI_NETWORK_OVERLAY_ENABLED = clientBuilder
                 .comment(
                         "JEI / EMI 中是否显示 AE2 网络库存与可合成状态",
