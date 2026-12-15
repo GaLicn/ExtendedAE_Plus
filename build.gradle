@@ -309,3 +309,7 @@ if (providers.gradleProperty('issue176GameTest').isPresent()) {
 if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
     apply from: 'src/test/machine-batch-gametest.gradle'
 }
+
+if (providers.gradleProperty('infinityListingGameTest').isPresent()) {
+    apply from: 'src/test/infinity-listing-gametest.gradle'
+}

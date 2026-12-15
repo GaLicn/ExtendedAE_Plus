@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = StorageService.class, remap = false)
 public abstract class StorageServiceListingMixin {
@@ -27,6 +28,14 @@ public abstract class StorageServiceListingMixin {
     @Unique private volatile boolean eap$republishListing;
     @Unique private boolean eap$refreshing;
     @Unique private boolean eap$nestedRefresh;
+
+    @Inject(method = "getCachedInventory", at = @At("HEAD"), cancellable = true)
+    private void eap$preserveCollectingSnapshot(CallbackInfoReturnable<KeyCounter> cir) {
+        if (eap$refreshing && cachedStacksNeedUpdate && ((InfinityCellNetwork) storage).eap$isCollectingCellListing()) {
+            // 枚举回调读取当前挂载前缀，延后失效后的刷新以保留计数器及其模糊索引。
+            cir.setReturnValue(cachedAvailableStacks);
+        }
+    }
 
     @Inject(method = "invalidateCache", at = @At("HEAD"))
     private void eap$requestRepublication(CallbackInfo ci) {
@@ -47,7 +56,7 @@ public abstract class StorageServiceListingMixin {
         eap$refreshing = true;
         eap$nestedRefresh = false;
         try {
-            var listing = network.eap$collectCellChanges(cachedAvailableStacks);
+            var listing = network.eap$collectCellChanges(cachedAvailableStacks, cachedAvailableAmounts);
             if (listing == null) {
                 return;
             }
@@ -56,6 +65,9 @@ public abstract class StorageServiceListingMixin {
             eap$nestedRefresh = false;
             listing.publish(cachedAvailableStacks, cachedAvailableAmounts, republish, this::postWatcherUpdate,
                     () -> eap$nestedRefresh);
+            if (listing.usesFullListing()) {
+                network.eap$invalidateCellListing();
+            }
         } catch (RuntimeException | Error failure) {
             network.eap$invalidateCellListing();
             cachedStacksNeedUpdate = true;

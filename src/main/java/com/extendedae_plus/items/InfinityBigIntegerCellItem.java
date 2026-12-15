@@ -44,7 +44,7 @@ public class InfinityBigIntegerCellItem extends Item implements ICellWorkbenchIt
         if (!customData.isEmpty()) {
             CompoundTag tag = customData.copyTag();
 
-            if (tag.contains(InfinityConstants.INFINITY_CELL_UUID)) {
+            if (tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)) {
                 String uuidStr = tag.getUUID(InfinityConstants.INFINITY_CELL_UUID).toString();
                 tooltip.add(
                         Component.literal("UUID: ").withStyle(ChatFormatting.GRAY)

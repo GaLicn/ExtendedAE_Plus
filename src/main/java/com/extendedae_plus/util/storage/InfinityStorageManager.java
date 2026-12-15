@@ -1,11 +1,13 @@
 package com.extendedae_plus.util.storage;
 
+import appeng.core.AELog;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -33,26 +35,17 @@ public class InfinityStorageManager extends SavedData {
     // 构造方法，初始化磁盘Map
     public InfinityStorageManager() {
         cells = new Object2ObjectOpenHashMap<>();
-        // 标记数据为“脏”，确保新创建的实例在下次保存时写入磁盘
-        this.setDirty();
     }
 
     // 私有构造方法，用于从已有Map创建StorageManager
     private InfinityStorageManager(Object2ObjectMap<UUID, InfinityDataStorage> cells) {
         // 确保使用已加载的数据
         this.cells = cells;
-        // 标记数据为“脏”，确保新创建的实例在下次保存时写入磁盘
-        this.setDirty();
     }
 
 
     // 静态方法，从 NBT 数据反序列化创建 StorageManager 实例
     public static InfinityStorageManager readNbt(CompoundTag nbt, HolderLookup.Provider registries) {
-        // 读取格式版本，缺省视为 1（兼容旧档）
-        int version = nbt.contains(InfinityConstants.FORMAT_VERSION_FIELD) ?
-                nbt.getInt(InfinityConstants.FORMAT_VERSION_FIELD) :
-                1;
-
         // 从 NBT 中获取磁盘数据列表，指定类型为 CompoundTag（TAG_COMPOUND）
         ListTag cellList = nbt.getList(InfinityConstants.INFINITY_CELL_LIST, CompoundTag.TAG_COMPOUND);
         Object2ObjectMap<UUID, InfinityDataStorage> cells =
@@ -61,6 +54,11 @@ public class InfinityStorageManager extends SavedData {
         for (int i = 0; i < cellList.size(); i++) {
             // 获取当前索引的 CompoundTag，表示单个磁盘的数据
             CompoundTag cell = cellList.getCompound(i);
+            if (!cell.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
+                    || !cell.contains(InfinityConstants.INFINITY_CELL_DATA, Tag.TAG_COMPOUND)) {
+                AELog.warn("Skipping malformed Devourer cell at index %d", i);
+                continue;
+            }
             // 从 CompoundTag 中读取 UUID 和 DataStorage 数据，并存入 cells 映射
             cells.put(
                     cell.getUUID(InfinityConstants.INFINITY_CELL_UUID),

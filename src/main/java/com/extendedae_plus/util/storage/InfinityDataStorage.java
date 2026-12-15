@@ -42,6 +42,7 @@ public class InfinityDataStorage {
     private long listingVersion;
     @Nullable
     private AEKey[] listingChanges;
+    private int fuzzyKeyCount;
 
     public InfinityDataStorage() {
         this(new Object2LongOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), BigInteger.ZERO);
@@ -53,6 +54,16 @@ public class InfinityDataStorage {
         this.longAmounts = longAmounts;
         this.bigAmounts = bigAmounts;
         this.setItemCount(itemCount);
+        for (var key : longAmounts.keySet()) {
+            if (key.getFuzzySearchMaxValue() > 0) {
+                this.fuzzyKeyCount++;
+            }
+        }
+        for (var key : bigAmounts.keySet()) {
+            if (key.getFuzzySearchMaxValue() > 0) {
+                this.fuzzyKeyCount++;
+            }
+        }
     }
 
     // 获取精确总数。只有存在尚未合并的增量时才进行一次 BigInteger 加法
@@ -89,11 +100,12 @@ public class InfinityDataStorage {
     }
 
     public void addAvailableStacks(KeyCounter out) {
-        boolean outputWasEmpty = out.isEmpty();
+        // 即使计数器为空，盘内不同模糊键也可能共用索引项。仅在总量可由 long 表示时直接累加。
+        boolean canAddDirectly = this.bigItemCount == null && out.isEmpty();
         for (var entry : Object2LongMaps.fastIterable(this.longAmounts)) {
             AEKey key = entry.getKey();
             long amount = entry.getLongValue();
-            if (outputWasEmpty) {
+            if (canAddDirectly) {
                 out.add(key, amount);
                 continue;
             }
@@ -106,7 +118,7 @@ public class InfinityDataStorage {
 
         for (var entry : Object2ObjectMaps.fastIterable(this.bigAmounts)) {
             AEKey key = entry.getKey();
-            long existing = outputWasEmpty ? 0 : out.get(key);
+            long existing = out.get(key);
             if (existing < 0) {
                 BigInteger sum = entry.getValue().add(BigInteger.valueOf(existing));
                 out.set(key, sum.compareTo(BI_LONG_MAX) > 0 ? Long.MAX_VALUE : sum.longValue());
@@ -119,6 +131,15 @@ public class InfinityDataStorage {
     public long getListingVersion() {
         this.listingObserved = true;
         return this.listingVersion;
+    }
+
+    public boolean hasFuzzyKeys() {
+        return this.fuzzyKeyCount != 0;
+    }
+
+    public boolean hasListingKeyCollisions() {
+        return this.hasFuzzyKeys()
+                && InfinityNetworkListing.hasPotentialCollisions(this.longAmounts.keySet(), this.bigAmounts.keySet());
     }
 
     public long getListedAmount(AEKey key) {
@@ -194,6 +215,9 @@ public class InfinityDataStorage {
             BigInteger currentBigAmount = this.bigAmounts.get(key);
             if (currentBigAmount == null) {
                 this.longAmounts.put(key, amount);
+                if (key.getFuzzySearchMaxValue() > 0) {
+                    this.fuzzyKeyCount++;
+                }
             } else {
                 this.bigAmounts.put(key, currentBigAmount.add(BigInteger.valueOf(amount)));
             }
@@ -220,6 +244,9 @@ public class InfinityDataStorage {
 
         this.longAmounts.removeLong(key);
         this.bigAmounts.put(key, newAmount);
+        if (previousAmount.signum() == 0 && key.getFuzzySearchMaxValue() > 0) {
+            this.fuzzyKeyCount++;
+        }
         this.setItemCount(newItemCount);
         this.recordListingChange(key);
     }
@@ -254,6 +281,9 @@ public class InfinityDataStorage {
             long extractedAmount = Math.min(currentAmount, amount);
             if (extractedAmount == currentAmount) {
                 this.longAmounts.removeLong(key);
+                if (key.getFuzzySearchMaxValue() > 0) {
+                    this.fuzzyKeyCount--;
+                }
             } else {
                 this.longAmounts.put(key, currentAmount - extractedAmount);
             }
@@ -275,6 +305,9 @@ public class InfinityDataStorage {
         BigInteger remainingAmount = currentBigAmount.subtract(removedAmount);
         if (remainingAmount.signum() <= 0) {
             this.bigAmounts.remove(key);
+            if (key.getFuzzySearchMaxValue() > 0) {
+                this.fuzzyKeyCount--;
+            }
         } else if (remainingAmount.bitLength() <= LONG_MAX_BIT_LENGTH) {
             this.bigAmounts.remove(key);
             this.longAmounts.put(key, remainingAmount.longValue());
@@ -336,7 +369,12 @@ public class InfinityDataStorage {
         Object2ObjectMap<AEKey, BigInteger> storedBigAmounts = new Object2ObjectOpenHashMap<>();
         for (int i = 0; i < limit; i++) {
             AEKey key = AEKey.fromTagGeneric(registries, keys.getCompound(i));
-            BigInteger amount = new BigInteger(amounts.getCompound(i).getByteArray("value"));
+            byte[] amountBytes = amounts.getCompound(i).getByteArray("value");
+            if (amountBytes.length == 0) {
+                AELog.warn("Skipping Devourer stack with missing or empty amount at index %d", i);
+                continue;
+            }
+            BigInteger amount = new BigInteger(amountBytes);
             if (key == null || amount.signum() <= 0) {
                 continue;
             }

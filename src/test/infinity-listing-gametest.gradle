@@ -1,0 +1,25 @@
+def listingTests = sourceSets.create('infinityListingGameTest') {
+    java.setSrcDirs(['src/test/java'])
+    java.include '**/InfinityListingGameTests.java'
+    resources.setSrcDirs(['src/test/resources/machine-batch'])
+    resources.include 'data/extendedae_plus/structure/machine_batch_test.nbt'
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+}
+
+configurations.named(listingTests.runtimeClasspathConfigurationName) {
+    extendsFrom configurations.runtimeClasspath
+    exclude group: 'maven.modrinth', module: 'neoecoae'
+    exclude group: 'maven.modrinth', module: 'ae2-lightning-tech'
+    exclude group: 'maven.modrinth', module: 'thunderbolt-core'
+    exclude group: 'curse.maven', module: 'jade-324717'
+    exclude group: 'curse.maven', module: 'mekanism-268560'
+    exclude group: 'curse.maven', module: 'applied-mekanistics-574300'
+    exclude group: 'curse.maven', module: 'applied-flux-965012'
+}
+
+neoForge.mods[mod_id].sourceSet(listingTests)
+neoForge.runs.gameTestServer {
+    sourceSet = listingTests
+    gameDirectory = layout.buildDirectory.dir('infinity-listing-gametest')
+    logLevel = org.slf4j.event.Level.INFO
+}

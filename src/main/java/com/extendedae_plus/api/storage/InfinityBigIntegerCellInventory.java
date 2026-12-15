@@ -97,7 +97,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
             bd = bd.divide(thousand, 2, RoundingMode.HALF_UP);
             idx++;
         }
-        return df.format(bd.doubleValue()) + units[idx];
+        return df.format(bd) + units[idx];
     }
 
     static InfinityBigIntegerCellInventory createInventory(ItemStack stack,
@@ -181,7 +181,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
             tag.putByteArray(InfinityConstants.INFINITY_CELL_ITEM_COUNT, itemCountBytes);
         }
 
-        this.self.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        CustomData.set(DataComponents.CUSTOM_DATA, this.self, tag);
         this.isPersisted = true;
     }
 
@@ -197,7 +197,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         tag.remove(InfinityConstants.INFINITY_ITEM_TYPES);
         // 向后兼容
         tag.remove(InfinityConstants.INFINITY_CELL_ITEM_COUNT);
-        this.self.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        CustomData.set(DataComponents.CUSTOM_DATA, this.self, tag);
         this.cellUuid = null;
         this.cachedCellStorage = null;
         this.cachedStorageRevision = Long.MIN_VALUE;
@@ -239,7 +239,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         }
 
         CompoundTag tag = data.copyTag();
-        return tag.contains(InfinityConstants.INFINITY_CELL_UUID)
+        return tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
                 ? tag.getUUID(InfinityConstants.INFINITY_CELL_UUID)
                 : null;
     }
@@ -340,9 +340,11 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
                 || (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode))) {
             return false;
         }
-        return !(what instanceof AEItemKey itemKey
-                && itemKey.getItem() instanceof InfinityBigIntegerCellItem
-                && itemKey.get(DataComponents.CUSTOM_DATA) != null);
+        if (what instanceof AEItemKey itemKey && itemKey.getItem() instanceof InfinityBigIntegerCellItem) {
+            CustomData data = itemKey.get(DataComponents.CUSTOM_DATA);
+            return data == null || data.isEmpty();
+        }
+        return true;
     }
 
     @Override
@@ -388,6 +390,21 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     public long getListingVersion() {
         InfinityDataStorage cellStorage = this.getExistingCellStorage();
         return cellStorage == null ? 0 : cellStorage.getListingVersion();
+    }
+
+    public boolean hasFuzzyListingKeys() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage != null && cellStorage.hasFuzzyKeys();
+    }
+
+    public int getListingKeyCount() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage == null ? 0 : cellStorage.size();
+    }
+
+    public boolean hasListingKeyCollisions() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage != null && cellStorage.hasListingKeyCollisions();
     }
 
     public long getListedAmount(AEKey key) {

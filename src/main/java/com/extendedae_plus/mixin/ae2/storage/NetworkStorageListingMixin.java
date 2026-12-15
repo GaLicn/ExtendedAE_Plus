@@ -1,10 +1,12 @@
 package com.extendedae_plus.mixin.ae2.storage;
 
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
 import appeng.me.storage.NetworkStorage;
 import com.extendedae_plus.api.storage.InfinityCellNetwork;
 import com.extendedae_plus.util.storage.InfinityNetworkListing;
+import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -46,7 +48,13 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
     }
 
     @Override
-    public @Nullable InfinityNetworkListing eap$collectCellChanges(KeyCounter published) {
+    public boolean eap$isCollectingCellListing() {
+        var server = ServerLifecycleHooks.getCurrentServer();
+        return server != null && server.isSameThread() && mountsInUse;
+    }
+
+    @Override
+    public @Nullable InfinityNetworkListing eap$collectCellChanges(KeyCounter published, Object2LongMap<AEKey> previous) {
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null || !server.isSameThread() || mountsInUse) {
             eap$invalidateCellListing();
@@ -60,7 +68,7 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
             // 与 AE2 的网络枚举共用重入保护，挂载回调中申请的挂卸仍由网络排队处理。
             mountsInUse = true;
             try {
-                eap$cellListing.collect(published);
+                eap$cellListing.collect(published, previous);
             } finally {
                 mountsInUse = false;
             }
