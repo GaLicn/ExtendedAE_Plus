@@ -1,22 +1,22 @@
 import java.util.zip.ZipFile
 
 def profile = providers.gradleProperty('machineBatchProfile').getOrElse('all')
-if (!(profile in ['all', 'core', 'machines', 'none', 'mekanism', 'lightning', 'neoeco', 'production'])) {
+if (!(profile in ['all', 'core', 'machines', 'none', 'mekanism', 'lightning', 'neoeco', 'listing', 'production'])) {
     throw new GradleException("未知的智能翻倍测试配置 ${profile}")
 }
 
 def production = profile == 'production'
 def externalMachines = profile in ['all', 'machines', 'production']
 def appliedResources = profile in ['all', 'production']
-def removeApplied = profile in ['none', 'mekanism']
-def isolated = profile in ['lightning', 'neoeco']
+def removeApplied = profile in ['none', 'mekanism', 'listing']
+def isolated = profile in ['lightning', 'neoeco', 'listing']
 def enderIo = 'maven.modrinth:enderio:nJnmg29v'
 def thermalFoundation = 'maven.modrinth:thermal-foundation:44ilyZbi'
 def extraRuntime = ['just-enough-characters-']
 if (removeApplied) {
     extraRuntime += ['applied-flux-', 'applied-mekanistics-']
 }
-if (profile == 'none') {
+if (profile in ['none', 'listing']) {
     extraRuntime += ['mekanism-']
 }
 if (profile == 'lightning') {
@@ -41,10 +41,15 @@ sourceSets {
                 '**/StandardToolCpuGameTests.java'
         if (isolated) {
             java.include '**/MachineBatchTestMod.java', '**/BatchDispatchTestNetwork.java',
-                    profile == 'lightning' ? '**/LightningTechBatchGameTests.java' : '**/NeoEcoBatchGameTests.java'
+                    profile == 'lightning' ? '**/LightningTechBatchGameTests.java' :
+                            profile == 'neoeco' ? '**/NeoEcoBatchGameTests.java' : '**/InfinityListingGameTests.java'
+            if (profile == 'neoeco') {
+                java.include '**/InfinityListingEcoGameTests.java'
+            }
         } else {
             java.include 'com/extendedae_plus/gametest/**'
-            java.exclude '**/LightningTechBatchGameTests.java', '**/NeoEcoBatchGameTests.java'
+            java.exclude '**/LightningTechBatchGameTests.java', '**/NeoEcoBatchGameTests.java',
+                    '**/InfinityListingEcoGameTests.java'
             if (!production) {
                 java.exclude '**/BotaniaBatchGameTests.java', '**/GtceuBatchGameTests.java'
             }
