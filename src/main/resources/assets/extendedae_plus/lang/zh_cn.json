@@ -208,8 +208,6 @@
   "key.extendedae_plus.jei_craft": "打开 AE 下单界面",
   "key.extendedae_plus.force_craft": "强制下单（世界方块）",
   "key.categories.extendedae_plus": "扩展AE Plus",
-  "tooltip.extendedae_plus.jei_bookmark_key_hint": "%1$s：%2$s",
-  "tooltip.extendedae_plus.jei_bookmark_mod_search": "在终端按模组筛选",
   "message.extendedae_plus.hover_item_first": "请先将鼠标悬停在物品上。",
   "message.extendedae_plus.no_recipes_found": "未找到相关配方。",
   "message.extendedae_plus.recipe_not_found": "未找到该配方。",

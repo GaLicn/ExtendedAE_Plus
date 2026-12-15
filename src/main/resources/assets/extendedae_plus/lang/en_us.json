@@ -207,8 +207,6 @@
   "key.extendedae_plus.jei_craft": "Open AE Crafting Request",
   "key.extendedae_plus.force_craft": "Force Craft (World Block)",
   "key.categories.extendedae_plus": "ExtendedAE Plus",
-  "tooltip.extendedae_plus.jei_bookmark_key_hint": "%1$s: %2$s",
-  "tooltip.extendedae_plus.jei_bookmark_mod_search": "Filter Terminal by Mod",
   "message.extendedae_plus.hover_item_first": "Hover an item first.",
   "message.extendedae_plus.no_recipes_found": "No related recipes found.",
   "message.extendedae_plus.recipe_not_found": "Recipe not found.",
