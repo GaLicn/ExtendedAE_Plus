@@ -43,6 +43,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     private final ItemStack self;
     @Nullable
     private UUID cellUuid;
+    private boolean invalidCellUuid;
     @Nullable
     private final InfinityStorageManager storageManager;
     @Nullable
@@ -112,14 +113,15 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private InfinityDataStorage getExistingCellStorage() {
-        UUID uuid = this.cellUuid;
-        if (uuid == null || this.storageManager == null) {
+        if (this.storageManager == null) {
             return null;
         }
-
         long storageRevision = this.storageManager.getStorageRevision();
         if (this.cachedStorageRevision != storageRevision) {
-            this.cachedCellStorage = this.storageManager.getCell(uuid);
+            if (this.cellUuid == null) {
+                this.cellUuid = this.readUUIDFromStack();
+            }
+            this.cachedCellStorage = this.cellUuid == null ? null : this.storageManager.getCell(this.cellUuid);
             this.cachedStorageRevision = storageRevision;
         }
         return this.cachedCellStorage;
@@ -127,28 +129,25 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private InfinityDataStorage getWritableCellStorage() {
-        if (this.storageManager == null) {
+        if (this.storageManager == null || !this.storageManager.isOpen()) {
             return null;
         }
 
-        UUID uuid = this.getUUID();
-        if (uuid == null) {
-            uuid = this.assignNewUUID();
+        if (this.cellUuid != null) {
+            return this.getExistingCellStorage();
         }
-
-        InfinityDataStorage storage = this.getExistingCellStorage();
-        if (storage == null) {
-            storage = this.storageManager.getOrCreateCell(uuid);
-            this.cachedCellStorage = storage;
-            this.cachedStorageRevision = this.storageManager.getStorageRevision();
-        }
-        return storage;
+        this.cachedCellStorage = this.storageManager.getOrCreateCell(this.assignNewUUID());
+        this.cachedStorageRevision = this.storageManager.getStorageRevision();
+        return this.cachedCellStorage;
     }
 
     @Override
     public CellState getStatus() {
         InfinityDataStorage storage = this.getExistingCellStorage();
-        return storage != null && storage.hasItems() ? CellState.NOT_EMPTY : CellState.EMPTY;
+        if (storage == null) {
+            return this.cellUuid != null || this.invalidCellUuid ? CellState.ABSENT : CellState.EMPTY;
+        }
+        return storage.hasItems() ? CellState.NOT_EMPTY : CellState.EMPTY;
     }
 
     @Override
@@ -158,7 +157,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Override
     public void persist() {
-        if (this.isPersisted) {
+        if (this.isPersisted || this.storageManager == null || !this.storageManager.isOpen()) {
             return;
         }
 
@@ -207,9 +206,6 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     private void saveChanges() {
         this.isPersisted = false;
-        if (this.storageManager != null) {
-            this.storageManager.setDirty();
-        }
 
         if (this.container != null) {
             this.container.saveChanges();
@@ -229,7 +225,12 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     @Nullable
     private UUID readUUIDFromStack() {
         CompoundTag tag = this.self.getTag();
-        return tag != null && tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
+        if (tag == null) {
+            return null;
+        }
+        this.invalidCellUuid = tag.contains(InfinityConstants.INFINITY_CELL_UUID)
+                && !tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID);
+        return tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
                 ? tag.getUUID(InfinityConstants.INFINITY_CELL_UUID)
                 : null;
     }
@@ -349,7 +350,11 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     }
 
     private boolean canInsert(AEKey what) {
-        if (this.storageManager == null
+        if (this.storageManager == null || !this.storageManager.isOpen()) {
+            return false;
+        }
+        var existing = this.getExistingCellStorage();
+        if (this.invalidCellUuid || (this.cellUuid != null && existing == null)
                 || (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode))) {
             return false;
         }
@@ -377,7 +382,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
         long extractedAmount = storage.extract(what, amount, true);
         if (extractedAmount > 0) {
-            if (storage.size() == 0) {
+            if (!storage.hasItems()) {
                 this.clearCellData();
             } else {
                 this.saveChanges();

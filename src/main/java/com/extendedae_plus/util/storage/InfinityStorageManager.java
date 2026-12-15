@@ -10,108 +10,235 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.io.File;
+import java.lang.ref.WeakReference;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /** Persistent storage manager for all infinity disks in the current world. */
 public class InfinityStorageManager extends SavedData {
-    private final Object2ObjectMap<UUID, InfinityDataStorage> cells;
-    // Changes only when a cell object is added, replaced, or removed. Inventory
-    // instances use this to invalidate their object cache without map lookups.
+    private final Object2ObjectMap<UUID, Cell> cells = new Object2ObjectOpenHashMap<>();
+    private final ListTag malformed = new ListTag();
     private long storageRevision;
+    private boolean closed;
+    private boolean savingFile;
 
-    public InfinityStorageManager() {
-        this.cells = new Object2ObjectOpenHashMap<>();
+    public static InfinityStorageManager readNbt(CompoundTag nbt) {
+        return readFileData(nbt.copy());
     }
 
-    private InfinityStorageManager(Object2ObjectMap<UUID, InfinityDataStorage> cells) {
-        this.cells = cells;
+    private static InfinityStorageManager readFileData(CompoundTag nbt) {
+        if (!nbt.contains(InfinityConstants.FORMAT_VERSION_FIELD, Tag.TAG_INT)
+                || nbt.getInt(InfinityConstants.FORMAT_VERSION_FIELD) != InfinityConstants.FORMAT_VERSION) {
+            throw new IllegalArgumentException("Unsupported or missing Devourer storage version");
+        }
+        var manager = new InfinityStorageManager();
+        ListTag list = InfinityDataStorage.requireList(nbt, InfinityConstants.INFINITY_CELL_LIST);
+        for (int index = 0; index < list.size(); index++) {
+            CompoundTag cell = list.getCompound(index);
+            if (!cell.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
+                    || !cell.contains(InfinityConstants.INFINITY_CELL_DATA, Tag.TAG_COMPOUND)) {
+                AELog.warn("Preserving invalid Devourer cell at index %d", index);
+                manager.malformed.add(cell);
+                continue;
+            }
+            UUID uuid = cell.getUUID(InfinityConstants.INFINITY_CELL_UUID);
+            CompoundTag data = cell.getCompound(InfinityConstants.INFINITY_CELL_DATA);
+            ListTag keys = InfinityDataStorage.requireList(data, InfinityConstants.INFINITY_CELL_KEYS);
+            ListTag amounts = InfinityDataStorage.requireList(data, InfinityConstants.INFINITY_CELL_AMOUNTS);
+            if (keys.size() != amounts.size()) {
+                throw new IllegalArgumentException("Mismatched Devourer keys and amounts for " + uuid);
+            }
+            if (manager.cells.putIfAbsent(uuid, manager.new Cell(data)) != null) {
+                throw new IllegalArgumentException("Duplicate Devourer cell UUID " + uuid);
+            }
+        }
+        return manager;
+    }
+
+    @Override
+    public void save(File file) {
+        if (!isDirty() || closed) {
+            return;
+        }
+        savingFile = true;
+        try {
+            super.save(file);
+        } finally {
+            savingFile = false;
+        }
     }
 
     @Override
     public @NotNull CompoundTag save(@NotNull CompoundTag nbt) {
-        ListTag cellList = new ListTag();
-        for (var entry : Object2ObjectMaps.fastIterable(this.cells)) {
+        requireOpen();
+        ListTag list = new ListTag();
+        for (var entry : Object2ObjectMaps.fastIterable(cells)) {
             CompoundTag cell = new CompoundTag();
             cell.putUUID(InfinityConstants.INFINITY_CELL_UUID, entry.getKey());
-            cell.put(InfinityConstants.INFINITY_CELL_DATA, entry.getValue().serializeNBT());
-            cellList.add(cell);
+            var data = entry.getValue().encode();
+            cell.put(InfinityConstants.INFINITY_CELL_DATA, savingFile ? data : data.copy());
+            list.add(cell);
         }
-        nbt.put(InfinityConstants.INFINITY_CELL_LIST, cellList);
+        list.addAll(savingFile ? malformed : malformed.copy());
+        nbt.put(InfinityConstants.INFINITY_CELL_LIST, list);
         nbt.putInt(InfinityConstants.FORMAT_VERSION_FIELD, InfinityConstants.FORMAT_VERSION);
         return nbt;
     }
 
-    public static InfinityStorageManager readNbt(CompoundTag nbt) {
-        ListTag cellList = nbt.getList(InfinityConstants.INFINITY_CELL_LIST, CompoundTag.TAG_COMPOUND);
-        Object2ObjectMap<UUID, InfinityDataStorage> cells =
-                new Object2ObjectOpenHashMap<>(Math.max(2, cellList.size()));
-        for (int i = 0; i < cellList.size(); i++) {
-            CompoundTag cell = cellList.getCompound(i);
-            if (!cell.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
-                    || !cell.contains(InfinityConstants.INFINITY_CELL_DATA, Tag.TAG_COMPOUND)) {
-                AELog.warn("Skipping malformed Devourer cell at index %d", i);
-                continue;
-            }
-            cells.put(
-                    cell.getUUID(InfinityConstants.INFINITY_CELL_UUID),
-                    InfinityDataStorage.loadFromNBT(cell.getCompound(InfinityConstants.INFINITY_CELL_DATA))
-            );
-        }
-        return new InfinityStorageManager(cells);
-    }
-
     public Set<UUID> getAllLoadedUUIDs() {
-        return Collections.unmodifiableSet(this.cells.keySet());
+        return Collections.unmodifiableSet(cells.keySet());
     }
 
     public void updateCell(UUID uuid, InfinityDataStorage storage) {
-        InfinityDataStorage previous = this.cells.put(uuid, storage);
-        if (previous != storage) {
-            this.storageRevision++;
+        requireOpen();
+        Objects.requireNonNull(uuid);
+        Objects.requireNonNull(storage);
+        var previous = cells.get(uuid);
+        if (previous != null && previous.loaded != null && previous.loaded.get() == storage) {
+            return;
         }
-        this.setDirty();
+        var cell = new Cell(null);
+        cell.attach(storage);
+        cell.dirty = storage;
+        if (previous != null) {
+            previous.detach();
+        }
+        cells.put(uuid, cell);
+        storageRevision++;
+        setDirty();
     }
 
     public void removeCell(UUID uuid) {
-        if (this.cells.remove(uuid) != null) {
-            this.storageRevision++;
-            this.setDirty();
+        requireOpen();
+        Cell removed = cells.remove(uuid);
+        if (removed != null) {
+            removed.detach();
+            storageRevision++;
+            setDirty();
         }
     }
 
     public boolean hasUUID(UUID uuid) {
-        return this.cells.containsKey(uuid);
+        return cells.containsKey(uuid);
     }
 
+    @Nullable
     public InfinityDataStorage getCell(UUID uuid) {
-        return this.cells.get(uuid);
+        Cell cell = cells.get(uuid);
+        return cell == null ? null : cell.get();
     }
 
     public long getStorageRevision() {
-        return this.storageRevision;
+        return storageRevision;
     }
 
     public InfinityDataStorage getOrCreateCell(UUID uuid) {
-        InfinityDataStorage cell = this.cells.get(uuid);
-        if (cell == null) {
-            cell = new InfinityDataStorage();
-            this.cells.put(uuid, cell);
-            this.storageRevision++;
-            this.setDirty();
+        requireOpen();
+        InfinityDataStorage storage = getCell(uuid);
+        if (storage == null) {
+            storage = new InfinityDataStorage();
+            updateCell(uuid, storage);
         }
-        return cell;
+        return storage;
     }
 
+    public boolean isOpen() {
+        return !closed;
+    }
+
+    public void close() {
+        closed = true;
+        cells.values().forEach(Cell::detach);
+        cells.clear();
+        malformed.clear();
+        storageRevision++;
+        setDirty(false);
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("Devourer storage is closed");
+        }
+    }
+
+    @Nullable
     public static InfinityStorageManager getInstance(MinecraftServer server) {
         ServerLevel world = server.getLevel(ServerLevel.OVERWORLD);
-        return world.getDataStorage().computeIfAbsent(
-                InfinityStorageManager::readNbt,
-                InfinityStorageManager::new,
-                InfinityConstants.SAVE_FILE_NAME
-        );
+        return open(world.getDataStorage(), server.getWorldPath(LevelResource.ROOT).resolve("data"));
+    }
+
+    @Nullable
+    public static InfinityStorageManager open(DimensionDataStorage storage, Path directory) {
+        String name = InfinityConstants.SAVE_FILE_NAME;
+        InfinityStorageManager manager = storage.get(InfinityStorageManager::readFileData, name);
+        if (manager == null) {
+            var file = directory.resolve(name + ".dat");
+            if (!Files.isDirectory(directory) || !Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+                var unavailable = new InfinityStorageManager();
+                unavailable.close();
+                storage.set(name, unavailable);
+                AELog.error("Devourer storage is unavailable. Refusing to replace %s", file);
+                return null;
+            }
+            manager = new InfinityStorageManager();
+            storage.set(name, manager);
+        }
+        return manager.isOpen() ? manager : null;
+    }
+
+    private final class Cell {
+        private CompoundTag encoded;
+        private WeakReference<InfinityDataStorage> loaded;
+        private InfinityDataStorage dirty;
+
+        Cell(@Nullable CompoundTag encoded) {
+            this.encoded = encoded;
+        }
+
+        InfinityDataStorage get() {
+            InfinityDataStorage storage = loaded == null ? null : loaded.get();
+            if (storage == null) {
+                storage = InfinityDataStorage.loadFromNBT(encoded);
+                attach(storage);
+            }
+            return storage;
+        }
+
+        void detach() {
+            var storage = loaded == null ? null : loaded.get();
+            if (storage != null) {
+                storage.onChange(null);
+            }
+        }
+
+        void attach(InfinityDataStorage storage) {
+            loaded = new WeakReference<>(storage);
+            storage.onChange(() -> {
+                if (dirty == null && !closed) {
+                    encoded = null;
+                    dirty = storage;
+                    setDirty();
+                }
+            });
+        }
+
+        CompoundTag encode() {
+            if (dirty != null) {
+                encoded = dirty.serializeNBT();
+                dirty = null;
+            }
+            return encoded;
+        }
     }
 }

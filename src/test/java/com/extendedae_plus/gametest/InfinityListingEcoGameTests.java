@@ -84,6 +84,30 @@ public final class InfinityListingEcoGameTests {
     }
 
     @GameTest(template = "machine_batch_test")
+    public static void ecoMixedListingPreservesPrefixAndSaturates(GameTestHelper helper) {
+        try (var grid = new ProbeGrid(helper)) {
+            grid.insert(STONE, Long.MAX_VALUE);
+            var external = new MEStorage() {
+                @Override
+                public void getAvailableStacks(KeyCounter out) {
+                    equal(out.get(STONE), Long.MAX_VALUE, "preceding disk remains visible");
+                    out.add(STONE, 1);
+                    equal(out.get(STONE), Long.MAX_VALUE, "saturated external addition");
+                }
+
+                @Override public Component getDescription() { return Component.literal("Saturation probe"); }
+            };
+            IStorageProvider provider = mounts -> mounts.mount(external, -10);
+            grid.service.addGlobalStorageProvider(provider);
+            grid.service.onServerEndTick();
+            equal(grid.service.getCachedInventory().get(STONE), Long.MAX_VALUE, "cached saturated total");
+            equal(grid.service.getInventory().getAvailableStacks().get(STONE), Long.MAX_VALUE, "direct saturated total");
+            grid.service.removeGlobalStorageProvider(provider);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
     public static void ecoNetworkMatchesNativeCollidingKeys(GameTestHelper helper) {
         try (var grid = new ProbeGrid(helper)) {
             var firstStack = new ItemStack(Items.DIAMOND_PICKAXE);
