@@ -203,6 +203,27 @@ public class InfinityDataStorage {
         this.recordListingChange(key);
     }
 
+    public void insert(AEKey key, BigInteger amount) {
+        if (amount.signum() <= 0) {
+            return;
+        }
+        if (amount.bitLength() <= LONG_MAX_BIT_LENGTH) {
+            this.insert(key, amount.longValueExact());
+            return;
+        }
+
+        long currentAmount = this.longAmounts.getLong(key);
+        BigInteger currentBigAmount = this.bigAmounts.get(key);
+        BigInteger previousAmount = currentBigAmount == null ? BigInteger.valueOf(currentAmount) : currentBigAmount;
+        BigInteger newAmount = previousAmount.add(amount);
+        BigInteger newItemCount = this.getItemCount().add(amount);
+
+        this.longAmounts.removeLong(key);
+        this.bigAmounts.put(key, newAmount);
+        this.setItemCount(newItemCount);
+        this.recordListingChange(key);
+    }
+
     // 模拟提取只读取一个数量 Map，不进行 BigInteger 运算或库存状态更新。
     public long getExtractableAmount(AEKey key, long amount) {
         if (amount <= 0) {

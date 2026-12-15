@@ -19,6 +19,10 @@ in the Minecraft codebase. These names are covered by a specific license. All mo
 license. For the latest license text, refer to the mapping file itself, or the reference copy here:
 https://github.com/NeoForged/NeoForm/blob/main/Mojang.md
 
+## 开发者 API
+
+[吞噬盘 BigInteger 插入 API](docs/devourer-cell-api.md)
+
 Additional Resources: 
 ==========
 Community Documentation: https://docs.neoforged.net/  

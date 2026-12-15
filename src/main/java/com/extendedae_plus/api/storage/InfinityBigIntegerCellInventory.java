@@ -21,6 +21,7 @@ import com.extendedae_plus.util.storage.InfinityStorageManager;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import org.jetbrains.annotations.Nullable;
@@ -259,24 +260,39 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         return this.cell.getFuzzyMode(this.self);
     }
 
+    /**
+     * 向调用方持有的未挂载吞噬盘插入精确数量。调用方负责保存变更后的原始物品堆栈。
+     *
+     * @param level 当前服务端世界，调用须在其服务端线程执行
+     * @param stack 实际持有的吞噬盘物品堆栈
+     * @param what 要插入的 AE2 资源键
+     * @param amount 请求插入的数量，采用资源键的 AE2 原生单位
+     * @param mode 模拟或实际写入
+     * @return 接受的数量。目标无效或拒绝插入时返回零
+     * @throws IllegalStateException 有效请求从服务端线程以外发起时
+     */
+    public static BigInteger insert(ServerLevel level, ItemStack stack, AEKey what, BigInteger amount,
+                                    Actionable mode) {
+        if (amount.signum() <= 0 || stack.isEmpty() || !(stack.getItem() instanceof InfinityBigIntegerCellItem cell)) {
+            return BigInteger.ZERO;
+        }
+
+        var server = level.getServer();
+        if (!server.isSameThread()) {
+            throw new IllegalStateException("Devourer cell insertion requires the server thread");
+        }
+
+        var inventory = new InfinityBigIntegerCellInventory(cell, stack, null, InfinityStorageManager.getInstance(server));
+        return inventory.insert(what, amount, mode);
+    }
+
     @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
-        if (amount <= 0) {
-            return 0;
-        }
-        if (this.storageManager == null) {
-            return 0;
-        }
-        if (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode)) {
-            return 0;
-        }
-        if (what instanceof AEItemKey itemKey &&
-                itemKey.getItem() instanceof InfinityBigIntegerCellItem &&
-                itemKey.get(DataComponents.CUSTOM_DATA) != null) {
+        if (amount <= 0 || !this.canInsert(what)) {
             return 0;
         }
 
-        // 模拟时不分配UUID或创建SavedData条目。此路径在AE2规划网络操作时被频繁使用。
+        // 模拟插入无需分配磁盘 UUID 或创建磁盘存储记录。
         if (mode != Actionable.MODULATE) {
             return amount;
         }
@@ -288,8 +304,45 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
         cellStorage.insert(what, amount);
         this.saveChanges();
-
         return amount;
+    }
+
+    /**
+     * 通过当前库存实例插入精确数量。磁盘挂载后应在服务端线程使用宿主持有的库存实例。
+     *
+     * @param what 要插入的 AE2 资源键
+     * @param amount 请求插入的数量，采用资源键的 AE2 原生单位
+     * @param mode 模拟或实际写入。模拟保留磁盘和库存状态
+     * @return 接受的数量。当前库存全量接受或返回零
+     */
+    public BigInteger insert(AEKey what, BigInteger amount, Actionable mode) {
+        Objects.requireNonNull(what, "what");
+        Objects.requireNonNull(mode, "mode");
+        if (amount.signum() <= 0 || !this.canInsert(what)) {
+            return BigInteger.ZERO;
+        }
+        if (mode == Actionable.SIMULATE) {
+            return amount;
+        }
+
+        var cellStorage = this.getWritableCellStorage();
+        if (cellStorage == null) {
+            return BigInteger.ZERO;
+        }
+
+        cellStorage.insert(what, amount);
+        this.saveChanges();
+        return amount;
+    }
+
+    private boolean canInsert(AEKey what) {
+        if (this.storageManager == null
+                || (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode))) {
+            return false;
+        }
+        return !(what instanceof AEItemKey itemKey
+                && itemKey.getItem() instanceof InfinityBigIntegerCellItem
+                && itemKey.get(DataComponents.CUSTOM_DATA) != null);
     }
 
     @Override
