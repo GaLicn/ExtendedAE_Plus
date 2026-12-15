@@ -101,14 +101,15 @@ public class InfinityDataStorage {
     }
 
     public void addAvailableStacks(KeyCounter out) {
-        boolean outputWasEmpty = out.isEmpty();
+        // 即使计数器为空，盘内不同模糊键也可能共用索引项。仅在总量可由 long 表示时直接累加。
+        boolean canAddDirectly = this.bigItemCount == null && out.isEmpty();
         for (var entry : Object2LongMaps.fastIterable(this.longAmounts)) {
             AEKey key = entry.getKey();
             long amount = entry.getLongValue();
             if (amount <= 0) {
                 continue;
             }
-            if (outputWasEmpty) {
+            if (canAddDirectly) {
                 out.add(key, amount);
                 continue;
             }
@@ -123,7 +124,7 @@ public class InfinityDataStorage {
             if (value == null || value.signum() <= 0) {
                 continue;
             }
-            long existing = outputWasEmpty ? 0 : out.get(key);
+            long existing = out.get(key);
             if (existing < 0) {
                 BigInteger sum = value.add(BigInteger.valueOf(existing));
                 out.set(key, sum.compareTo(BI_LONG_MAX) > 0 ? Long.MAX_VALUE : sum.longValue());
@@ -363,7 +364,12 @@ public class InfinityDataStorage {
         Object2ObjectMap<AEKey, BigInteger> storedBigAmounts = new Object2ObjectOpenHashMap<>();
         for (int i = 0; i < limit; i++) {
             AEKey key = AEKey.fromTagGeneric(keys.getCompound(i));
-            BigInteger amount = new BigInteger(amounts.getCompound(i).getByteArray("value"));
+            byte[] amountBytes = amounts.getCompound(i).getByteArray("value");
+            if (amountBytes.length == 0) {
+                AELog.warn("Skipping Devourer stack with missing or empty amount at index %d", i);
+                continue;
+            }
+            BigInteger amount = new BigInteger(amountBytes);
             if (key == null || amount.signum() <= 0) {
                 continue;
             }

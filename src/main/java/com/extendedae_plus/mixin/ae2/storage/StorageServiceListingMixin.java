@@ -5,8 +5,6 @@ import appeng.api.stacks.KeyCounter;
 import appeng.me.service.StorageService;
 import appeng.me.storage.NetworkStorage;
 import com.extendedae_plus.api.storage.InfinityCellNetwork;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,6 +13,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = StorageService.class, remap = false)
 public abstract class StorageServiceListingMixin {
@@ -29,19 +28,11 @@ public abstract class StorageServiceListingMixin {
     @Unique private boolean eap$refreshing;
     @Unique private boolean eap$nestedRefresh;
 
-    @WrapMethod(method = "getCachedInventory")
-    private KeyCounter eap$preserveCollectingSnapshot(Operation<KeyCounter> original) {
-        if (!eap$refreshing || !cachedStacksNeedUpdate
-                || !((InfinityCellNetwork) storage).eap$isCollectingCellListing()) {
-            return original.call();
-        }
-        var before = new KeyCounter();
-        before.addAll(cachedAvailableStacks);
-        try {
-            return original.call();
-        } finally {
-            cachedAvailableStacks.clear();
-            cachedAvailableStacks.addAll(before);
+    @Inject(method = "getCachedInventory", at = @At("HEAD"), cancellable = true)
+    private void eap$preserveCollectingSnapshot(CallbackInfoReturnable<KeyCounter> cir) {
+        if (eap$refreshing && cachedStacksNeedUpdate && ((InfinityCellNetwork) storage).eap$isCollectingCellListing()) {
+            // 枚举回调读取当前挂载前缀，延后失效后的刷新以保留计数器及其模糊索引。
+            cir.setReturnValue(cachedAvailableStacks);
         }
     }
 

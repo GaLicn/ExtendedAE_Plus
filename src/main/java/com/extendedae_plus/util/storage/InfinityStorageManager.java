@@ -1,10 +1,12 @@
 package com.extendedae_plus.util.storage;
 
+import appeng.core.AELog;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -23,12 +25,10 @@ public class InfinityStorageManager extends SavedData {
 
     public InfinityStorageManager() {
         this.cells = new Object2ObjectOpenHashMap<>();
-        this.setDirty();
     }
 
     private InfinityStorageManager(Object2ObjectMap<UUID, InfinityDataStorage> cells) {
         this.cells = cells;
-        this.setDirty();
     }
 
     @Override
@@ -51,6 +51,11 @@ public class InfinityStorageManager extends SavedData {
                 new Object2ObjectOpenHashMap<>(Math.max(2, cellList.size()));
         for (int i = 0; i < cellList.size(); i++) {
             CompoundTag cell = cellList.getCompound(i);
+            if (!cell.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
+                    || !cell.contains(InfinityConstants.INFINITY_CELL_DATA, Tag.TAG_COMPOUND)) {
+                AELog.warn("Skipping malformed Devourer cell at index %d", i);
+                continue;
+            }
             cells.put(
                     cell.getUUID(InfinityConstants.INFINITY_CELL_UUID),
                     InfinityDataStorage.loadFromNBT(cell.getCompound(InfinityConstants.INFINITY_CELL_DATA))

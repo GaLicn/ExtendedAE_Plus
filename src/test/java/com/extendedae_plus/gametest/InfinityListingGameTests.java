@@ -21,10 +21,14 @@ import com.extendedae_plus.api.storage.FuzzyVariantIndex;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.items.InfinityBigIntegerCellItem;
 import com.extendedae_plus.mixin.ae2.accessor.KeyCounterAccessor;
+import com.extendedae_plus.util.storage.InfinityConstants;
 import com.extendedae_plus.util.storage.InfinityDataStorage;
+import com.extendedae_plus.util.storage.InfinityStorageManager;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -32,9 +36,12 @@ import net.minecraftforge.fml.ModList;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -46,6 +53,66 @@ public final class InfinityListingGameTests {
     private static final AEKey STONE = AEItemKey.of(Items.STONE);
     private static final AEKey DIRT = AEItemKey.of(Items.DIRT);
     private static final IActionSource SOURCE = IActionSource.empty();
+
+    @GameTest(template = "machine_batch_test")
+    public static void damagedSaveEntriesDoNotDiscardValidStock(GameTestHelper helper) {
+        var uuid = UUID.randomUUID();
+        var manager = new InfinityStorageManager();
+        manager.getOrCreateCell(uuid).insert(STONE, 9);
+        var saved = manager.save(new CompoundTag());
+        var disks = saved.getList(InfinityConstants.INFINITY_CELL_LIST, Tag.TAG_COMPOUND);
+        var diskData = disks.getCompound(0).getCompound(InfinityConstants.INFINITY_CELL_DATA);
+        diskData.getList(InfinityConstants.INFINITY_CELL_KEYS, Tag.TAG_COMPOUND).add(DIRT.toTagGeneric());
+        diskData.getList(InfinityConstants.INFINITY_CELL_AMOUNTS, Tag.TAG_COMPOUND).add(new CompoundTag());
+
+        var invalidUuid = new CompoundTag();
+        invalidUuid.putString(InfinityConstants.INFINITY_CELL_UUID, "invalid");
+        invalidUuid.put(InfinityConstants.INFINITY_CELL_DATA, new CompoundTag());
+        disks.add(0, invalidUuid);
+        var invalidData = new CompoundTag();
+        invalidData.putUUID(InfinityConstants.INFINITY_CELL_UUID, uuid);
+        invalidData.putString(InfinityConstants.INFINITY_CELL_DATA, "invalid");
+        disks.add(invalidData);
+
+        var loaded = InfinityStorageManager.readNbt(saved);
+        equal(loaded.getAllLoadedUUIDs(), Set.of(uuid), "valid disk identity");
+        var stock = Objects.requireNonNull(loaded.getCell(uuid));
+        equal(stock.getListedAmount(STONE), 9L, "valid stock");
+        equal(stock.getListedAmount(DIRT), 0L, "missing quantity is skipped");
+        equal(stock.getItemCount(), BigInteger.valueOf(9), "total is recalculated");
+        helper.assertTrue(!loaded.isDirty(), "loading does not mark the saved data dirty");
+        loaded.removeCell(uuid);
+        helper.assertTrue(loaded.isDirty(), "removing a disk marks the saved data dirty");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void emptiedDiskCanBeStoredInAnotherDisk(GameTestHelper helper) {
+        var stack = ModItems.INFINITY_BIGINTEGER_CELL.get().getDefaultInstance();
+        var inner = Objects.requireNonNull(StorageCells.getCellInventory(stack, null));
+        var outer = Objects.requireNonNull(StorageCells.getCellInventory(
+                ModItems.INFINITY_BIGINTEGER_CELL.get().getDefaultInstance(), null));
+        equal(inner.insert(STONE, 1, Actionable.MODULATE, SOURCE), 1L, "populate inner disk");
+        equal(outer.insert(Objects.requireNonNull(AEItemKey.of(stack)), 1, Actionable.SIMULATE, SOURCE),
+                0L, "occupied disk must be rejected");
+        equal(inner.extract(STONE, 1, Actionable.MODULATE, SOURCE), 1L, "empty inner disk");
+        helper.assertTrue(stack.getTag() == null, "empty storage tag is removed");
+        equal(outer.insert(Objects.requireNonNull(AEItemKey.of(stack)), 1, Actionable.SIMULATE, SOURCE),
+                1L, "emptied disk can be stored");
+
+        stack.setTag(new CompoundTag());
+        equal(outer.insert(Objects.requireNonNull(AEItemKey.of(stack)), 1, Actionable.SIMULATE, SOURCE),
+                1L, "existing disk with an empty storage tag can be stored");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void largeQuantityFormattingPreservesMagnitude(GameTestHelper helper) {
+        var formatted = InfinityBigIntegerCellInventory.formatBigInteger(BigInteger.TEN.pow(400));
+        helper.assertTrue(formatted.endsWith("Y"), "maximum unit is retained");
+        equal(formatted.length(), 378, "all digits of the scaled count are displayed");
+        helper.succeed();
+    }
 
     @GameTest(template = "machine_batch_test")
     public static void historyRetainsExactChangesAndFallsBack(GameTestHelper helper) {
@@ -600,11 +667,10 @@ public final class InfinityListingGameTests {
             grid.service.onServerEndTick();
             equal(nestedReads, List.of(0L), "nested read while mounts are in use");
             equal(published.get(STONE), 7L, "outer publication before any further cache read");
-            equal(grid.amountsFor(STONE), List.of(0L, 7L), "removal and restoration in the same refresh");
-            grid.events.clear();
+            helper.assertTrue(grid.events.isEmpty(), "Nested reads must not publish a transient removal");
             grid.service.onServerEndTick();
             equal(published.get(STONE), 7L, "following idle tick");
-            helper.assertTrue(grid.events.isEmpty(), "Restoration must not be deferred to the next tick");
+            helper.assertTrue(grid.events.isEmpty(), "The next refresh must keep the same watcher amounts");
         }
         helper.succeed();
     }
@@ -628,15 +694,15 @@ public final class InfinityListingGameTests {
                 }
             });
             grid.service.onServerEndTick();
-            grid.service.getCachedInventory();
+            var actual = grid.service.getCachedInventory();
             int before = calls.get();
             armed.set(true);
             grid.service.onServerEndTick();
-            var actual = grid.service.getCachedInventory();
             equal(nested, List.of(7L), "nested read preserves the shared prefix");
             equal(actual.get(STONE), 7L, "outer prefix after nested listing");
             equal(actual.get(tool), 1L, "outer tool after nested listing");
-            equal(calls.get(), before + 1, "opaque mount is not repeated");
+            equal(calls.get(), before + 1, "opaque mount is not repeated during the outer refresh");
+            equal(grid.service.getCachedInventory().get(STONE), 7L, "deferred refresh keeps the amount");
             grid.disk.extract(tool, 1, Actionable.MODULATE, SOURCE);
         }
         helper.succeed();
@@ -704,6 +770,90 @@ public final class InfinityListingGameTests {
             grid.events.clear();
             grid.service.onServerEndTick();
             helper.assertTrue(grid.events.isEmpty(), "Successful retry must commit both watcher amounts");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void watcherCannotChangeTheDeltaBaseline(GameTestHelper helper) {
+        try (var grid = new ProbeGrid(helper)) {
+            grid.onChange = (key, amount) -> grid.service.getCachedInventory().set(key, 99);
+            grid.insert(STONE, 4);
+            grid.service.onServerEndTick();
+
+            grid.onChange = (key, amount) -> {};
+            grid.insert(STONE, 1);
+            equal(readAfterTick(grid.service, STONE), 5L, "next delta uses the actual previous amount");
+            equal(grid.amountsFor(STONE), List.of(4L, 5L), "watchers receive actual amounts");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void collidingAmountsSaturateOnFullListing(GameTestHelper helper) {
+        var firstStack = new ItemStack(Items.DIAMOND_PICKAXE);
+        var secondStack = new ItemStack(Items.DIAMOND_PICKAXE);
+        firstStack.getOrCreateTag().putString("probe", "Aa");
+        secondStack.getOrCreateTag().putString("probe", "BB");
+        var first = Objects.requireNonNull(AEItemKey.of(firstStack));
+        var second = Objects.requireNonNull(AEItemKey.of(secondStack));
+        helper.assertTrue(!first.equals(second) && first.hashCode() == second.hashCode(), "collision fixture");
+
+        var cellData = new InfinityDataStorage();
+        cellData.insert(first, Long.MAX_VALUE);
+        cellData.insert(second, 1);
+        var listing = new KeyCounter();
+        cellData.addAvailableStacks(listing);
+        equal(listing.size(), 1, "fuzzy index merges the two keys");
+        equal(listing.get(first), Long.MAX_VALUE, "listing quantity saturates");
+        equal(cellData.getListedAmount(first), Long.MAX_VALUE, "first stored amount");
+        equal(cellData.getListedAmount(second), 1L, "second stored amount");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void idleLargeNetworkDoesNotEnumerateItsCells(GameTestHelper helper) {
+        int diskCount = 37;
+        int variantsPerDisk = 64;
+        var service = new StorageService();
+        var disks = new ArrayList<CountingDrive>();
+        var keys = new ArrayList<List<AEKey>>();
+        try {
+            for (int diskIndex = 0; diskIndex < diskCount; diskIndex++) {
+                var cellStack = ModItems.INFINITY_BIGINTEGER_CELL.get().getDefaultInstance();
+                var cell = (InfinityBigIntegerCellInventory) Objects.requireNonNull(
+                        StorageCells.getCellInventory(cellStack, null));
+                var disk = new CountingDrive(cell);
+                disks.add(disk);
+                var diskKeys = new ArrayList<AEKey>();
+                keys.add(diskKeys);
+                for (int variant = 0; variant < variantsPerDisk; variant++) {
+                    var tool = new ItemStack(Items.DIAMOND_PICKAXE);
+                    tool.setDamageValue(variant);
+                    tool.getOrCreateTag().putInt("disk", diskIndex);
+                    var key = Objects.requireNonNull(AEItemKey.of(tool));
+                    diskKeys.add(key);
+                    equal(disk.insert(key, 1, Actionable.MODULATE, SOURCE), 1L, "populate disk");
+                }
+            }
+            service.addGlobalStorageProvider(mounts -> disks.forEach(disk -> mounts.mount(disk, 0)));
+            var changedKey = keys.get(0).get(0);
+            equal(readAfterTick(service, changedKey), 1L, "initial amount");
+            equal(service.getCachedInventory().size(), diskCount * variantsPerDisk, "initial key count");
+            for (int tick = 0; tick < 40; tick++) {
+                equal(readAfterTick(service, changedKey), 1L, "idle amount");
+            }
+            disks.get(0).insert(changedKey, 1, Actionable.MODULATE, SOURCE);
+            equal(readAfterTick(service, changedKey), 2L, "one changed key");
+            for (var disk : disks) {
+                equal(disk.enumerations, 1, "one initial listing per disk");
+            }
+        } finally {
+            for (int index = 0; index < disks.size(); index++) {
+                for (var key : keys.get(index)) {
+                    disks.get(index).extract(key, Long.MAX_VALUE, Actionable.MODULATE, SOURCE);
+                }
+            }
         }
         helper.succeed();
     }
