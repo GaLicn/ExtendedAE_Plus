@@ -9,6 +9,8 @@ import net.minecraft.gametest.framework.GameTestTicker;
 import net.minecraft.gametest.framework.GlobalTestReporter;
 import net.minecraft.gametest.framework.JUnitLikeTestReporter;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.JigsawBlockEntity;
 import net.minecraft.world.level.block.entity.StructureBlockEntity;
@@ -23,8 +25,12 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLLoader;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Type;
 
@@ -37,9 +43,18 @@ import java.util.WeakHashMap;
 @Mod(MachineBatchTestMod.MOD_ID)
 public final class MachineBatchTestMod {
     static final String MOD_ID = "eap_machine_batch_test";
+    private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);
+    static final RegistryObject<Item> VARIABLE_DURABILITY_ITEM = ITEMS.register("variable_durability", () -> new Item(new Item.Properties().durability(100)) {
+        @Override
+        public int getMaxDamage(ItemStack stack) {
+            var tag = stack.getTag();
+            return tag != null && "AaAa".equals(tag.getString("probe")) ? 100 : 0;
+        }
+    });
     private static final Map<BlockEntity, InputCapabilities> INPUTS = new WeakHashMap<>();
 
     public MachineBatchTestMod() throws ParserConfigurationException {
+        ITEMS.register(FMLJavaModLoadingContext.get().getModEventBus());
         if (FMLLoader.isProduction() && Boolean.getBoolean("forge.gameTestServer")) {
             registerProductionTests();
             MinecraftForge.EVENT_BUS.addListener(MachineBatchTestMod::tickProductionTests);

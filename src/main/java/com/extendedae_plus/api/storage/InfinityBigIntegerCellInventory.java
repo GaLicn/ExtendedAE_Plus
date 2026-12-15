@@ -19,8 +19,6 @@ import com.extendedae_plus.items.InfinityBigIntegerCellItem;
 import com.extendedae_plus.util.storage.InfinityConstants;
 import com.extendedae_plus.util.storage.InfinityDataStorage;
 import com.extendedae_plus.util.storage.InfinityStorageManager;
-import it.unimi.dsi.fastutil.objects.Object2LongMaps;
-import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -32,10 +30,10 @@ import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.ObjLongConsumer;
 
 /** Storage-cell implementation for the Devourer disk. */
 public class InfinityBigIntegerCellInventory implements StorageCell {
-    private static final BigInteger BI_LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
     private static final BigInteger BI_THOUSAND = BigInteger.valueOf(1_000);
     private static final BigDecimal DECIMAL_THOUSAND = BigDecimal.valueOf(1_000);
     private static final String[] BIG_INTEGER_UNITS = {"", "K", "M", "G", "T", "P", "E", "Z", "Y"};
@@ -327,59 +325,45 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     @Override
     public void getAvailableStacks(KeyCounter out) {
         InfinityDataStorage storage = this.getExistingCellStorage();
-        if (storage == null || !storage.hasItems()) {
-            return;
+        if (storage != null && storage.hasItems()) {
+            storage.addAvailableStacks(out);
         }
+    }
 
-        // AE2 normally starts aggregation with an empty counter. Avoid a lookup
-        // for every unique key in that common case.
-        boolean outputWasEmpty = out.isEmpty();
-        for (var entry : Object2LongMaps.fastIterable(storage.longAmounts)) {
-            AEKey key = entry.getKey();
-            long value = entry.getLongValue();
-            if (value <= 0) {
-                continue;
-            }
+    public Object getListingIdentity() {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage == null ? this : storage;
+    }
 
-            if (outputWasEmpty) {
-                out.add(key, value);
-                continue;
-            }
+    public long getListingVersion() {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage == null ? 0 : storage.getListingVersion();
+    }
 
-            long existing = out.get(key);
-            if (existing == Long.MAX_VALUE) {
-                continue;
-            }
-            if (existing > Long.MAX_VALUE - value) {
-                out.set(key, Long.MAX_VALUE);
-            } else {
-                out.add(key, value);
-            }
-        }
+    public boolean hasFuzzyListingKeys() {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage != null && storage.hasFuzzyKeys();
+    }
 
-        for (var entry : Object2ObjectMaps.fastIterable(storage.bigAmounts)) {
-            AEKey key = entry.getKey();
-            BigInteger value = entry.getValue();
-            if (value == null || value.signum() <= 0) {
-                continue;
-            }
+    public int getListingKeyCount() {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage == null ? 0 : storage.size();
+    }
 
-            if (outputWasEmpty) {
-                out.set(key, Long.MAX_VALUE);
-                continue;
-            }
+    public boolean hasListingKeyCollisions() {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage != null && storage.hasListingKeyCollisions();
+    }
 
-            long existing = out.get(key);
-            if (existing == Long.MAX_VALUE) {
-                continue;
-            }
-            if (existing >= 0) {
-                out.set(key, Long.MAX_VALUE);
-            } else {
-                BigInteger sum = value.add(BigInteger.valueOf(existing));
-                out.set(key, sum.compareTo(BI_LONG_MAX) > 0 ? Long.MAX_VALUE : sum.longValue());
-            }
-        }
+    public long getListedAmount(AEKey key) {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage == null ? 0 : storage.getListedAmount(key);
+    }
+
+    public boolean visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {
+        InfinityDataStorage storage = this.getExistingCellStorage();
+        return storage == null ? since == 0 && current == 0
+                : storage.visitListingChanges(since, current, visitor);
     }
 
     @Override
