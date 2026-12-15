@@ -407,11 +407,6 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         return cellStorage != null && cellStorage.hasListingKeyCollisions();
     }
 
-    public long getListedAmount(AEKey key) {
-        InfinityDataStorage cellStorage = this.getExistingCellStorage();
-        return cellStorage == null ? 0 : cellStorage.getListedAmount(key);
-    }
-
     public boolean visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {
         InfinityDataStorage cellStorage = this.getExistingCellStorage();
         return cellStorage == null ? since == 0 && current == 0

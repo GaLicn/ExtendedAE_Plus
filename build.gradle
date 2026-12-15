@@ -136,15 +136,12 @@ sourceSets.test {
     java.exclude 'com/extendedae_plus/gametest/**'
     resources.exclude 'machine-batch/**', 'issue176/**'
 }
-def neoecoaeApi = sourceSets.create('neoecoaeApi')
 
 configurations {
-    neoecoaeApiCompileClasspath.extendsFrom implementation
     runtimeClasspath.extendsFrom localRuntime
 }
 
 dependencies {
-    compileOnly neoecoaeApi.output
     // --- Added dependencies for target mods ---
     implementation "curse.maven:glodium-957920:5821676"
     implementation "org.appliedenergistics:appliedenergistics2:19.2.17"
