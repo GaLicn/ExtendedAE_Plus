@@ -1,6 +1,8 @@
 package com.extendedae_plus.mixin.emi;
 
 import com.extendedae_plus.compat.emi.EmiNetworkOverlayButton;
+import com.extendedae_plus.client.InputEvents;
+import com.extendedae_plus.client.event.EmiCtrlQHandler;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.screen.EmiScreenBase;
 import dev.emi.emi.screen.EmiScreenManager;
@@ -55,6 +57,12 @@ public abstract class EmiHeaderButtonMixin {
     @Inject(method = "mouseClicked", at = @At("HEAD"), remap = false, cancellable = true)
     private static void eap$onHeaderButtonClick(double mouseX, double mouseY, int button,
             CallbackInfoReturnable<Boolean> cir) {
+        var screen = Minecraft.getInstance().screen;
+        if (!EmiScreenManager.isDisabled() && (EmiCtrlQHandler.handleMousePress(screen, button, mouseX, mouseY)
+                || InputEvents.handleEmiMouseSearchPress(screen, button, mouseX, mouseY))) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (!eap$buttonVisible || button != 0 || EmiScreenManager.isDisabled()) {
             return;
         }
