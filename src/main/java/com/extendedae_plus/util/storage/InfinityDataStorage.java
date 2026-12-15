@@ -227,6 +227,31 @@ public class InfinityDataStorage {
         this.recordListingChange(key);
     }
 
+    public void insert(AEKey key, BigInteger amount) {
+        if (amount.signum() <= 0) {
+            return;
+        }
+        if (amount.bitLength() <= LONG_MAX_BIT_LENGTH) {
+            this.insert(key, amount.longValueExact());
+            return;
+        }
+
+        long currentAmount = this.longAmounts.getLong(key);
+        BigInteger currentBigAmount = this.bigAmounts.get(key);
+        BigInteger previousAmount = currentBigAmount == null ? BigInteger.valueOf(currentAmount) : currentBigAmount;
+        BigInteger newAmount = previousAmount.add(amount);
+        BigInteger newItemCount = this.getItemCount().add(amount);
+        boolean newFuzzyKey = currentBigAmount == null && currentAmount == 0 && key.getFuzzySearchMaxValue() > 0;
+
+        this.longAmounts.removeLong(key);
+        this.bigAmounts.put(key, newAmount);
+        if (newFuzzyKey) {
+            this.fuzzyKeyCount++;
+        }
+        this.setItemCount(newItemCount);
+        this.recordListingChange(key);
+    }
+
     /** Returns the amount available for a simulated extraction without mutation. */
     public long getExtractableAmount(AEKey key, long amount) {
         if (amount <= 0) {
