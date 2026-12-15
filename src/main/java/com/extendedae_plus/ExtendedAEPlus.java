@@ -257,9 +257,8 @@ public class ExtendedAEPlus {
                 // 世界方块强制下单不依赖任何查看器模组，须无条件注册。
                 MinecraftForge.EVENT_BUS.register(com.extendedae_plus.client.event.ForceCraftKeyHandler.class);
 
-                // EMI 或 JEI 任一存在即注册对应输入监听。查看器模组判定在此入口完成，
-                // 下游的 InputEvents / CtrlQPatternKeyHandler / EmiCtrlQHandler 不再各自探测。
-                if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_JEI)) {
+                // EMI 在场时接管查看器交互；JEI 专用监听仅在实际 JEI 集成启用时注册。
+                if (ModCheckUtils.isJeiIntegrationEnabled()) {
                     MinecraftForge.EVENT_BUS.register(InputEvents.class);
                     MinecraftForge.EVENT_BUS.register(CtrlQPatternKeyHandler.class);
                 }

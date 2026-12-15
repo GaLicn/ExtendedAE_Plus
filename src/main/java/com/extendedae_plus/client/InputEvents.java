@@ -2,8 +2,6 @@ package com.extendedae_plus.client;
 
 import appeng.api.stacks.GenericStack;
 import appeng.client.gui.me.common.MEStorageScreen;
-import appeng.integration.modules.jei.GenericEntryStackHelper;
-import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.compat.emi.EmiHelper;
 import com.extendedae_plus.init.ModNetwork;
 import com.extendedae_plus.integration.jei.JeiRuntimeProxy;
@@ -13,13 +11,14 @@ import com.extendedae_plus.network.PullFromJeiOrCraftC2SPacket;
 import com.extendedae_plus.network.crafting.OpenCraftFromJeiC2SPacket;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.glodblock.github.extendedae.client.gui.GuiExPatternTerminal;
+import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Optional;
@@ -29,24 +28,40 @@ public final class InputEvents {
 
     /** EMI 路径：按下阶段已处理过动作键时，跳过松开阶段的重复发送。 */
     private static boolean emiActionPressHandled;
+    private static int emiSearchPressedButton = -1;
 
     @SubscribeEvent
     public static void onMouseButtonPre(ScreenEvent.MouseButtonPressed.Pre event) {
         // 按查看器来源分派：对应模组的代码只在已安装该模组时执行，
         // 避免另一模组的类在缺失时被加载/校验而触发 NoClassDefFoundError。
         if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
+            if (handleEmiMouseSearchPress(event.getScreen(), event.getButton(), event.getMouseX(), event.getMouseY())) {
+                event.setCanceled(true);
+                return;
+            }
             onMouseEmi(event);
             return;
         }
-        if (!ModCheckUtils.isLoaded(ModCheckUtils.MODID_JEI)) {
+        if (!ModCheckUtils.isJeiIntegrationEnabled()) {
             return;
         }
-        onMouseJei(event);
+        if (handleJeiInput(event.getScreen(), InputConstants.Type.MOUSE.getOrCreate(event.getButton()),
+                event.getMouseX(), event.getMouseY())) event.setCanceled(true);
     }
 
     @SubscribeEvent
     public static void onMouseButtonReleasedPre(ScreenEvent.MouseButtonReleased.Pre event) {
         if (!ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
+            return;
+        }
+
+        if (emiSearchPressedButton == event.getButton()) {
+            emiSearchPressedButton = -1;
+            event.setCanceled(true);
+            return;
+        }
+        if (tryEmiMouseSearch(event.getScreen(), event.getButton(), event.getMouseX(), event.getMouseY())) {
+            event.setCanceled(true);
             return;
         }
 
@@ -68,18 +83,24 @@ public final class InputEvents {
 
     @SubscribeEvent
     public static void onKeyPressedPre(ScreenEvent.KeyPressed.Pre event) {
-        if (!ModKeybindings.FILL_SEARCH_KEY.matches(event.getKeyCode(), event.getScanCode())) {
-            return;
-        }
-        var screen = Minecraft.getInstance().screen;
-        if (!(screen instanceof MEStorageScreen<?> || screen instanceof GuiExPatternTerminal<?>)) {
-            return;
-        }
+        var screen = event.getScreen();
         if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
-            onKeyEmi(event, screen);
-        } else if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_JEI)) {
-            onKeyJei(event, screen);
+            if (supportsSearch(screen) && matchesSearch(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
+                onKeyEmi(event, screen);
+            }
+        } else if (ModCheckUtils.isJeiIntegrationEnabled()) {
+            var minecraft = Minecraft.getInstance();
+            var window = minecraft.getWindow();
+            double mouseX = minecraft.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth();
+            double mouseY = minecraft.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight();
+            if (handleJeiInput(screen, InputConstants.getKey(event.getKeyCode(), event.getScanCode()), mouseX, mouseY)) {
+                event.setCanceled(true);
+            }
         }
+    }
+
+    public static boolean supportsSearch(Screen screen) {
+        return screen instanceof MEStorageScreen<?> || screen instanceof GuiExPatternTerminal<?>;
     }
 
     // ---- EMI 路径（仅在 emi 已加载时调用） ----
@@ -112,101 +133,53 @@ public final class InputEvents {
 
     private static void onKeyEmi(ScreenEvent.KeyPressed.Pre event, Screen screen) {
         String searchText = EmiHelper.getIngredientSearchTextUnderMouse(Screen.hasAltDown());
-        if (searchText.isEmpty()) return;
-        fillSearch(screen, searchText, event);
+        if (!searchText.isEmpty() && fillSearch(screen, searchText)) event.setCanceled(true);
+    }
+
+    private static boolean tryEmiMouseSearch(Screen screen, int button, double mouseX, double mouseY) {
+        if (!supportsSearch(screen) || !matchesSearch(InputConstants.Type.MOUSE.getOrCreate(button))) return false;
+        String searchText = EmiHelper.getIngredientSearchTextUnderMouse(Screen.hasAltDown(), mouseX, mouseY);
+        return !searchText.isEmpty() && fillSearch(screen, searchText);
+    }
+
+    public static boolean handleEmiMouseSearchPress(Screen screen, int button, double mouseX, double mouseY) {
+        if (emiSearchPressedButton == button) emiSearchPressedButton = -1;
+        if (!tryEmiMouseSearch(screen, button, mouseX, mouseY)) return false;
+        emiSearchPressedButton = button;
+        return true;
     }
 
     // ---- JEI 路径（仅在 jei 已加载时调用） ----
 
-    private static void onMouseJei(ScreenEvent.MouseButtonPressed.Pre event) {
-        // 优先处理：Shift + 左键（拉取或下单）
-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && Screen.hasShiftDown()) {
-            try {
-                double mouseX = event.getMouseX();
-                double mouseY = event.getMouseY();
-                Optional<ITypedIngredient<?>> hovered = JeiRuntimeProxy.getIngredientUnderMouse(mouseX, mouseY);
-                if (hovered.isEmpty()) {
-                    hovered = JeiRuntimeProxy.getIngredientUnderMouse();
-                }
-                if (hovered.isPresent()) {
-                    // 若 JEI 作弊模式开启，则放行给 JEI 处理（Shift+左键=一组）
-                    if (JeiRuntimeProxy.isJeiCheatModeEnabled()) {
-                        return;
-                    }
-                    ITypedIngredient<?> typed = hovered.get();
-                    GenericStack stack = toGenericStack(typed);
-                    if (stack != null) {
-                        ModNetwork.CHANNEL.sendToServer(new PullFromJeiOrCraftC2SPacket(stack));
-                        event.setCanceled(true);
-                        return;
-                    }
-                }
-            } catch (Throwable ignored) {
+    private static boolean handleJeiInput(Screen screen, InputConstants.Key input, double mouseX, double mouseY) {
+        boolean pull = ModKeybindings.JEI_PULL_KEY.isActiveAndMatches(input);
+        boolean craft = ModKeybindings.JEI_CRAFT_KEY.isActiveAndMatches(input);
+        boolean search = supportsSearch(screen) && matchesSearch(input);
+        if (!pull && !craft && !search) return false;
+
+        Optional<ITypedIngredient<?>> hovered = JeiRuntimeProxy.getIngredientUnderMouse(mouseX, mouseY);
+        if (hovered.isEmpty()) hovered = JeiRuntimeProxy.getIngredientUnderMouse();
+        if (hovered.isEmpty()) return false;
+        var ingredient = hovered.get();
+        if ((pull || craft) && !JeiRuntimeProxy.isJeiCheatModeEnabled()) {
+            GenericStack stack = JeiRuntimeProxy.toGenericStack(ingredient);
+            if (stack != null) {
+                sendViewerAction(!pull, stack);
+                return true;
             }
         }
-
-        // 中键：打开 AE 下单界面（保持原有功能）
-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
-            try {
-                double mouseX = event.getMouseX();
-                double mouseY = event.getMouseY();
-                Optional<ITypedIngredient<?>> hovered = JeiRuntimeProxy.getIngredientUnderMouse(mouseX, mouseY);
-                if (hovered.isEmpty()) {
-                    hovered = JeiRuntimeProxy.getIngredientUnderMouse();
-                }
-                if (hovered.isEmpty()) return;
-
-                ITypedIngredient<?> typed = hovered.get();
-                if (JeiRuntimeProxy.isJeiCheatModeEnabled()) {
-                    return;
-                }
-                GenericStack stack = toGenericStack(typed);
-                if (stack == null) return;
-
-                ModNetwork.CHANNEL.sendToServer(new OpenCraftFromJeiC2SPacket(stack));
-                event.setCanceled(true);
-            } catch (Throwable ignored) {
-            }
-        }
+        if (!search) return false;
+        String name = JeiRuntimeProxy.getTypedIngredientSearchText(ingredient, Screen.hasAltDown());
+        return name != null && !name.isEmpty() && fillSearch(screen, name);
     }
 
-    private static void onKeyJei(ScreenEvent.KeyPressed.Pre event, Screen screen) {
-        // 坐标查询覆盖 JEI 位于物品列表侧或书签侧的历史记录。
-        var minecraft = Minecraft.getInstance();
-        double mouseX = minecraft.mouseHandler.xpos() * minecraft.getWindow().getGuiScaledWidth() / minecraft.getWindow().getScreenWidth();
-        double mouseY = minecraft.mouseHandler.ypos() * minecraft.getWindow().getGuiScaledHeight() / minecraft.getWindow().getScreenHeight();
-        Optional<ITypedIngredient<?>> hovered = JeiRuntimeProxy.getIngredientUnderMouse(mouseX, mouseY);
-        if (hovered.isEmpty()) {
-            hovered = JeiRuntimeProxy.getIngredientUnderMouse();
-        }
-        if (hovered.isEmpty()) return;
-
-        String searchText = JeiRuntimeProxy.getTypedIngredientSearchText(hovered.get(), Screen.hasAltDown());
-        fillSearch(screen, searchText, event);
+    private static boolean matchesSearch(InputConstants.Key input) {
+        var binding = ModKeybindings.FILL_SEARCH_KEY;
+        return !binding.isUnbound() && binding.getKey().equals(input) && binding.getKeyConflictContext().isActive()
+                && (binding.getKeyModifier() == KeyModifier.NONE || binding.isActiveAndMatches(input));
     }
 
     // ---- 共享逻辑 ----
-
-    /**
-     * JEI 条目 → AE2 {@link GenericStack}。
-     *
-     * <p>AE2 原生的 {@link GenericEntryStackHelper#ingredientToStack} 只识别物品与流体，
-     * Mekanism 化学品条目在其内部返回 null，导致中键与 Shift+左键在化学品上无任何响应。
-     * 因此原生转换失败后，再由 AppMek 桥接层补一次化学品转换。</p>
-     *
-     * <p>守卫必须位于调用桥接层之前且使用 {@code ModList}：桥接类直接引用 mekanism 与
-     * appmek 的类型，任一缺失时触碰该类都会在链接阶段抛 {@link NoClassDefFoundError}。</p>
-     */
-    private static GenericStack toGenericStack(ITypedIngredient<?> typed) {
-        GenericStack nativeStack = GenericEntryStackHelper.ingredientToStack(typed);
-        if (nativeStack != null) {
-            return nativeStack;
-        }
-        if (ModList.get().isLoaded("appmek") && ModList.get().isLoaded("mekanism")) {
-            return AppliedMekanisticsCompat.fromJeiIngredient(typed.getIngredient());
-        }
-        return null;
-    }
 
     /** 中键=打开下单界面，其余（Shift+左键）=拉取或下单。 */
     private static void sendViewerAction(boolean openCraft, GenericStack stack) {
@@ -217,24 +190,24 @@ public final class InputEvents {
         }
     }
 
-    private static void fillSearch(Screen screen, String name, ScreenEvent.KeyPressed.Pre event) {
-        if (name == null || name.isEmpty()) return;
+    private static boolean fillSearch(Screen screen, String name) {
+        if (name == null || name.isEmpty()) return false;
         if (screen instanceof MEStorageScreen<?> me) {
             try {
                 MEStorageScreenAccessor acc = (MEStorageScreenAccessor) me;
                 acc.eap$getSearchField().setValue(name);
                 acc.eap$setSearchText(name);
-                event.setCanceled(true);
-                return;
+                return true;
             } catch (Throwable ignored) {
             }
         } else if (screen instanceof GuiExPatternTerminal<?> gpt) {
             try {
                 GuiExPatternTerminalAccessor acc = (GuiExPatternTerminalAccessor) gpt;
                 acc.getSearchOutField().setValue(name);
-                event.setCanceled(true);
+                return true;
             } catch (Throwable ignored) {
             }
         }
+        return false;
     }
 }

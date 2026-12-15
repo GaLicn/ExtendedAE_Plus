@@ -46,15 +46,17 @@ public final class EmiHelper {
 	}
 
 	public static String getIngredientSearchTextUnderMouse(boolean namespaceOnly) {
-		EmiStack stack = toEmiStack(EmiApi.getHoveredStack(true));
-		if (stack == null) {
-			stack = toEmiStack(EmiApi.getHoveredStack((int) getGuiMouseX(), (int) getGuiMouseY(), true));
-		}
+		return getIngredientSearchTextUnderMouse(namespaceOnly, getGuiMouseX(), getGuiMouseY());
+	}
+
+	public static String getIngredientSearchTextUnderMouse(boolean namespaceOnly, double mouseX, double mouseY) {
+		EmiStack stack = toEmiStack(EmiScreenManager.getHoveredStack((int) mouseX, (int) mouseY, true, true));
 		if (stack == null) {
 			return "";
 		}
 		if (namespaceOnly) {
-			return "@" + stack.getId().getNamespace();
+			var id = stack.getId();
+			return id == null ? "" : "@" + id.getNamespace();
 		}
 		if (stack.getKey() instanceof Fluid fluid) {
 			return AEFluidKey.of(fluid, stack.getNbt()).getDisplayName().getString();
@@ -64,8 +66,12 @@ public final class EmiHelper {
 
 	/** 获取鼠标悬浮的 EMI 物品，标准槽位中的物品不计入结果。 */
 	public static ItemStack getSidebarItemStackUnderMouse() {
+		return getSidebarItemStackUnderMouse(getGuiMouseX(), getGuiMouseY());
+	}
+
+	public static ItemStack getSidebarItemStackUnderMouse(double mouseX, double mouseY) {
 		try {
-			return toItemStack(EmiApi.getHoveredStack(false));
+			return toItemStack(EmiScreenManager.getHoveredStack((int) mouseX, (int) mouseY, false, true));
 		} catch (Throwable ignored) {
 			return ItemStack.EMPTY;
 		}
@@ -73,8 +79,13 @@ public final class EmiHelper {
 
 	@Nullable
 	public static EmiRecipe getRecipeBookmarkUnderMouse() {
+		return getRecipeBookmarkUnderMouse(getGuiMouseX(), getGuiMouseY());
+	}
+
+	@Nullable
+	public static EmiRecipe getRecipeBookmarkUnderMouse(double mouseX, double mouseY) {
 		EmiStackInteraction interaction = EmiScreenManager.getHoveredStack(
-				(int) getGuiMouseX(), (int) getGuiMouseY(), false, true);
+				(int) mouseX, (int) mouseY, false, true);
 		if (interaction instanceof SidebarEmiStackInteraction sidebar
 				&& sidebar.getType() == SidebarType.FAVORITES
 				&& !(sidebar.getStack() instanceof EmiFavorite.Synthetic)) {
@@ -98,7 +109,7 @@ public final class EmiHelper {
 	@Nullable
 	public static EmiStack getSidebarStackUnderMouse(double mouseX, double mouseY) {
 		try {
-			return toEmiStack(EmiApi.getHoveredStack((int) mouseX, (int) mouseY, false));
+			return toEmiStack(EmiScreenManager.getHoveredStack((int) mouseX, (int) mouseY, false, true));
 		} catch (Throwable ignored) {
 			return null;
 		}

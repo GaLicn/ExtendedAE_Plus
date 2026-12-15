@@ -1,6 +1,9 @@
 package com.extendedae_plus.integration.jei;
 
 import appeng.api.stacks.AEFluidKey;
+import appeng.api.stacks.GenericStack;
+import appeng.integration.modules.jei.GenericEntryStackHelper;
+import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.inputs.RecipeSlotUnderMouse;
@@ -18,6 +21,7 @@ import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
 import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -116,7 +120,8 @@ public final class JeiRuntimeProxy {
         if (rt == null || typed == null) return "";
         if (namespaceOnly) {
             var helper = rt.getIngredientManager().getIngredientHelper(typed.getType());
-            return "@" + helper.getResourceLocation(typed.getIngredient()).getNamespace();
+            var id = helper.getResourceLocation(typed.getIngredient());
+            return id == null ? "" : "@" + id.getNamespace();
         }
         if (typed.getIngredient() instanceof FluidStack fluid) {
             AEFluidKey key = AEFluidKey.of(fluid);
@@ -125,6 +130,20 @@ public final class JeiRuntimeProxy {
             }
         }
         return getTypedIngredientDisplayName(typed);
+    }
+
+    /**
+     * 将 JEI 条目转换为 AE2 栈。AE2 原生转换支持物品与流体；化学品需在原生转换失败后由 AppMek 桥接。
+     * 桥接类直接引用 Mekanism 和 AppMek 类型，必须在调用前确认两个模组均已加载，以避免链接错误。
+     */
+    @Nullable
+    public static GenericStack toGenericStack(ITypedIngredient<?> typed) {
+        GenericStack nativeStack = GenericEntryStackHelper.ingredientToStack(typed);
+        if (nativeStack != null) return nativeStack;
+        if (ModList.get().isLoaded("appmek") && ModList.get().isLoaded("mekanism")) {
+            return AppliedMekanisticsCompat.fromJeiIngredient(typed.getIngredient());
+        }
+        return null;
     }
 
     public static List<? extends ITypedIngredient<?>> getBookmarkList() {

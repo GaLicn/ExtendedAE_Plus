@@ -22,6 +22,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import mezz.jei.gui.bookmarks.RecipeBookmark;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.HashMap;
@@ -37,29 +38,33 @@ import java.util.Optional;
  */
 public class CtrlQPatternKeyHandler {
 
-    @SubscribeEvent
-    public static void onScreenKeyPressed(ScreenEvent.KeyPressed event) {
-        Screen screen = event.getScreen();
-        int keyCode = event.getKeyCode();
-        int scanCode = event.getScanCode();
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {
+        if (tryCreatePattern(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onScreenMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (tryCreatePattern(InputConstants.Type.MOUSE.getOrCreate(event.getButton()))) event.setCanceled(true);
+    }
+
+    private static boolean tryCreatePattern(InputConstants.Key input) {
         boolean isAllowSubstitutes = Screen.hasShiftDown();
         boolean isFluidSubstitutes = Screen.hasAltDown();
 
-        // 使用 KeyMapping
-        // isActiveAndMatches 才会校验修饰键（Ctrl）与冲突上下文；KeyMapping.matches 对裸键也会命中
-        if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(
-                InputConstants.Type.KEYSYM.getOrCreate(keyCode))) {
-            return;
+        // 使用完整匹配校验修饰键与冲突上下文，避免裸主键触发操作。
+        if (!ModKeybindings.CREATE_PATTERN_KEY.isActiveAndMatches(input)) {
+            return false;
         }
 
         // 双查看器仲裁：EMI 在场时由 EmiCtrlQHandler 接管（与 InputEvents 的分派优先级一致）。
         if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
-            return;
+            return false;
         }
 
         // JEI 必须可用
         if (JeiRuntimeProxy.get() == null) {
-            return;
+            return false;
         }
 
         // 检查鼠标下是否为配方书签
@@ -68,8 +73,7 @@ public class CtrlQPatternKeyHandler {
         if (recipeBookmark.isPresent()) {
             // 配方书签分支：处理带有配方类型的书签
             handleRecipeBookmark(recipeBookmark.get(),isAllowSubstitutes,isFluidSubstitutes);
-            event.setCanceled(true);
-            return;
+            return true;
         }
 
         var hoveredLayout = JeiRuntimeProxy.getRecipeLayoutForHoveredOutput();
@@ -78,7 +82,7 @@ public class CtrlQPatternKeyHandler {
             selectedRecipeInfo = RecipeFinderUtil.getRecipeInfo(hoveredLayout.get());
         } else {
             Optional<ITypedIngredient<?>> ingredient = JeiRuntimeProxy.getIngredientUnderMouse();
-            if (ingredient.isEmpty()) return;
+            if (ingredient.isEmpty()) return false;
             selectedRecipeInfo = RecipeFinderUtil.selectBestRecipe(RecipeFinderUtil.findRecipesByIngredient(ingredient.get()));
         }
         if (selectedRecipeInfo == null) {
@@ -86,7 +90,7 @@ public class CtrlQPatternKeyHandler {
             if (mc.player != null) {
                 mc.player.displayClientMessage(Component.translatable("message.extendedae_plus.no_recipes_found"), true);
             }
-            return;
+            return false;
         }
 
         // 应用JEI书签优先级选择材料
@@ -107,8 +111,7 @@ public class CtrlQPatternKeyHandler {
             isFluidSubstitutes
         ));
 
-        // 消耗事件，防止传播
-        event.setCanceled(true);
+        return true;
     }
 
     /** 使用书签保存的准确配方与分类，避免按同名输出重新选到另一条配方。 */
