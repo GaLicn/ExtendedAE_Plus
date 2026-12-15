@@ -1,3 +1,4 @@
+def withNeoEco = providers.gradleProperty('infinityListingGameTest').get() == 'neoeco'
 def listingTests = sourceSets.create('infinityListingGameTest') {
     java.setSrcDirs(['src/test/java'])
     java.include '**/InfinityListingGameTests.java'
@@ -8,7 +9,9 @@ def listingTests = sourceSets.create('infinityListingGameTest') {
 
 configurations.named(listingTests.runtimeClasspathConfigurationName) {
     extendsFrom configurations.runtimeClasspath
-    exclude group: 'maven.modrinth', module: 'neoecoae'
+    if (!withNeoEco) {
+        exclude group: 'maven.modrinth', module: 'neoecoae'
+    }
     exclude group: 'maven.modrinth', module: 'ae2-lightning-tech'
     exclude group: 'maven.modrinth', module: 'thunderbolt-core'
     exclude group: 'curse.maven', module: 'jade-324717'
@@ -20,6 +23,7 @@ configurations.named(listingTests.runtimeClasspathConfigurationName) {
 neoForge.mods[mod_id].sourceSet(listingTests)
 neoForge.runs.gameTestServer {
     sourceSet = listingTests
-    gameDirectory = layout.buildDirectory.dir('infinity-listing-gametest')
+    systemProperty 'extendedae_plus.test.neoeco', withNeoEco.toString()
+    gameDirectory = layout.buildDirectory.dir(withNeoEco ? 'infinity-listing-neoeco' : 'infinity-listing-gametest')
     logLevel = org.slf4j.event.Level.INFO
 }

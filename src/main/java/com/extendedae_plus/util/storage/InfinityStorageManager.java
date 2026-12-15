@@ -11,10 +11,17 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.minecraft.world.level.storage.LevelResource;
 
 import javax.annotation.Nullable;
+import java.io.File;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,126 +30,183 @@ import java.util.UUID;
  * 原始版权归 Technici4n 所有。<p>
  */
 public class InfinityStorageManager extends SavedData {
-    private static final Factory<InfinityStorageManager> FACTORY = new Factory<>(InfinityStorageManager::new, InfinityStorageManager::readNbt);
-    // 存储所有磁盘的Map，键为UUID，值为DataStorage对象
-    private final Object2ObjectMap<UUID, InfinityDataStorage> cells;
-    // 仅在磁盘条目被创建、替换或删除时变化，供库存实例安全缓存数据对象。
+    private static final Factory<InfinityStorageManager> FACTORY = new Factory<>(InfinityStorageManager::new, InfinityStorageManager::readFileData);
+    private final Object2ObjectMap<UUID, Cell> cells = new Object2ObjectOpenHashMap<>();
+    private final ListTag malformed = new ListTag();
     private long storageRevision;
-    @Nullable
+    private boolean closed;
+    private boolean savingFile;
     private WeakReference<HolderLookup.Provider> registries;
 
-
-    // 构造方法，初始化磁盘Map
-    public InfinityStorageManager() {
-        cells = new Object2ObjectOpenHashMap<>();
-    }
-
-    // 私有构造方法，用于从已有Map创建StorageManager
-    private InfinityStorageManager(Object2ObjectMap<UUID, InfinityDataStorage> cells) {
-        // 确保使用已加载的数据
-        this.cells = cells;
-    }
-
-
-    // 静态方法，从 NBT 数据反序列化创建 StorageManager 实例
     public static InfinityStorageManager readNbt(CompoundTag nbt, HolderLookup.Provider registries) {
-        // 从 NBT 中获取磁盘数据列表，指定类型为 CompoundTag（TAG_COMPOUND）
-        ListTag cellList = nbt.getList(InfinityConstants.INFINITY_CELL_LIST, CompoundTag.TAG_COMPOUND);
-        Object2ObjectMap<UUID, InfinityDataStorage> cells =
-                new Object2ObjectOpenHashMap<>(Math.max(2, cellList.size()));
-        // 遍历 cellList 中的每个 CompoundTag
-        for (int i = 0; i < cellList.size(); i++) {
-            // 获取当前索引的 CompoundTag，表示单个磁盘的数据
-            CompoundTag cell = cellList.getCompound(i);
+        return readFileData(nbt.copy(), registries);
+    }
+
+    private static InfinityStorageManager readFileData(CompoundTag nbt, HolderLookup.Provider registries) {
+        if (!nbt.contains(InfinityConstants.FORMAT_VERSION_FIELD, Tag.TAG_INT)
+                || nbt.getInt(InfinityConstants.FORMAT_VERSION_FIELD) != InfinityConstants.FORMAT_VERSION) {
+            throw new IllegalArgumentException("Unsupported or missing Devourer storage version");
+        }
+        var manager = new InfinityStorageManager();
+        manager.registries = new WeakReference<>(registries);
+        ListTag list = InfinityDataStorage.requireList(nbt, InfinityConstants.INFINITY_CELL_LIST);
+        for (int index = 0; index < list.size(); index++) {
+            CompoundTag cell = list.getCompound(index);
             if (!cell.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
                     || !cell.contains(InfinityConstants.INFINITY_CELL_DATA, Tag.TAG_COMPOUND)) {
-                AELog.warn("Skipping malformed Devourer cell at index %d", i);
+                AELog.warn("Preserving invalid Devourer cell at index %d", index);
+                manager.malformed.add(cell);
                 continue;
             }
-            // 从 CompoundTag 中读取 UUID 和 DataStorage 数据，并存入 cells 映射
-            cells.put(
-                    cell.getUUID(InfinityConstants.INFINITY_CELL_UUID),
-                    InfinityDataStorage.loadFromNBT(cell.getCompound(InfinityConstants.INFINITY_CELL_DATA), registries)
-            );
+            UUID uuid = cell.getUUID(InfinityConstants.INFINITY_CELL_UUID);
+            CompoundTag data = cell.getCompound(InfinityConstants.INFINITY_CELL_DATA);
+            ListTag keys = InfinityDataStorage.requireList(data, InfinityConstants.INFINITY_CELL_KEYS);
+            ListTag amounts = InfinityDataStorage.requireList(data, InfinityConstants.INFINITY_CELL_AMOUNTS);
+            if (keys.size() != amounts.size()) {
+                throw new IllegalArgumentException("Mismatched Devourer keys and amounts for " + uuid);
+            }
+            if (manager.cells.putIfAbsent(uuid, manager.new Cell(data)) != null) {
+                throw new IllegalArgumentException("Duplicate Devourer cell UUID " + uuid);
+            }
         }
-        // 使用加载的 cells 数据创建新的 StorageManager 实例
-        return new InfinityStorageManager(cells);
+        return manager;
     }
 
+    @Override
+    public void save(File file, HolderLookup.Provider registries) {
+        if (!isDirty() || closed) {
+            return;
+        }
+        savingFile = true;
+        try {
+            super.save(file, registries);
+        } finally {
+            savingFile = false;
+        }
+    }
 
     @Override
     public CompoundTag save(CompoundTag nbt, HolderLookup.Provider provider) {
-        // 将内存中的所有 cell 序列化为一个 ListTag
-        ListTag cellList = new ListTag();
+        requireOpen();
+        ListTag list = new ListTag();
         for (var entry : Object2ObjectMaps.fastIterable(cells)) {
             CompoundTag cell = new CompoundTag();
             cell.putUUID(InfinityConstants.INFINITY_CELL_UUID, entry.getKey());
-            cell.put(InfinityConstants.INFINITY_CELL_DATA, entry.getValue().serializeNBT(provider));
-            cellList.add(cell);
+            var data = entry.getValue().encode(provider);
+            cell.put(InfinityConstants.INFINITY_CELL_DATA, savingFile ? data : data.copy());
+            list.add(cell);
         }
-        nbt.put(InfinityConstants.INFINITY_CELL_LIST, cellList);
-        // 写入当前格式版本号，便于未来迁移与兼容判断
+        list.addAll(savingFile ? malformed : malformed.copy());
+        nbt.put(InfinityConstants.INFINITY_CELL_LIST, list);
         nbt.putInt(InfinityConstants.FORMAT_VERSION_FIELD, InfinityConstants.FORMAT_VERSION);
         return nbt;
     }
 
-    // 返回当前已加载的所有 UUID 的不可变视图，用于命令或调试用途
     public Set<UUID> getAllLoadedUUIDs() {
         return Collections.unmodifiableSet(cells.keySet());
     }
 
-    // 更新或添加某个 UUID 对应的数据并标记为脏（需要保存）
-    public void updateCell(UUID uuid, InfinityDataStorage infinityDataStorage) {
-        InfinityDataStorage previous = cells.put(uuid, infinityDataStorage);
-        if (previous != infinityDataStorage) {
-            storageRevision++;
+    public void updateCell(UUID uuid, InfinityDataStorage storage) {
+        requireOpen();
+        Objects.requireNonNull(uuid);
+        Objects.requireNonNull(storage);
+        var previous = cells.get(uuid);
+        if (previous != null && previous.loaded != null && previous.loaded.get() == storage) {
+            return;
         }
-        // 标记数据为“脏”，确保修改后的数据会在下次保存时写入磁盘
+        var cell = new Cell(null);
+        cell.attach(storage);
+        cell.dirty = storage;
+        if (previous != null) {
+            previous.detach();
+        }
+        cells.put(uuid, cell);
+        storageRevision++;
         setDirty();
     }
 
-    // 删除某个 UUID 的持久化记录并标记为脏
     public void removeCell(UUID uuid) {
-        if (cells.remove(uuid) != null) {
+        requireOpen();
+        Cell removed = cells.remove(uuid);
+        if (removed != null) {
+            removed.detach();
             storageRevision++;
-            // 标记数据为“脏”，确保移除操作会在下次保存时反映到磁盘
             setDirty();
         }
     }
 
-    // 检查指定 UUID 是否存在于 disks 映射中
     public boolean hasUUID(UUID uuid) {
-        // 返回 cells 映射是否包含指定 UUID
         return cells.containsKey(uuid);
     }
 
     @Nullable
     public InfinityDataStorage getCell(UUID uuid) {
-        return cells.get(uuid);
+        Cell cell = cells.get(uuid);
+        return cell == null ? null : cell.get();
     }
 
     public long getStorageRevision() {
         return storageRevision;
     }
 
-    // 获取或创建某个 UUID 对应的数据容器
     public InfinityDataStorage getOrCreateCell(UUID uuid) {
-        InfinityDataStorage cell = cells.get(uuid);
-        if (cell == null) {
-            cell = new InfinityDataStorage();
-            cells.put(uuid, cell);
-            storageRevision++;
-            setDirty();
+        requireOpen();
+        InfinityDataStorage storage = getCell(uuid);
+        if (storage == null) {
+            storage = new InfinityDataStorage();
+            updateCell(uuid, storage);
         }
-        // 返回指定 UUID 对应的 DataStorage 对象
-        return cell;
+        return storage;
     }
 
+    public boolean isOpen() {
+        return !closed;
+    }
 
+    public void close() {
+        closed = true;
+        cells.values().forEach(Cell::detach);
+        cells.clear();
+        malformed.clear();
+        storageRevision++;
+        setDirty(false);
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("Devourer storage is closed");
+        }
+    }
+
+    @Nullable
     public static InfinityStorageManager getInstance(MinecraftServer server) {
         ServerLevel world = server.getLevel(ServerLevel.OVERWORLD);
-        var manager = world.getDataStorage().computeIfAbsent(FACTORY, InfinityConstants.SAVE_FILE_NAME);
-        manager.registries = new WeakReference<>(server.registryAccess());
+        return open(world.getDataStorage(), server.getWorldPath(LevelResource.ROOT).resolve("data"), server.registryAccess());
+    }
+
+    @Nullable
+    public static InfinityStorageManager open(DimensionDataStorage storage, Path directory,
+                                              HolderLookup.Provider registries) {
+        String name = InfinityConstants.SAVE_FILE_NAME;
+        InfinityStorageManager manager = storage.get(FACTORY, name);
+        if (manager == null) {
+            var file = directory.resolve(name + ".dat");
+            if (!Files.isDirectory(directory) || !Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+                var unavailable = new InfinityStorageManager();
+                unavailable.close();
+                storage.set(name, unavailable);
+                AELog.error("Devourer storage is unavailable. Refusing to replace %s", file);
+                return null;
+            }
+            manager = new InfinityStorageManager();
+            storage.set(name, manager);
+        }
+        if (!manager.isOpen()) {
+            return null;
+        }
+        if (manager.registries == null || manager.registries.get() != registries) {
+            manager.registries = new WeakReference<>(registries);
+        }
         return manager;
     }
 
@@ -158,5 +222,50 @@ public class InfinityStorageManager extends SavedData {
         }
 
         return registries;
+    }
+
+    private final class Cell {
+        private CompoundTag encoded;
+        private WeakReference<InfinityDataStorage> loaded;
+        private InfinityDataStorage dirty;
+
+        Cell(@Nullable CompoundTag encoded) {
+            this.encoded = encoded;
+        }
+
+        InfinityDataStorage get() {
+            InfinityDataStorage storage = loaded == null ? null : loaded.get();
+            if (storage == null) {
+                storage = InfinityDataStorage.loadFromNBT(encoded, getRegistries());
+                attach(storage);
+            }
+            return storage;
+        }
+
+        void detach() {
+            var storage = loaded == null ? null : loaded.get();
+            if (storage != null) {
+                storage.onChange(null);
+            }
+        }
+
+        void attach(InfinityDataStorage storage) {
+            loaded = new WeakReference<>(storage);
+            storage.onChange(() -> {
+                if (dirty == null && !closed) {
+                    encoded = null;
+                    dirty = storage;
+                    setDirty();
+                }
+            });
+        }
+
+        CompoundTag encode(HolderLookup.Provider provider) {
+            if (dirty != null) {
+                encoded = dirty.serializeNBT(provider);
+                dirty = null;
+            }
+            return encoded;
+        }
     }
 }

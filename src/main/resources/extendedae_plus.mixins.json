@@ -98,6 +98,7 @@
     "ae2.storage.FuzzyVariantIndexMixin",
     "ae2.storage.NetworkStorageListingMixin",
     "ae2.storage.StorageServiceListingMixin",
+    "ae2.storage.VariantCounterListingMixin",
     "ae2WTlib.ContainerUWirelessExPatternTerminalMixin",
     "appflux.accessor.PatternProviderLogicAppfluxAccessor",
     "extendedae.accessor.TileAssemblerMatrixCrafterAccessor",

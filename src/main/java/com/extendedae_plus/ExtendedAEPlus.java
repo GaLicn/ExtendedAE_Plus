@@ -44,6 +44,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -80,6 +81,7 @@ public class ExtendedAEPlus {
         EAPComponents.DR.register(modEventBus);
         NeoForge.EVENT_BUS.register(this);
         NeoForge.EVENT_BUS.register(JeiSyncManager.class);
+        NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onStorageLevelLoad);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
@@ -94,10 +96,22 @@ public class ExtendedAEPlus {
         return ResourceLocation.fromNamespaceAndPath(MODID, path);
     }
 
+    private static void onStorageLevelLoad(LevelEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && level.dimension() == ServerLevel.OVERWORLD) {
+            bindStorage(level.getServer());
+        }
+    }
+
+    private static void bindStorage(MinecraftServer server) {
+        if (storageManagerServer != server) {
+            storageManagerServer = server;
+            storageManager = InfinityStorageManager.getInstance(server);
+        }
+    }
+
     private static void onServerStarted(ServerStartedEvent event) {
         serverStopping = false;
-        storageManagerServer = event.getServer();
-        storageManager = InfinityStorageManager.getInstance(event.getServer());
+        bindStorage(event.getServer());
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
@@ -109,6 +123,9 @@ public class ExtendedAEPlus {
     private static void onServerStopped(ServerStoppedEvent event) {
         serverStopping = false;
         if (storageManagerServer == event.getServer()) {
+            if (storageManager != null) {
+                storageManager.close();
+            }
             storageManagerServer = null;
             storageManager = null;
         }

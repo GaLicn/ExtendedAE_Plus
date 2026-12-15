@@ -6,6 +6,8 @@ import appeng.api.storage.MEStorage;
 import appeng.me.storage.NetworkStorage;
 import com.extendedae_plus.api.storage.InfinityCellNetwork;
 import com.extendedae_plus.util.storage.InfinityNetworkListing;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.Nullable;
@@ -31,7 +33,31 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
     @Inject(method = {"mount", "unmount"}, at = @At("RETURN"))
     private void eap$onMountChange(CallbackInfo ci) {
         eap$hasCell = null;
+        eap$cellListing = null;
         eap$invalidateCellListing();
+    }
+
+    @WrapMethod(method = "getAvailableStacks")
+    private void eap$limitMixedStorage(KeyCounter output, Operation<Void> original) {
+        if (!eap$hasInfinityCell()) {
+            original.call(output);
+            return;
+        }
+        if (mountsInUse) {
+            return;
+        }
+        mountsInUse = true;
+        try {
+            InfinityNetworkListing.withSaturation(output, () -> {
+                for (var group : priorityInventory.values()) {
+                    for (var mount : group) {
+                        mount.getAvailableStacks(output);
+                    }
+                }
+            });
+        } finally {
+            mountsInUse = false;
+        }
     }
 
     @Override
@@ -64,15 +90,16 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
             eap$cellListing = eap$hasInfinityCell() ? InfinityNetworkListing.create(priorityInventory.values()) : null;
             eap$mountsChanged = false;
         }
-        if (eap$cellListing != null) {
+        var listing = eap$cellListing;
+        if (listing != null) {
             // 与 AE2 的网络枚举共用重入保护，挂载回调中申请的挂卸仍由网络排队处理。
             mountsInUse = true;
             try {
-                eap$cellListing.collect(published, previous);
+                InfinityNetworkListing.withSaturation(published, () -> listing.collect(published, previous));
             } finally {
                 mountsInUse = false;
             }
         }
-        return eap$cellListing;
+        return listing;
     }
 }

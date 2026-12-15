@@ -1,8 +1,11 @@
 package com.extendedae_plus.util.storage;
 
+import appeng.api.ids.AEComponents;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.core.AELog;
+import appeng.core.definitions.AEItems;
+import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
@@ -15,6 +18,8 @@ import net.minecraft.nbt.ListTag;
 
 import javax.annotation.Nullable;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.ObjLongConsumer;
 
 public class InfinityDataStorage {
@@ -24,7 +29,6 @@ public class InfinityDataStorage {
     private static final BigInteger BI_LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
     private static final int LONG_MAX_BIT_LENGTH = Long.SIZE - 1;
     private static final int LISTING_HISTORY_CAPACITY = 2048;
-    private static final int LISTING_HISTORY_MASK = LISTING_HISTORY_CAPACITY - 1;
 
     // 普通数量使用原生 long 保存，避免高频存取时反复创建 BigInteger
     private final Object2LongMap<AEKey> longAmounts;
@@ -41,8 +45,11 @@ public class InfinityDataStorage {
     private boolean listingObserved;
     private long listingVersion;
     @Nullable
-    private AEKey[] listingChanges;
+    private Object2LongLinkedOpenHashMap<AEKey> listingChanges;
+    private long discardedThrough;
+    private Runnable changeListener;
     private int fuzzyKeyCount;
+    private List<UnresolvedStack> unresolved = List.of();
 
     public InfinityDataStorage() {
         this(new Object2LongOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), BigInteger.ZERO);
@@ -92,7 +99,7 @@ public class InfinityDataStorage {
 
     // 所有 Map 条目都保持为正数，直接检查 Map 可避免计算极大总数
     public boolean hasItems() {
-        return !this.longAmounts.isEmpty() || !this.bigAmounts.isEmpty();
+        return !this.longAmounts.isEmpty() || !this.bigAmounts.isEmpty() || !this.unresolved.isEmpty();
     }
 
     public int size() {
@@ -158,28 +165,38 @@ public class InfinityDataStorage {
     }
 
     public boolean visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {
-        if (since < 0 || current < since || current != this.listingVersion) {
+        if (since < this.discardedThrough || current < since || current != this.listingVersion) {
             return false;
         }
-
-        long changeCount = current - since;
-        if (changeCount == 0) {
+        if (since == current) {
             return true;
         }
-
-        AEKey[] changes = this.listingChanges;
-        if (changes == null || changeCount > LISTING_HISTORY_CAPACITY) {
+        var changes = this.listingChanges;
+        if (changes == null) {
             return false;
         }
-
-        for (int offset = 1; offset <= changeCount; offset++) {
-            AEKey key = changes[(int) (since + offset) & LISTING_HISTORY_MASK];
+        var iterator = changes.keySet().iterator(changes.lastKey());
+        while (iterator.hasPrevious()) {
+            AEKey key = iterator.previous();
+            if (changes.getLong(key) <= since) {
+                break;
+            }
             visitor.accept(key, this.getListedAmount(key));
         }
         return true;
     }
 
+    void onChange(Runnable listener) {
+        if (listener != null && this.changeListener != null) {
+            throw new IllegalStateException("Devourer storage is already attached to a cell");
+        }
+        this.changeListener = listener;
+    }
+
     private void recordListingChange(AEKey key) {
+        if (this.changeListener != null) {
+            this.changeListener.run();
+        }
         if (!this.listingObserved || this.listingVersion < 0) {
             return;
         }
@@ -188,13 +205,13 @@ public class InfinityDataStorage {
             this.listingChanges = null;
             return;
         }
-
-        AEKey[] changes = this.listingChanges;
-        if (changes == null) {
-            changes = this.listingChanges = new AEKey[LISTING_HISTORY_CAPACITY];
+        if (this.listingChanges == null) {
+            this.listingChanges = new Object2LongLinkedOpenHashMap<>();
         }
-        long version = ++this.listingVersion;
-        changes[(int) version & LISTING_HISTORY_MASK] = key;
+        this.listingChanges.putAndMoveToLast(key, ++this.listingVersion);
+        if (this.listingChanges.size() > LISTING_HISTORY_CAPACITY) {
+            this.discardedThrough = this.listingChanges.removeFirstLong();
+        }
     }
 
     // 增加物品数量。普通数量和总数未溢出时完全使用 long 快速路径
@@ -349,6 +366,10 @@ public class InfinityDataStorage {
             amountsTag.add(amountTag);
         }
 
+        for (var entry : this.unresolved) {
+            keys.add(entry.key().copy());
+            amountsTag.add(entry.amount().copy());
+        }
         nbt.put(InfinityConstants.INFINITY_CELL_KEYS, keys);
         nbt.put(InfinityConstants.INFINITY_CELL_AMOUNTS, amountsTag);
         nbt.putByteArray(InfinityConstants.INFINITY_CELL_ITEM_COUNT, this.getItemCount().toByteArray());
@@ -357,41 +378,74 @@ public class InfinityDataStorage {
 
     // 从 NBT 数据反序列化创建 DataStorage 实例，兼容旧版列表式存档结构
     public static InfinityDataStorage loadFromNBT(CompoundTag nbt, HolderLookup.Provider registries) {
-        ListTag keys = nbt.getList(InfinityConstants.INFINITY_CELL_KEYS, ListTag.TAG_COMPOUND);
-        ListTag amounts = nbt.getList(InfinityConstants.INFINITY_CELL_AMOUNTS, ListTag.TAG_COMPOUND);
+        ListTag keys = requireList(nbt, InfinityConstants.INFINITY_CELL_KEYS);
+        ListTag amounts = requireList(nbt, InfinityConstants.INFINITY_CELL_AMOUNTS);
         if (keys.size() != amounts.size()) {
-            AELog.warn("Loading storage cell with mismatched amounts/tags: %d != %d", amounts.size(), keys.size());
+            throw new IllegalArgumentException("Mismatched Devourer keys and amounts");
         }
 
-        int limit = Math.min(keys.size(), amounts.size());
-        Object2LongMap<AEKey> storedLongAmounts = new Object2LongOpenHashMap<>(Math.max(2, limit));
-        // 实际存档以 long 数量为主，极大数 Map 按需扩容，避免重复预留同等容量。
+        Object2LongMap<AEKey> storedLongAmounts = new Object2LongOpenHashMap<>(Math.max(2, keys.size()));
         Object2ObjectMap<AEKey, BigInteger> storedBigAmounts = new Object2ObjectOpenHashMap<>();
-        for (int i = 0; i < limit; i++) {
-            AEKey key = AEKey.fromTagGeneric(registries, keys.getCompound(i));
-            byte[] amountBytes = amounts.getCompound(i).getByteArray("value");
-            if (amountBytes.length == 0) {
-                AELog.warn("Skipping Devourer stack with missing or empty amount at index %d", i);
-                continue;
+        List<UnresolvedStack> unresolved = null;
+        for (int index = 0; index < keys.size(); index++) {
+            CompoundTag rawKey = keys.getCompound(index);
+            CompoundTag rawAmount = amounts.getCompound(index);
+            byte[] bytes = rawAmount.getByteArray("value");
+            BigInteger amount = bytes.length == 0 ? BigInteger.ZERO : new BigInteger(bytes);
+            AEKey key = null;
+            if (amount.signum() > 0) {
+                try {
+                    key = AEKey.fromTagGeneric(registries, rawKey.copy());
+                    if (key != null && AEItems.MISSING_CONTENT.is(key)
+                            && key.get(AEComponents.MISSING_CONTENT_AEKEY_DATA) != null) {
+                        key = null;
+                    }
+                } catch (RuntimeException failure) {
+                    key = null;
+                    AELog.warn(failure, "Failed to decode a Devourer resource key");
+                }
             }
-            BigInteger amount = new BigInteger(amountBytes);
-            if (key == null || amount.signum() <= 0) {
+            if (key == null) {
+                if (unresolved == null) {
+                    unresolved = new ArrayList<>();
+                }
+                unresolved.add(new UnresolvedStack(rawKey.copy(), rawAmount.copy()));
                 continue;
             }
 
-            storedBigAmounts.remove(key);
-            storedLongAmounts.removeLong(key);
-
+            long earlier = storedLongAmounts.removeLong(key);
+            if (earlier > 0) {
+                amount = amount.add(BigInteger.valueOf(earlier));
+            } else {
+                BigInteger large = storedBigAmounts.remove(key);
+                if (large != null) {
+                    amount = amount.add(large);
+                }
+            }
             if (amount.bitLength() <= LONG_MAX_BIT_LENGTH) {
                 storedLongAmounts.put(key, amount.longValue());
             } else {
                 storedBigAmounts.put(key, amount);
             }
-
         }
 
-        return new InfinityDataStorage(storedLongAmounts, storedBigAmounts,
+        var storage = new InfinityDataStorage(storedLongAmounts, storedBigAmounts,
                 calculateItemCount(storedLongAmounts, storedBigAmounts));
+        if (unresolved != null) {
+            storage.unresolved = unresolved;
+            AELog.warn("Preserving %d unavailable Devourer entries", unresolved.size());
+        }
+        return storage;
+    }
+
+    static ListTag requireList(CompoundTag parent, String name) {
+        if (!(parent.get(name) instanceof ListTag list) || !list.isEmpty() && !(list.get(0) instanceof CompoundTag)) {
+            throw new IllegalArgumentException("Invalid Devourer list: " + name);
+        }
+        return list;
+    }
+
+    private record UnresolvedStack(CompoundTag key, CompoundTag amount) {
     }
 
     /**

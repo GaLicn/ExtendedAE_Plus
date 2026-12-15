@@ -24,15 +24,15 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.ObjLongConsumer;
 
 /** 维护一次实际挂载顺序对应的网络库存。每次挂载均独立计量，包括指向同一后端的多个挂载。 */
 public final class InfinityNetworkListing {
     private static final int REBUILD_INTERVAL = 200;
+    private static final ThreadLocal<KeyCounter> LISTING_OUTPUT = new ThreadLocal<>();
     private final List<Mount> mounts;
     private final int orderedPrefixSize;
     private final Snapshot prefix = new Snapshot();
+    private final Set<Object> retainedIndexes = new ReferenceOpenHashSet<>();
     private final KeyCounter scratch = new KeyCounter();
     private final Changes changes;
     private final Set<AEKey> listedZeros = new ObjectOpenHashSet<>();
@@ -44,6 +44,26 @@ public final class InfinityNetworkListing {
         this.mounts = mounts;
         this.orderedPrefixSize = orderedPrefixSize;
         this.changes = new Changes(mounts.size());
+    }
+
+    public static void withSaturation(KeyCounter output, Runnable action) {
+        KeyCounter outer = LISTING_OUTPUT.get();
+        LISTING_OUTPUT.set(output);
+        try {
+            action.run();
+        } finally {
+            if (outer == null) {
+                LISTING_OUTPUT.remove();
+            } else {
+                LISTING_OUTPUT.set(outer);
+            }
+        }
+    }
+
+    public static boolean isListingIndex(Object index, AEKey key) {
+        KeyCounter output = LISTING_OUTPUT.get();
+        return output != null
+                && ((KeyCounterAccessor) (Object) output).eap$getVariantIndexes().get(key.getPrimaryKey()) == index;
     }
 
     public static boolean containsCell(Collection<List<MEStorage>> priorities) {
@@ -88,62 +108,91 @@ public final class InfinityNetworkListing {
     }
 
     public void collect(KeyCounter published, Object2LongMap<AEKey> previous) {
-        fullListing = orderedPrefixSize != 0 && firstPublication
-                && (containsFuzzy(previous.keySet()) || containsFuzzyIndex(published));
-        // 任意第三方挂载均可读取前序挂载的累计量。其回调必须接收按原顺序构建的完整前缀。
-        if (orderedPrefixSize != 0 || fullListing) {
-            published.clear();
+        if (orderedPrefixSize != 0) {
+            collectMixed(published, previous);
+            return;
         }
-        for (int i = 0; i < orderedPrefixSize; i++) {
-            var mount = mounts.get(i);
-            if (fullListing || mount.cell == null || mount.requiresFullListing(true)) {
-                mount.storage.getAvailableStacks(published);
-                fullListing |= mount.cell != null || containsFuzzy(published) || containsFuzzyIndex(published);
-            } else {
-                mount.refresh(scratch, null);
-                if (mount.fuzzy || mount.ambiguous) {
-                    fullListing = true;
-                    mount.storage.getAvailableStacks(published);
-                } else {
-                    mount.appendTo(published);
-                }
-            }
-        }
-        if (!fullListing && orderedPrefixSize != 0) {
-            prefix.replaceWith(published, changes);
-        }
-        for (int i = orderedPrefixSize; i < mounts.size(); i++) {
-            var mount = mounts.get(i);
-            if (fullListing) {
-                mount.storage.getAvailableStacks(published);
-                continue;
-            }
-            boolean direct = mount.requiresFullListing(orderedPrefixSize != 0);
-            if (!direct) {
-                mount.refresh(scratch, changes);
-            }
-            if (orderedPrefixSize == 0 && (direct || mount.ambiguous)) {
+        for (var mount : mounts) {
+            if (mount.requiresFullListing(false)) {
                 collectFull(published);
                 return;
             }
-            if (direct || orderedPrefixSize != 0 && mount.fuzzy || mount.ambiguous) {
-                fullListing = true;
-                if (orderedPrefixSize == 0) {
-                    published.clear();
-                }
-                for (int prior = orderedPrefixSize; prior < i; prior++) {
-                    mounts.get(prior).appendTo(published);
-                }
-                if (!direct && mount.cell == null) {
-                    mount.appendTo(published);
-                } else {
-                    mount.storage.getAvailableStacks(published);
-                }
+            mount.refresh(scratch, changes);
+            if (mount.ambiguous) {
+                collectFull(published);
+                return;
             }
         }
-        if (orderedPrefixSize == 0 && hasAliasingChanges(published)) {
+        if (!changes.deltas.isEmpty() && hasAliasingChanges(published)) {
             collectFull(published);
         }
+    }
+
+    private void collectMixed(KeyCounter published, Object2LongMap<AEKey> previous) {
+        // 任意第三方挂载均可读取前序挂载的累计量。其回调必须接收按原顺序构建的完整前缀。
+        published.clear();
+        boolean direct = containsFuzzyIndex(published);
+        for (int index = 0; index < orderedPrefixSize; index++) {
+            var mount = mounts.get(index);
+            if (mount.cell == null || direct || mount.requiresFullListing(true)) {
+                mount.storage.getAvailableStacks(published);
+                direct = direct || containsFuzzyIndex(published);
+            } else {
+                mount.refresh(scratch, null);
+                mount.appendTo(published);
+            }
+        }
+
+        if (orderedPrefixSize == mounts.size()) {
+            return;
+        }
+        var indexes = ((KeyCounterAccessor) (Object) published).eap$getVariantIndexes().values();
+        boolean unchanged = !firstPublication && matches(published, prefix.amounts);
+        if (!unchanged) {
+            prefix.replaceWith(published, null);
+        }
+        unchanged &= indexes.size() == retainedIndexes.size() && retainedIndexes.containsAll(indexes);
+        boolean ordered = direct;
+        for (int index = orderedPrefixSize; index < mounts.size(); index++) {
+            var mount = mounts.get(index);
+            unchanged &= mount.refreshTail(scratch, ordered);
+            ordered |= mount.directTail || mount.ambiguous;
+        }
+        if (unchanged) {
+            restore(published, previous);
+        } else {
+            for (int index = orderedPrefixSize; index < mounts.size(); index++) {
+                var mount = mounts.get(index);
+                if (mount.directTail || mount.ambiguous) {
+                    mount.storage.getAvailableStacks(published);
+                } else {
+                    mount.appendTo(published);
+                }
+            }
+            published.removeEmptySubmaps();
+            retainedIndexes.clear();
+            retainedIndexes.addAll(indexes);
+        }
+        firstPublication = false;
+    }
+
+    private static boolean matches(KeyCounter counter, Object2LongMap<AEKey> expected) {
+        int count = 0;
+        for (var entry : counter) {
+            long value = entry.getLongValue();
+            if (expected.getLong(entry.getKey()) != value || value == 0 && !expected.containsKey(entry.getKey())) {
+                return false;
+            }
+            count++;
+        }
+        return count == expected.size();
+    }
+
+    private static void restore(KeyCounter counter, Object2LongMap<AEKey> amounts) {
+        for (var entry : Object2LongMaps.fastIterable(amounts)) {
+            counter.set(entry.getKey(), entry.getLongValue());
+        }
+        counter.removeEmptySubmaps();
     }
 
     private void collectFull(KeyCounter published) {
@@ -244,15 +293,6 @@ public final class InfinityNetworkListing {
         return false;
     }
 
-    private static boolean containsFuzzy(KeyCounter counter) {
-        for (var entry : counter) {
-            if (entry.getKey().getFuzzySearchMaxValue() > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static boolean containsFuzzyIndex(KeyCounter counter) {
         for (var index : ((KeyCounterAccessor) (Object) counter).eap$getVariantIndexes().values()) {
             if (index instanceof FuzzyVariantIndex) return true;
@@ -265,37 +305,44 @@ public final class InfinityNetworkListing {
     }
 
     public void publish(KeyCounter published, Object2LongMap<AEKey> previous, boolean republish,
-                        ObjLongConsumer<AEKey> notify, BooleanSupplier superseded) {
-        if (fullListing) {
-            publishFull(published, previous, notify, superseded);
+                        Object2LongMap<AEKey> notifications) {
+        if (fullListing || orderedPrefixSize != 0) {
+            publishFull(published, previous, notifications);
             return;
         }
-        // 定期重建公开计数器，修复外部调用方对缓存内容的直接修改。
-        boolean rebuild = firstPublication || republish || orderedPrefixSize != 0 || ++refreshes >= REBUILD_INTERVAL;
-        if (rebuild) {
-            refreshes = 0;
-            previous.keySet().forEach(changes::touch);
-            prefix.amounts.keySet().forEach(changes::touch);
-            for (int i = orderedPrefixSize; i < mounts.size(); i++) {
-                mounts.get(i).snapshot.amounts.keySet().forEach(changes::touch);
-            }
+        if (firstPublication) {
             published.clear();
+            for (var mount : mounts) {
+                mount.appendTo(published);
+            }
             firstPublication = false;
+            changes.deltas.clear();
+            for (var entry : published) {
+                if (entry.getLongValue() == 0) {
+                    listedZeros.add(entry.getKey());
+                }
+            }
+            publishFull(published, previous, notifications);
+            return;
+        }
+        if (republish || ++refreshes >= REBUILD_INTERVAL) {
+            refreshes = 0;
+            if (!matches(published, previous)) {
+                published.clear();
+                restore(published, previous);
+            }
         }
         // AE2 对显式列出的零数量条目也执行移除通知。
         listedZeros.forEach(changes::touch);
-        Object2LongMap<AEKey> updates = null;
-        List<AEKey> removals = null;
         for (var change : Object2LongMaps.fastIterable(changes.deltas)) {
             var key = change.getKey();
             long oldAmount = previous.getLong(key);
             long amount = oldAmount + change.getLongValue();
             boolean present = amount != 0;
-            if (rebuild || changes.orderedKeys.contains(key)) {
-                amount = prefix.amounts.getLong(key);
-                present = amount != 0 || prefix.amounts.containsKey(key);
-                for (int i = orderedPrefixSize; i < mounts.size(); i++) {
-                    var mount = mounts.get(i);
+            if (changes.orderedKeys.contains(key)) {
+                amount = 0;
+                present = false;
+                for (var mount : mounts) {
                     long contribution = mount.snapshot.amounts.getLong(key);
                     if (contribution != 0) {
                         amount = mount.combine(key, amount, contribution);
@@ -308,22 +355,15 @@ public final class InfinityNetworkListing {
                     changes.orderedKeys.remove(key);
                 }
             }
-            if (amount == 0 && (oldAmount != 0 || previous.containsKey(key))) {
-                if (removals == null) {
-                    removals = new ArrayList<>();
-                }
-                removals.add(key);
+            if (oldAmount != amount || amount == 0 && previous.containsKey(key)) {
+                notifications.put(key, amount);
             }
             if (present) {
                 published.set(key, amount);
-                if (oldAmount != amount) {
-                    if (updates == null) {
-                        updates = new Object2LongOpenHashMap<>();
-                    }
-                    updates.put(key, amount);
-                }
-            } else if (!rebuild) {
+                previous.put(key, amount);
+            } else {
                 published.remove(key);
+                previous.removeLong(key);
             }
             if (present && amount == 0) {
                 listedZeros.add(key);
@@ -331,66 +371,31 @@ public final class InfinityNetworkListing {
                 listedZeros.remove(key);
             }
         }
-        if (rebuild) {
-            published.removeEmptySubmaps();
-        }
-        // 监听器可重入读取公开库存，故所有数量须先发布，再按 AE2 的顺序发送变化及移除通知。
-        if (updates != null) {
-            for (var entry : Object2LongMaps.fastIterable(updates)) {
-                notify.accept(entry.getKey(), entry.getLongValue());
-                if (superseded.getAsBoolean()) {
-                    return;
-                }
-            }
-        }
-        if (removals != null) {
-            for (var key : removals) {
-                notify.accept(key, 0);
-                if (superseded.getAsBoolean()) {
-                    return;
-                }
-            }
-        }
-        // 通知成功后提交回调前计算的数量，避免对公开计数器的修改污染差量基准。
-        if (removals != null) {
-            removals.forEach(previous::removeLong);
-        }
-        if (updates != null) {
-            previous.putAll(updates);
-        }
-        listedZeros.forEach(key -> previous.put(key, 0L));
         changes.deltas.clear();
     }
 
     private static void publishFull(KeyCounter published, Object2LongMap<AEKey> previous,
-                                    ObjLongConsumer<AEKey> notify, BooleanSupplier superseded) {
+                                    Object2LongMap<AEKey> notifications) {
         published.removeEmptySubmaps();
-        var current = new Object2LongOpenHashMap<AEKey>();
-        var updates = new ArrayList<AEKey>();
-        var removals = new ArrayList<AEKey>();
+        if (!previous.containsValue(0L) && matches(published, previous)) {
+            return;
+        }
         for (var entry : published) {
             var key = entry.getKey();
             long amount = entry.getLongValue();
-            current.put(key, amount);
             if (amount != previous.getLong(key)) {
-                updates.add(key);
+                notifications.put(key, amount);
             }
         }
         for (var key : previous.keySet()) {
             if (published.get(key) == 0) {
-                removals.add(key);
+                notifications.put(key, 0);
             }
         }
-        for (var key : updates) {
-            notify.accept(key, current.getLong(key));
-            if (superseded.getAsBoolean()) return;
-        }
-        for (var key : removals) {
-            notify.accept(key, 0);
-            if (superseded.getAsBoolean()) return;
-        }
         previous.clear();
-        previous.putAll(current);
+        for (var entry : published) {
+            previous.put(entry.getKey(), entry.getLongValue());
+        }
     }
 
     private static void clear(KeyCounter counter) {
@@ -454,7 +459,7 @@ public final class InfinityNetworkListing {
         final Snapshot snapshot = new Snapshot();
         @Nullable Object identity;
         long version = -1;
-        boolean fuzzy;
+        boolean directTail;
         boolean ambiguous;
 
         Mount(MEStorage storage, @Nullable InfinityBigIntegerCellInventory cell, @Nullable BasicCellInventory basic) {
@@ -494,6 +499,39 @@ public final class InfinityNetworkListing {
                     && containsFuzzy(((BasicCellInventoryAccessor) basic).eap$getCellItems().keySet()));
         }
 
+        boolean refreshTail(KeyCounter scratch, boolean ordered) {
+            boolean previouslyDirect = directTail;
+            directTail = ordered || requiresFullListing(true);
+            if (directTail) {
+                if (!previouslyDirect) {
+                    snapshot.amounts.clear();
+                }
+                Object backend = cell != null && unfiltered() ? cell.getListingIdentity() : null;
+                long current = backend == null ? -1 : cell.getListingVersion();
+                boolean stable = previouslyDirect && current >= 0 && identity == backend && version == current;
+                identity = backend;
+                version = current;
+                return stable;
+            }
+            if (previouslyDirect) {
+                identity = null;
+                version = -1;
+            }
+            if (basic != null) {
+                storage.getAvailableStacks(scratch);
+                boolean stable = !previouslyDirect && matches(scratch, snapshot.amounts);
+                if (!stable) {
+                    snapshot.replaceWith(scratch, null);
+                }
+                clear(scratch);
+                return stable;
+            }
+            Object oldIdentity = identity;
+            long oldVersion = version;
+            refresh(scratch, null);
+            return !ambiguous && identity == oldIdentity && version == oldVersion;
+        }
+
         void refresh(KeyCounter scratch, @Nullable Changes changes) {
             Object nextIdentity = cell != null && unfiltered() ? cell.getListingIdentity() : null;
             long nextVersion = nextIdentity == null ? -1 : cell.getListingVersion();
@@ -502,7 +540,6 @@ public final class InfinityNetworkListing {
                     return;
                 }
                 if (cell.visitListingChanges(version, nextVersion, (key, amount) -> {
-                    fuzzy |= key.getFuzzySearchMaxValue() > 0;
                     long previous = amount == 0 ? snapshot.amounts.removeLong(key) : snapshot.amounts.put(key, amount);
                     if (changes != null) {
                         changes.record(key, previous, amount, false);
@@ -521,7 +558,6 @@ public final class InfinityNetworkListing {
             storage.getAvailableStacks(scratch);
             snapshot.replaceWith(scratch, changes);
             clear(scratch);
-            fuzzy = containsFuzzy(snapshot.amounts.keySet());
             ambiguous = cell != null && nextIdentity != null && cell.getListingKeyCount() != snapshot.amounts.size()
                     || basic != null && unfiltered()
                     && ((BasicCellInventoryAccessor) basic).eap$getCellItems().size() != snapshot.amounts.size();
@@ -544,8 +580,8 @@ public final class InfinityNetworkListing {
             if (identity instanceof InfinityDataStorage data) {
                 return data.combineListedAmount(key, existing, contribution);
             }
-            // AE2 普通盘及启用列表过滤的驱动器逐项调用 KeyCounter.add，采用 long 加法。
-            return existing + contribution;
+            return contribution > 0 && existing > Long.MAX_VALUE - contribution
+                    ? Long.MAX_VALUE : existing + contribution;
         }
     }
 }
