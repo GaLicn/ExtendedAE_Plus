@@ -1,0 +1,118 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+def wornToolsOnly = providers.gradleProperty('issue176WornToolsOnly').isPresent()
+def toolCpu = providers.gradleProperty('issue176ToolCpu').getOrElse('')
+if (!(toolCpu in ['', 'aae', 'neoeco', 'ae2lt'])) {
+    throw new GradleException("未知的耐久工具测试 CPU：${toolCpu}")
+}
+def regression = sourceSets.create(wornToolsOnly ? 'issue176WornTools' : 'issue176') {
+    java.setSrcDirs(['src/test/java'])
+    if (toolCpu) {
+        java.include '**/StandardToolCpuGameTests.java'
+    } else if (wornToolsOnly) {
+        java.include '**/WornToolGameTests.java'
+    } else {
+        java.include '**/MatrixNetworkGameTests.java', '**/StandardToolCpuGameTests.java', '**/WornToolGameTests.java'
+    }
+    resources.setSrcDirs(['src/test/resources/issue176'])
+    if (toolCpu) {
+        resources.include 'data/eap_issue176/structure/cpu_compat.nbt'
+    }
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+}
+
+configurations.named(regression.runtimeClasspathConfigurationName) {
+    extendsFrom configurations.runtimeClasspath
+    if (toolCpu == 'ae2lt') {
+        // 独立验证时轮 CPU，不加载其他模组的 CPU 实现。
+        exclude group: 'curse.maven', module: 'advancedae-1084104'
+        exclude group: 'maven.modrinth', module: 'neoecoae'
+    }
+}
+
+dependencies {
+    add(regression.runtimeOnlyConfigurationName, 'curse.maven:cucumber-272335:8035802')
+    add(regression.runtimeOnlyConfigurationName, 'curse.maven:mystical-agriculture-246640:8035819')
+}
+
+neoForge.mods[mod_id].sourceSet(regression)
+def testDirectory = layout.buildDirectory.dir(toolCpu ? "standard-tool-${toolCpu}" :
+        wornToolsOnly ? 'issue176-worn-gametest' : 'issue176-gametest')
+def modsDir = file(providers.gradleProperty('issue176ModsDir').getOrElse('build/issue176-mods'))
+def canDownload = !gradle.startParameter.offline
+def pinned = [
+    'matc-1.7.1.jar': [release: '4fCwcdXD/versions/dwInVyVI', sha1: 'ca1227efed35a55414ca03159e1e31ec70288d3a']
+]
+if (toolCpu) {
+    pinned = [
+        'ImmersiveEngineering-1.21.1-12.4.2-194.jar': [
+            release: 'tIm2nV03/versions/uNRARSH2', sha1: 'a4e90c2df8009040f6d022433c5d76635944dd59']
+    ]
+}
+if (toolCpu == 'ae2lt') {
+    pinned += [
+        'ae2lt-2.1.4-beta3.jar': [
+            release: 'ArHeh5Fz/versions/OkvUBTmh', sha1: 'e1188c9a84fb422c0f1dd936c122177ac10151e7'],
+        'thunderbolt-2.0.3.jar': [
+            release: 'M5jhzZXH/versions/i3H7uX2O', sha1: 'e608b3096572f50ba416a6266965061ac853d891']
+    ]
+}
+def prepareTestMods = tasks.register('prepareIssue176TestMods') {
+    group = 'verification'
+    description = '准备并校验 #176 游戏测试所需的固定版本模组。'
+    doLast {
+        def urls = pinned.collectEntries { name, pin ->
+            [(name): "https://cdn.modrinth.com/data/${pin.release}/${name}"]
+        }
+        def installHelp = "请将以下官方 JAR 按原文件名放入 ${modsDir} 后重试。\n" +
+                urls.values().join('\n')
+        pinned.each { name, pin ->
+            def jar = new File(modsDir, name)
+            def missing = !jar.isFile()
+            byte[] content
+            if (missing) {
+                if (!canDownload) {
+                    throw new GradleException("缺少 #176 测试依赖 ${name}。\n${installHelp}")
+                }
+                logger.lifecycle("正在下载 #176 测试依赖 ${name}")
+                try {
+                    def connection = new URI(urls[name].toString()).toURL().openConnection()
+                    connection.connectTimeout = 15_000
+                    connection.readTimeout = 30_000
+                    content = connection.inputStream.withCloseable { it.bytes }
+                } catch (IOException cause) {
+                    throw new GradleException("无法下载 ${name}。\n${installHelp}", cause)
+                }
+            } else {
+                content = jar.bytes
+            }
+            def actual = MessageDigest.getInstance('SHA-1').digest(content).encodeHex().toString()
+            if (actual != pin.sha1) {
+                throw new GradleException("${name} 的 SHA-1 应为 ${pin.sha1}，实测 ${actual}。\n${installHelp}")
+            }
+            if (missing) {
+                Files.createDirectories(modsDir.toPath())
+                def pending = Files.createTempFile(modsDir.toPath(), name, '.part')
+                Files.write(pending, content)
+                Files.move(pending, jar.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            }
+        }
+        logger.lifecycle('#176 的固定 Modrinth 测试依赖已通过 SHA-1 校验。')
+    }
+}
+def installTestMods = tasks.register('installIssue176TestMods', Copy) {
+    dependsOn prepareTestMods
+    from(modsDir) { include pinned.keySet() }
+    into(testDirectory.map { it.dir('mods') })
+}
+neoForge.runs.gameTestServer {
+    sourceSet = regression
+    gameDirectory = testDirectory
+    taskBefore installTestMods
+    systemProperty 'neoforge.enabledGameTestNamespaces', toolCpu ? 'eap_issue176' : 'minecraft'
+    systemProperty 'extendedaeplus.wornToolCpu', toolCpu
+    jvmArguments.addAll '-Xms128m', '-Xmx1536m'
+    logLevel = org.slf4j.event.Level.INFO
+}

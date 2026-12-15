@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" E ", "ECE", " E "],
+  "key": {
+    "E": { "item": "mysticalagriculture:inferium_essence" },
+    "C": {
+      "type": "neoforge:compound",
+      "children": [
+        {
+          "type": "neoforge:components",
+          "items": "matc:inferium_crystal",
+          "components": { "minecraft:damage": 0 }
+        },
+        {
+          "type": "neoforge:components",
+          "items": "matc:inferium_crystal",
+          "components": { "minecraft:damage": 2 }
+        }
+      ]
+    }
+  },
+  "result": { "id": "minecraft:flint" }
+}
