@@ -98,7 +98,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
             value = value.divide(DECIMAL_THOUSAND, 2, RoundingMode.HALF_UP);
             unitIndex++;
         }
-        return df.format(value.doubleValue()) + BIG_INTEGER_UNITS[unitIndex];
+        return df.format(value) + BIG_INTEGER_UNITS[unitIndex];
     }
 
     public static InfinityBigIntegerCellInventory createInventory(ItemStack stack,
@@ -192,6 +192,9 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         tag.remove(InfinityConstants.INFINITY_ITEM_TOTAL);
         tag.remove(InfinityConstants.INFINITY_ITEM_TYPES);
         tag.remove(InfinityConstants.INFINITY_CELL_ITEM_COUNT);
+        if (tag.isEmpty()) {
+            this.self.setTag(null);
+        }
         this.cellUuid = null;
         this.cachedCellStorage = null;
         this.cachedStorageRevision = Long.MIN_VALUE;
@@ -226,7 +229,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     @Nullable
     private UUID readUUIDFromStack() {
         CompoundTag tag = this.self.getTag();
-        return tag != null && tag.contains(InfinityConstants.INFINITY_CELL_UUID)
+        return tag != null && tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
                 ? tag.getUUID(InfinityConstants.INFINITY_CELL_UUID)
                 : null;
     }
@@ -350,9 +353,11 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
                 || (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode))) {
             return false;
         }
-        return !(what instanceof AEItemKey itemKey
-                && itemKey.getItem() instanceof InfinityBigIntegerCellItem
-                && itemKey.hasTag());
+        if (what instanceof AEItemKey itemKey && itemKey.getItem() instanceof InfinityBigIntegerCellItem) {
+            CompoundTag tag = itemKey.getTag();
+            return tag == null || tag.isEmpty();
+        }
+        return true;
     }
 
     @Override

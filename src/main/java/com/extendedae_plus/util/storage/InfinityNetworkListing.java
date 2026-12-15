@@ -351,15 +351,14 @@ public final class InfinityNetworkListing {
                 }
             }
         }
-        // 仅在通知全部成功后提交本次基准。监听器异常时，重试仍能与上次成功的快照比较。
-        for (var key : changes.deltas.keySet()) {
-            long amount = published.get(key);
-            if (amount != 0 || listedZeros.contains(key)) {
-                previous.put(key, amount);
-            } else {
-                previous.removeLong(key);
-            }
+        // 通知成功后提交回调前计算的数量，避免对公开计数器的修改污染差量基准。
+        if (removals != null) {
+            removals.forEach(previous::removeLong);
         }
+        if (updates != null) {
+            previous.putAll(updates);
+        }
+        listedZeros.forEach(key -> previous.put(key, 0L));
         changes.deltas.clear();
     }
 
