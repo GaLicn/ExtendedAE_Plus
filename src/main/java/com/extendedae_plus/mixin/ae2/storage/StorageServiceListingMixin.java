@@ -5,7 +5,11 @@ import appeng.api.stacks.KeyCounter;
 import appeng.me.service.StorageService;
 import appeng.me.storage.NetworkStorage;
 import com.extendedae_plus.api.storage.InfinityCellNetwork;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,12 +29,13 @@ public abstract class StorageServiceListingMixin {
         throw new AssertionError();
     }
     @Unique private volatile boolean eap$republishListing;
-    @Unique private boolean eap$refreshing;
-    @Unique private boolean eap$nestedRefresh;
+    @Unique private Object2LongLinkedOpenHashMap<AEKey> eap$pendingCellChanges;
+    @Unique private boolean eap$dispatchingCellChanges;
 
     @Inject(method = "getCachedInventory", at = @At("HEAD"), cancellable = true)
     private void eap$preserveCollectingSnapshot(CallbackInfoReturnable<KeyCounter> cir) {
-        if (eap$refreshing && cachedStacksNeedUpdate && ((InfinityCellNetwork) storage).eap$isCollectingCellListing()) {
+        var network = (InfinityCellNetwork) storage;
+        if (cachedStacksNeedUpdate && network.eap$isCollectingCellListing() && network.eap$hasInfinityCell()) {
             // 枚举回调读取当前挂载前缀，延后失效后的刷新以保留计数器及其模糊索引。
             cir.setReturnValue(cachedAvailableStacks);
         }
@@ -41,39 +46,68 @@ public abstract class StorageServiceListingMixin {
         eap$republishListing = true;
     }
 
-    // 此处已进入 AE2 的原生刷新。接管整个方法的第三方缓存可以按自身协议发布库存。
-    @Inject(method = "updateCachedStacks", at = @At(value = "INVOKE",
-            target = "Lappeng/api/stacks/KeyCounter;clear()V"), cancellable = true, require = 0)
-    private void eap$refreshCellListing(CallbackInfo ci) {
+    @WrapMethod(method = "updateCachedStacks")
+    private void eap$refreshCellListing(Operation<Void> original) {
         var network = (InfinityCellNetwork) storage;
-        if (eap$refreshing) {
-            // 嵌套请求使用 AE2 自身的挂载重入保护，并使外层待发送的旧通知失效。
-            eap$nestedRefresh = true;
+        var server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null || !server.isSameThread()) {
             network.eap$invalidateCellListing();
+            original.call();
             return;
         }
-        eap$refreshing = true;
-        eap$nestedRefresh = false;
+        if (!network.eap$hasInfinityCell()) {
+            eap$pendingCellChanges = null;
+            original.call();
+            return;
+        }
+        if (network.eap$isCollectingCellListing()) {
+            cachedStacksNeedUpdate = true;
+            return;
+        }
+        cachedStacksNeedUpdate = false;
         try {
             var listing = network.eap$collectCellChanges(cachedAvailableStacks, cachedAvailableAmounts);
             if (listing == null) {
+                original.call();
                 return;
             }
-            boolean republish = eap$republishListing || eap$nestedRefresh;
+            if (eap$pendingCellChanges == null) {
+                eap$pendingCellChanges = new Object2LongLinkedOpenHashMap<>();
+            }
+            listing.publish(cachedAvailableStacks, cachedAvailableAmounts, eap$republishListing, eap$pendingCellChanges);
             eap$republishListing = false;
-            eap$nestedRefresh = false;
-            listing.publish(cachedAvailableStacks, cachedAvailableAmounts, republish, this::postWatcherUpdate,
-                    () -> eap$nestedRefresh);
             if (listing.usesFullListing()) {
                 network.eap$invalidateCellListing();
             }
+            eap$dispatchCellChanges();
         } catch (RuntimeException | Error failure) {
             network.eap$invalidateCellListing();
             cachedStacksNeedUpdate = true;
             throw failure;
-        } finally {
-            eap$refreshing = false;
         }
-        ci.cancel();
+    }
+
+    @Unique
+    private void eap$dispatchCellChanges() {
+        if (eap$dispatchingCellChanges) {
+            return;
+        }
+        eap$dispatchingCellChanges = true;
+        try {
+            while (eap$pendingCellChanges != null && !eap$pendingCellChanges.isEmpty()) {
+                var key = eap$pendingCellChanges.firstKey();
+                long amount = eap$pendingCellChanges.removeFirstLong();
+                try {
+                    postWatcherUpdate(key, amount);
+                } catch (RuntimeException | Error failure) {
+                    if (eap$pendingCellChanges != null && !eap$pendingCellChanges.containsKey(key)) {
+                        eap$pendingCellChanges.putAndMoveToFirst(key, amount);
+                    }
+                    throw failure;
+                }
+            }
+        } finally {
+            eap$dispatchingCellChanges = false;
+        }
     }
 }

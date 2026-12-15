@@ -36,6 +36,8 @@ import com.extendedae_plus.util.storage.InfinityStorageManager;
 import com.glodblock.github.extendedae.common.tileentities.TileCircuitCutter;
 import com.glodblock.github.glodium.util.GlodUtil;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent;
@@ -44,6 +46,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -53,6 +56,7 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * ExtendedAE Plus 主mod类
@@ -62,6 +66,10 @@ public class ExtendedAEPlus {
 
     public static final String MODID = "extendedae_plus";
     private static volatile boolean serverStopping;
+    @Nullable
+    public static InfinityStorageManager STORAGE_INSTANCE;
+    @Nullable
+    private static MinecraftServer storageManagerServer;
 
     // 注意：避免在静态初始化阶段访问注册对象，相关客户端注册改在 FMLClientSetupEvent 中执行。
 
@@ -87,6 +95,7 @@ public class ExtendedAEPlus {
         MinecraftForge.EVENT_BUS.register(this);
         // 注册命令注册监听
         MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onStorageLevelLoad);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStarted);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
@@ -198,8 +207,22 @@ public class ExtendedAEPlus {
         return serverStopping;
     }
 
+    private static void onStorageLevelLoad(LevelEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && level.dimension() == ServerLevel.OVERWORLD) {
+            bindStorage(level.getServer());
+        }
+    }
+
+    private static void bindStorage(MinecraftServer server) {
+        if (storageManagerServer != server) {
+            storageManagerServer = server;
+            STORAGE_INSTANCE = InfinityStorageManager.getInstance(server);
+        }
+    }
+
     private static void onServerStarted(ServerStartedEvent event) {
         serverStopping = false;
+        bindStorage(event.getServer());
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
@@ -208,11 +231,18 @@ public class ExtendedAEPlus {
 
     private static void onServerStopped(ServerStoppedEvent event) {
         serverStopping = false;
+        if (storageManagerServer == event.getServer()) {
+            if (STORAGE_INSTANCE != null) {
+                STORAGE_INSTANCE.close();
+            }
+            storageManagerServer = null;
+            STORAGE_INSTANCE = null;
+        }
         SuperAssemblerMatrixCalculator.clearScheduledRecalculations();
     }
 
     private static void onChunkLoad(ChunkEvent.Load event) {
-        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel)) {
+        if (!(event.getLevel() instanceof ServerLevel serverLevel)) {
             return;
         }
         for (var pos : event.getChunk().getBlockEntitiesPos()) {
@@ -286,15 +316,9 @@ public class ExtendedAEPlus {
         }
     }
 
-
-    public static InfinityStorageManager STORAGE_INSTANCE = new InfinityStorageManager();
-
     public static void worldTick(TickEvent.LevelTickEvent event) {
-        if (event.phase == TickEvent.Phase.START && event.side.isServer()) {
-            STORAGE_INSTANCE = InfinityStorageManager.getInstance(event.level.getServer());
-        }
         if (event.phase == TickEvent.Phase.END && event.side.isServer()
-                && event.level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                && event.level instanceof ServerLevel serverLevel) {
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
         }
     }
