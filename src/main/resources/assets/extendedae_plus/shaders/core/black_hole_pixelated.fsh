@@ -1,139 +1,105 @@
 #version 150
 
-// Pixel-art black hole for the night sky, drawn as a sprite.
+// 用于夜空的像素风格黑洞精灵。
 //
-// This pass renders the black hole into a small offscreen target at one texel
-// per pixel-art pixel. black_hole_pixelated_finish then cleans up stray texels
-// and adds the outline and the glow, and black_hole_pixelated_composite stamps
-// the result onto the sky with nearest-neighbour sampling and adds the glitch
-// layer; both need to read neighbouring texels, which this pass cannot. The
-// grid is fixed to the sprite rather than to the screen, so the pixels hold
-// still while the camera turns and while the black hole crosses the sky.
+// 本通道以每个像素画纹素对应一个纹素的分辨率，将黑洞绘制到小型离屏目标。
+// black_hole_pixelated_finish 随后填补单纹素间隙，并添加描边和辉光；
+// black_hole_pixelated_composite 再以最近邻采样将结果合成到天空并添加故障效果。
+// 后两个通道需要读取相邻纹素，本通道不执行这些操作。像素网格绑定于精灵而非屏幕，
+// 因此相机转动或黑洞横越天空时，像素位置保持稳定。
 //
-// The geometry and the ray integration follow black_hole.fsh. The shading does
-// not: instead of a tone-mapped gradient, every texel is assigned one flat
-// colour from a small hand-picked palette, the way a pixel artist would paint
-// it. Brightness is cut into a few bands with hard edges. The approaching side
-// of the disk, blue-shifted, is painted in the cool ramp and the receding side
-// in the warm one, with a violet ramp between them. There is no dither: every
-// colour sits in a solid block.
+// 几何与光线积分方式沿用 black_hole.fsh，着色方式则不同：每个纹素从有限的手工调色板
+// 中取一种纯色，而非使用色调映射渐变。亮度划分为具有硬边界的色阶。吸积盘朝向观察者的
+// 一侧因蓝移使用冷色阶，背离观察者的一侧使用暖色阶，两侧之间使用紫色色阶。此处不添加
+// 抖动，每种颜色均按完整色块绘制。
 //
-// vPlane is the position on the image plane in shadow radii, so seen from far
-// away the shadow edge is the unit circle. Every fragment of this pass is
-// exactly one texel, so vPlane is a texel centre and screen-space derivatives
-// measure one texel. The rays are traced from the camera that the uniforms of
-// black_hole_geodesic.glsl describe: far away at a fixed angle for the sky,
-// close by for the black hole over the head, which is drawn as an object in
-// the world with its disk level with the ground.
+// vPlane 表示像平面上的位置，单位为阴影半径，因此从远处观察时阴影边界为单位圆。本通道
+// 的每个片元恰为一个纹素，因此 vPlane 对应纹素中心，屏幕空间导数以纹素为单位。光线从
+// black_hole_geodesic.glsl 所描述的相机位置发出：天空黑洞使用固定角度下的无穷远相机；
+// 头顶黑洞使用近距离的世界相机，其吸积盘与地面平行。
 //
-// Output is premultiplied: rgb is emitted light, alpha is how much of the sky
-// behind it is blocked. Alpha is 0 or 1, as in a sprite.
+// 输出采用预乘 alpha：rgb 表示发出的光，alpha 表示对后方天空的遮挡比例；作为精灵时
+// alpha 取 0 或 1。
 //
-// Keep every byte of this file ASCII. Some GL drivers reject GLSL source that
-// contains anything else, comments included, which is also why all comments
-// here are written in English.
+// 部分 GL 驱动会拒绝包含非 ASCII 字节的 GLSL 源码（包括注释）。加载本资源时会先
+// 剥离非 ASCII 字节，再将源码提交给驱动。
 
 in vec2 vPlane;
 
 uniform float uTime;
-// 1 draws the lensed star field this pass generates for the sky. The
-// head-mounted black hole is stamped over the real scene, which already holds
-// the stars and the terrain, so it passes 0 and lets the scene show through.
-uniform float uStarField;
 
 out vec4 fragColor;
 
 // ============================================================================
-// Tunable parameters
+// 可调参数
 //
-// "Shadow radius" is the radius of the black disk of the black hole. Disk
-// radii are measured in units of the black hole mass M, and the shadow radius
-// is about 5.2 M. The number of texels per shadow radius is set by the size of
-// the offscreen target, BlackHoleSkyRenderer.PIXELS_PER_SHADOW_RADIUS.
+// “阴影半径”指黑洞黑色圆盘的半径。吸积盘半径以黑洞质量 M 为单位，阴影半径约为 5.2 M。
+// 每个阴影半径对应的纹素数由离屏目标尺寸和 BlackHolePixelSprite.PIXELS_PER_SHADOW_RADIUS
+// 决定。
 // ============================================================================
 
-// ---- Shape ----
-// Inner and outer disk radius (M). A smaller inner radius brings the disk
-// closer to the black hole; the outer radius sets how far it reaches sideways.
+// ---- 形状 ----
+// 吸积盘内、外半径（M）。内半径越小，吸积盘越靠近黑洞；外半径决定吸积盘向两侧延伸的范围。
 const float DISK_INNER_RADIUS = 4.5;
 const float DISK_OUTER_RADIUS = 18.0;
-// Fraction of the outer radius at which the disk starts to fade out.
+// 吸积盘从外半径的该比例位置开始淡出。
 const float OUTER_EDGE_START = 0.7;
-// Brightness scale of the far half of the disk, the part behind the black hole
-// whose light gravity bends up over the shadow and down under it. Below 1 the
-// two arcs come out thinner and dimmer than the near side. The dimming follows
-// the position on the disk only, so it fades in smoothly across the whole far
-// half; black_hole.fsh dims just the stretch straight above and below the
-// shadow, which at pixel scale drops whole bands there and leaves a notch.
+const float SKY_SHADOW_RADIUS = 1.20;
+const float SKY_RETURN_WIDTH = 0.45;
+const float SKY_FRONT_LIFT = 0.31;
+const float SKY_UPPER_FOLD = 0.28;
+const float SKY_CROWN_EXTRA_TEXELS = 1.2;
+// 远侧吸积盘亮度比例；远侧位于黑洞后方，其光线受引力弯曲至阴影上方和下方。该比例小于 1
+// 时，两个弧形结构比近侧更窄且更暗。衰减仅取决于盘面位置，因此会在整个远侧范围内平滑
+// 过渡。black_hole.fsh 只降低阴影正上方和正下方的亮度；在像素分辨率下，这会整条删除
+// 对应色带并形成缺口。
 const float FAR_SIDE_BRIGHTNESS = 0.8;
-// Brightness scale of the second image, the other face of the far half, bent
-// round under the shadow. It is seen through the lower part of the shadow's
-// outline, so a bright one fills the black disk in from below and the hole no
-// longer reads as a hole; dimmer keeps it a thin rim under the photon ring.
+// 远侧吸积盘第二幅成像（即远侧另一面）的亮度比例。该成像经引力弯曲至阴影下方，可从阴影
+// 描边的下部透出。亮度较高时会从下方填充黑色阴影，使其不再呈现孔洞效果；降低亮度可使其
+// 在光子环下方仅形成窄边。
 const float UNDERSIDE_BRIGHTNESS = 0.45;
-// Share of the gas texture the second image keeps. It is only a few texels
-// deep, and the lens squeezes it hard, so clumps there break into stray texels
-// and vertical streaks; at 0 it is painted as clean bands.
+// 第二幅成像保留的气体纹理比例；取 0 时该成像只显示连续色带。
 const float UNDERSIDE_GAS = 0.0;
-// The brightness rises from zero at the inner edge of the disk, and each texel
-// takes it at this share of its own radial span beyond its centre. Where the
-// lens squeezes much of the disk into one texel, as in the arcs right at the
-// shadow, a texel whose centre lands on the inner edge would otherwise come
-// out dark and leave a speck against the bright ones next to it.
+// 内缘亮度采样向外延展的纹素比例，用于减少强透镜压缩下的暗色孤立纹素。
 const float INNER_EDGE_REACH = 0.5;
 
-// ---- Brightness ----
-// Disk brightness, and the power by which brightness falls off outwards
-// (larger makes the inner ring brighter and the outer ring dimmer).
+// ---- 亮度 ----
+// 吸积盘亮度及其随半径向外衰减的幂指数；幂指数越大，内环越亮、外环越暗。
 const float DISK_BRIGHTNESS = 5.0;
 const float DISK_BRIGHTNESS_POWER = 1.0;
-// Doppler beaming. Gas on a circular orbit moves at beta = sqrt(M / (r - 2M)),
-// so the side turning towards the viewer is brightened and the receding side
-// is dimmed. BEAMING_POWER is the exponent of the Doppler factor: 4 is the
-// relativistically correct value for bolometric intensity, but 2 keeps both
-// sides inside the band range, and BEAMING_STRENGTH damps it further.
+// 多普勒增亮。圆轨道气体的速度为 beta = sqrt(M / (r - 2M))，因此朝向观察者运动的一侧
+// 变亮，背离观察者的一侧变暗。BEAMING_POWER 是多普勒因子的指数：相对论下总辐射强度的
+// 正确指数为 4，取 2 可使两侧亮度保留在色带范围内；BEAMING_STRENGTH 用于进一步减弱该效果。
 const float BEAMING_POWER = 2.0;
 const float BEAMING_STRENGTH = 0.45;
-// Share of the beaming that also sets where the disk ends. The rest only
-// brightens and recolours the gas: at full share the approaching side would
-// reach far past the receding one, at zero the two would be the same size.
+// 同时影响吸积盘轮廓的多普勒增亮比例。其余部分仅改变气体亮度和颜色。取 1 时朝向观察者的
+// 一侧会比背离观察者的一侧延伸得更远；取 0 时两侧范围相同。
 const float SHAPE_BEAMING = 0.35;
-// "Heat" falls off outwards; HEAT_POWER is the power of that falloff. The cool
-// outer gas is dimmer by up to HEAT_DIM at the rim, which is what keeps the
-// disk a thin bright band with a darker rim instead of a solid blob of colour.
+// “热度”向外按 HEAT_POWER 次幂衰减。外缘气体亮度最多降低 HEAT_DIM，从而使吸积盘保持为
+// 明亮窄带及较暗边缘，而非实心色块。
 const float HEAT_POWER = 0.85;
 const float HEAT_DIM = 0.45;
-// Speed at which brightness rises from the inner edge. Larger sharpens it.
+// 亮度从内缘开始上升的速率。增大该值会使亮度变化边界更锐利。
 const float INNER_RISE_SPEED = 2.5;
 
-// ---- Bands ----
-// Brightness, after tone mapping, at which a texel steps up to the next band
-// of the palette. Gas dimmer than BAND_1 is not drawn at all, so the disk ends
-// on a hard edge the finishing pass can outline. The steps above BAND_1 are
-// set low enough that the deepest shade is only the rim of the disk, about a
-// sixth of it, and the brighter shades of all three ramps fill the rest;
-// higher steps leave most of the disk one flat block of the deepest shade.
+// ---- 色带 ----
+// 经过色调映射后的亮度达到相应阈值时，纹素提升至调色板的下一色阶。低于 BAND_1 的气体
+// 不绘制，因此吸积盘边缘保持硬边，可由后续通道添加描边。
 const float BAND_1 = 0.28;
 const float BAND_2 = 0.40;
 const float BAND_3 = 0.58;
 const float BAND_4 = 0.76;
 const float BAND_5 = 0.92;
 
-// ---- Palette ----
-// Each ramp runs from the deep shade at the outer rim to the near-white core.
-// The cool ramp paints the approaching (blue-shifted) side of the disk, the
-// warm ramp the receding side, and the violet ramp the gas between them, which
-// moves across the line of sight. The ramp follows the direction the gas
-// moves in, from -1 straight away from the viewer to 1 straight towards:
-// within HUE_VIOLET_HALF_WIDTH of zero it is violet. Going round the disk the
-// colours therefore cycle cool, violet, warm, violet. The beaming factor is
-// not used for this: on the far side, where the gas moves across the line of
-// sight, it stays close to any threshold over a wide area.
+// ---- 调色板 ----
+// 每组色阶由外缘深色过渡至接近白色的核心色。冷色阶绘制蓝移的朝向观察者侧，暖色阶绘制
+// 背离观察者侧，紫色色阶绘制两者之间沿视线方向运动的气体。色阶由气体运动方向决定，取值
+// 从 -1（直接远离观察者）至 1（直接朝向观察者）；方向值在 HUE_VIOLET_HALF_WIDTH 范围内
+// 时使用紫色。因此沿吸积盘运动方向会依次经过冷色、紫色、暖色、紫色。此处不使用多普勒因子，
+// 因为远侧气体横向运动时，较大区域的亮度会接近同一阈值。
 //
-// Violet is the main colour and cool and warm the accents on either side, so
-// the violet ramp covers most of the disk. All three ramps share their
-// deepest shade, RAMP_DEEP, which wraps the whole disk in one colour at its
-// outer edge.
+// 紫色为主色，冷色与暖色为两侧的强调色，因此紫色色阶覆盖吸积盘的大部分区域。三组色阶
+// 共用最深色 RAMP_DEEP，使吸积盘外缘颜色连续。
 const vec3 RAMP_DEEP = vec3(0.40, 0.11, 0.66);
 const vec3 WARM_2 = vec3(0.92, 0.14, 0.52);
 const vec3 WARM_3 = vec3(1.00, 0.45, 0.50);
@@ -146,80 +112,44 @@ const vec3 COOL_3 = vec3(0.30, 0.88, 1.00);
 const vec3 COOL_4 = vec3(0.82, 1.00, 1.00);
 const vec3 HOT_CORE = vec3(1.00, 1.00, 0.94);
 const float HUE_VIOLET_HALF_WIDTH = 0.45;
-// The photon ring, one colour all the way round so it outlines the shadow.
+// 光子环采用环绕阴影的单一颜色，以勾勒阴影边缘。
 const vec3 RING_COLOR = vec3(0.92, 1.00, 1.00);
-// The lensed stars, drawn as single texels, and the arms of the brightest ones
-// while they twinkle.
-const vec3 STAR_COLOR = vec3(0.92, 0.96, 1.00);
-const vec3 STAR_ARM_COLOR = vec3(0.45, 0.62, 1.00);
 
-// ---- Gas texture ----
-// Clumps of gas: DISK_CELLS around one orbit and DISK_RADIAL_CELLS per unit of
-// log radius, interpolated smoothly in both directions so no seam runs round
-// the disk. The radial cells are few because the disk, seen nearly edge on, is
-// only a few texels deep. SPIRAL_WINDING shifts the clumps round the orbit by
-// that many cells per unit of log radius, so they line up into trailing arms.
+// ---- 气体纹理 ----
+// 气体团块沿轨道方向包含 DISK_CELLS 个单元，每单位对数半径包含 DISK_RADIAL_CELLS 个单元，
+// 并在两个方向平滑插值，因此纹理沿轨道方向的长度大于宽度。径向单元数较少，这是因为接近
+// 侧视时吸积盘仅占少量纹素深度。SPIRAL_WINDING 表示每单位对数半径沿轨道方向偏移的单元数，
+// 使气体团块排列成拖尾臂状结构。
 const float DISK_CELLS = 17.0;
 const float DISK_RADIAL_CELLS = 2.8;
 const float SPIRAL_WINDING = 3.8;
-// How far the clumps push the brightness up and down. They move the band
-// edges, so the gas shows as bands that bulge and recede as the disk turns.
-// More gain shows the turning more clearly but breaks the bands into smaller,
-// busier blocks.
+// 控制气体团块使亮度增减的幅度。团块会移动色带边界，使吸积盘转动时色带发生起伏。增大增益
+// 可增强转动表现，但会使色块更小、更密集。
 const float DENSITY_BASE = 0.66;
 const float DENSITY_GAIN = 0.34;
-// Rotation. The gas at the inner edge goes round once every INNER_TURN_SECONDS
-// and the angular speed falls off outwards as (inner radius / r) to the power
-// ROTATION_FALLOFF, so the whole disk turns as one body whose inner part runs
-// ahead, with no seam between parts turning at different rates.
+// 旋转。内缘气体每隔 INNER_TURN_SECONDS 秒旋转一周，角速度向外按 (inner radius / r) 的
+// ROTATION_FALLOFF 次幂衰减，使吸积盘整体旋转、内侧快于外侧，并避免不同转速区域之间出现接缝。
 const float INNER_TURN_SECONDS = 8.0;
 const float ROTATION_FALLOFF = 1.0;
-// A disk turning faster inside than outside winds any pattern on it into ever
-// tighter spirals. To keep the clumps the right shape, the texture is carried
-// round for FLOW_CYCLE_SECONDS and then handed over to a fresh copy that has
-// been running half a cycle behind it; the two are cross-faded, so the gas
-// keeps flowing without a jump. uTime wraps every 10000 seconds, so
-// FLOW_CYCLE_SECONDS must divide 10000, or the texture jumps at the wrap.
+// 吸积盘内侧转速高于外侧，会使盘面纹理逐渐缠绕成更紧密的螺旋。为保持气体团块形状，纹理按
+// FLOW_CYCLE_SECONDS 周期循环，并在纹理副本之间交接：接替副本的相位滞后半个周期，两个副本
+// 通过交叉淡化衔接，使气体流动连续且不发生跳变。uTime 每经过 10000 秒回绕，因此
+// FLOW_CYCLE_SECONDS 必须整除 10000，以避免回绕时纹理跳变。
 const float FLOW_CYCLE_SECONDS = 8.0;
-// Fades the texture to its mean once a cell approaches texel size along the
-// orbit, which keeps it from breaking into single texels where the lens
-// squeezes the disk into the thin arcs over and under the shadow. Those arcs
-// therefore stay smooth bands.
+const float HOT_SECTOR_PERIOD = 8.0;
+// 当纹理单元沿轨道方向接近一个纹素的尺寸时，将纹理渐变为其平均值，以避免透镜将吸积盘压缩成
+// 阴影上下的细弧时产生单纹素断裂，由此使细弧保持为连续色带。
 const float NOISE_FADE_START = 0.25;
 const float NOISE_FADE_END = 0.5;
 
-// ---- Lensed star field ----
-// The background sky is bent by the same deflection as the disk light, so the
-// stars close to the hole are dragged into arcs around it. Each texel looks up
-// the sky at the angle its ray came from; a star lights only the texel whose
-// patch of sky contains it, so it is one texel when unlensed and an arc of
-// texels where the lens stretches it. Only the stars within STAR_FIELD_RADIUS
-// (shadow radii) are drawn, since further out the lensing is too weak to see
-// and the vanilla stars behind take over. How strongly the lens drags them is
-// LENS_STRENGTH in black_hole_geodesic.glsl.
-const float STAR_DENSITY = 4.0;
-const float STAR_THRESHOLD = 0.9;
-const float STAR_FIELD_RADIUS = 2.6;
-// Share of stars that twinkle into a four-armed pixel sparkle, and how long a
-// twinkle cycle takes. Each star has its own phase and is lit up for about a
-// fifth of its cycle. uTime wraps every 10000 seconds, so STAR_TWINKLE_SECONDS
-// must divide 10000.
-const float STAR_SPARKLE_SHARE = 0.35;
-const float STAR_TWINKLE_SECONDS = 4.0;
-// Largest patch of sky, in lattice cells, that a texel may cover and still
-// show a star. Right at the shadow edge the lens squeezes the whole sky into a
-// few texels, which would otherwise light them all as one white clump.
-const float STAR_MAX_PATCH = 0.6;
-
 // ============================================================================
-// Fixed values, normally no need to change
+// 固定参数，通常无需调整
 // ============================================================================
 
-// The camera, the ray integration and the lens, shared with the real black
-// hole.
+// 与真实风格黑洞共用的相机、光线积分和透镜参数。
 #moj_import <extendedae_plus:black_hole_geodesic.glsl>
 
-// lowbias32 integer hash by Chris Wellons (public domain).
+// Chris Wellons 编写的 lowbias32 整数哈希算法，采用公有领域授权。
 uint hashUint(uint x) {
     x ^= x >> 16u;
     x *= 0x7feb352du;
@@ -230,16 +160,16 @@ uint hashUint(uint x) {
 }
 
 float hashCell(vec2 cell, uint seed) {
-    // The offset keeps lattice coordinates positive before the unsigned cast.
+    // 该偏移量用于在转换为无符号整数之前确保格点坐标为正值。
     uvec2 c = uvec2(ivec2(cell) + 32768);
     return float(hashUint(c.x ^ hashUint(c.y ^ seed)) >> 8u) * (1.0 / 16777216.0);
 }
 
-// Value noise that repeats every DISK_CELLS cells along x.
+// 沿 x 方向周期重复、周期为 DISK_CELLS 个单元的值噪声。
 float orbitNoise(vec2 p, uint seed) {
     vec2 cell = floor(p);
     vec2 f = p - cell;
-    vec2 w = f * f * (3.0 - 2.0 * f);
+    vec2 w = smoothstep(vec2(0.16), vec2(0.84), f);
     float x0 = cell.x - DISK_CELLS * floor(cell.x / DISK_CELLS);
     float x1 = x0 + 1.0 > DISK_CELLS - 0.5 ? 0.0 : x0 + 1.0;
     float a = hashCell(vec2(x0, cell.y), seed);
@@ -249,21 +179,17 @@ float orbitNoise(vec2 p, uint seed) {
     return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 }
 
-// The gas at a point of the disk, in [0, 1] around a mean of 0.5. turns is the
-// polar angle in turns, logRadius the log of the radius over the inner radius,
-// r the radius itself and cellsPerTexel the per-texel change of the angle in
-// cells.
+// 计算单个盘面点处的气体值，范围为 [0, 1]，平均值为 0.5。turns 为以周为单位的极角，
+// logRadius 为半径相对内半径的对数，r 为半径，cellsPerTexel 为每纹素对应的角向单元变化量。
 //
-// Each of the two copies of the texture has been carried round by its angular
-// speed for the time since it was last renewed. A copy is renewed, with a
-// fresh offset, at the moment its weight reaches zero, so no renewal shows.
+// 两个纹理副本均按对应角速度持续旋转，并在其权重降为零时更新为具有新偏移量的副本，因此
+// 更新过程不会产生可见跳变。
 float flowingGas(float turns, float logRadius, float r, float cellsPerTexel) {
     float detail = 1.0 - smoothstep(NOISE_FADE_START, NOISE_FADE_END, cellsPerTexel);
     if (detail <= 0.0) {
         return 0.5;
     }
-    // The disk turns with its left side coming towards the viewer, which is
-    // towards decreasing polar angle, so the texture is read further along.
+    // 吸积盘左侧朝向观察者运动，即沿极角减小方向运动，因此纹理采样位置沿轨道方向前移。
     float turnsPerSecond = pow(DISK_INNER_RADIUS / r, ROTATION_FALLOFF) / INNER_TURN_SECONDS;
     vec2 base = vec2(turns * DISK_CELLS - logRadius * SPIRAL_WINDING, logRadius * DISK_RADIAL_CELLS);
     float cycles = uTime / FLOW_CYCLE_SECONDS;
@@ -273,71 +199,31 @@ float flowingGas(float turns, float logRadius, float r, float cellsPerTexel) {
         float phase = cycles + 0.5 * float(copy);
         float age = fract(phase);
         float weight = 1.0 - abs(2.0 * age - 1.0);
-        // A fresh angular offset for every renewal, from the renewal count.
-        float renewal = hashCell(vec2(floor(phase), float(copy)), 59u) * DISK_CELLS;
+        // 每次纹理更新均根据更新计数生成新的角向偏移量。
+        float cycleIndex = mod(floor(phase), 10000.0 / FLOW_CYCLE_SECONDS);
+        float renewal = hashCell(vec2(cycleIndex, float(copy)), 59u) * DISK_CELLS;
         vec2 coord = base + vec2(turnsPerSecond * age * FLOW_CYCLE_SECONDS * DISK_CELLS + renewal, 0.0);
         gas += weight * (orbitNoise(coord, 23u + uint(copy) * 18u) - 0.5);
         weightSquared += weight * weight;
     }
-    // Two noises averaged are flatter than one; rescaling by the summed weight
-    // keeps the contrast steady through the hand-over.
+    // 对两个噪声值取平均会降低对比度；按权重总和重新缩放可使交接期间的对比度保持稳定。
     return 0.5 + detail * gas / sqrt(max(weightSquared, 1.0e-4));
 }
 
-// Per-texel change of the polar angle of p.
+// 计算 p 的极角逐像素变化量。
 float angleFootprint(vec2 p) {
     vec2 px = dFdx(p);
     vec2 py = dFdy(p);
     return (abs(p.x * px.y - p.y * px.x) + abs(p.x * py.y - p.y * py.x)) / max(dot(p, p), 1.0e-4);
 }
 
-// Whether the patch of sky a texel sees, centred on p with half size halfSpan
-// (shadow radii), contains a star: 1 for the texel holding the star, 0.5 for
-// the texels that form the arms of a twinkling one, 0 otherwise. One star sits
-// in each occupied lattice cell at a hashed offset.
-float starAt(vec2 p, vec2 halfSpan) {
-    if (2.0 * max(halfSpan.x, halfSpan.y) * STAR_DENSITY > STAR_MAX_PATCH) {
-        return 0.0;
-    }
-    vec2 home = floor(p * STAR_DENSITY);
-    float lit = 0.0;
-    // The patch can reach into the neighbouring cells.
-    for (int i = -1; i <= 1; i++) {
-        for (int j = -1; j <= 1; j++) {
-            vec2 cell = home + vec2(float(i), float(j));
-            if (hashCell(cell, 101u) < STAR_THRESHOLD) {
-                continue;
-            }
-            vec2 star = (cell + vec2(hashCell(cell, 103u), hashCell(cell, 107u))) / STAR_DENSITY;
-            vec2 d = abs(star - p);
-            lit = max(lit, step(d.x, halfSpan.x) * step(d.y, halfSpan.y));
-            // The arms: the four texels beside the star's own, while it is lit
-            // up. Only where the lens leaves the star unstretched, since a
-            // smeared star is already an arc.
-            float phase = fract(uTime / STAR_TWINKLE_SECONDS + hashCell(cell, 109u));
-            if (hashCell(cell, 113u) < STAR_SPARKLE_SHARE && phase < 0.2) {
-                vec2 arm = abs(d - 2.0 * halfSpan);
-                float horizontal = step(arm.x, halfSpan.x) * step(d.y, halfSpan.y);
-                float vertical = step(d.x, halfSpan.x) * step(arm.y, halfSpan.y);
-                lit = max(lit, 0.5 * max(horizontal, vertical));
-            }
-        }
-    }
-    return lit;
-}
-
-// Brightness after tone mapping (x), direction of motion along the line of
-// sight (y, -1 away from the viewer to 1 towards) and whether the texel is on
-// the disk at all (z) for one image of the disk. p is the point on the disk
-// as viewedPoint gives it, angleTexel the per-texel change of its polar
-// angle, radiusTexel the per-texel change of its radius, gain a brightness
-// scale for the image and grain the share of the gas texture it keeps.
-vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, float grain) {
+// 计算单幅吸积盘成像的亮度（经色调映射后，x）、沿视线方向的运动方向（y，-1 表示远离观察者，
+// 1 表示朝向观察者），以及纹素是否位于吸积盘上（z）。p 为 viewedPoint 给出的盘面坐标；
+// angleTexel 和 radiusTexel 分别为极角与半径的逐纹素变化量；gain 为亮度比例，grain 为气体纹理保留比例。
+vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, float gasWeight) {
     float r = length(p);
-    // Only the centre of the texel decides whether it is on the disk: a hard
-    // edge, as a sprite has. The span widens the test by up to half a texel
-    // where the image is squeezed thinner than one, so the thin lensed arcs
-    // stay continuous lines instead of breaking up.
+    // 仅使用纹素中心判定纹素是否位于吸积盘内，以形成精灵式硬边。当成像被压缩至不足一个纹素宽时，
+    // span 会将判定范围扩展至最多半个纹素，使细弧保持连续，避免断裂。
     float slack = 0.5 * min(radiusTexel, DISK_INNER_RADIUS);
     if (r + slack < DISK_INNER_RADIUS || r - slack > DISK_OUTER_RADIUS) {
         return vec3(0.0);
@@ -345,14 +231,7 @@ vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, float g
     r = clamp(r, DISK_INNER_RADIUS, DISK_OUTER_RADIUS);
 
     float closeness = DISK_INNER_RADIUS / r;
-    // The gas is laid out by the angle on the disk itself, not on the picture,
-    // so it stays put while the camera walks round the black hole.
-    float gas = flowingGas(atan(p.y, p.x) / TAU + viewedFrameTurns(), log(r / DISK_INNER_RADIUS), r,
-            angleTexel * DISK_CELLS / TAU);
-    float density = DENSITY_BASE + DENSITY_GAIN * grain * (gas - 0.5) * 2.0;
-
-    // Doppler beaming of the orbiting gas; the side moving towards the viewer
-    // (the left one here) is boosted and the receding side is dimmed.
+    // 对轨道气体应用多普勒增亮：朝向观察者运动的一侧（此处为左侧）变亮，背离观察者的一侧变暗。
     float motion = sideView();
     float approach = -p.x / r * sqrt(closeness) * motion;
     float beta = clamp(sqrt(1.0 / max(r - 2.0, 0.05)), 0.0, 0.95);
@@ -364,22 +243,35 @@ vec3 diskSample(vec2 p, float angleTexel, float radiusTexel, float gain, float g
     float riseRadius = r + INNER_EDGE_REACH * min(radiusTexel, DISK_INNER_RADIUS);
     float innerRise = 1.0 - exp(-(riseRadius - DISK_INNER_RADIUS) * INNER_RISE_SPEED);
     float outerFade = 1.0 - smoothstep(DISK_OUTER_RADIUS * OUTER_EDGE_START, DISK_OUTER_RADIUS, r);
-    float farSide = smoothstep(-0.2, 0.6, -p.y / max(length(p), 1.0e-4)) * motion;
-    float radiance = DISK_BRIGHTNESS * pow(closeness, DISK_BRIGHTNESS_POWER) * density
+    vec2 diskDirection = normalize(p);
+    float farSide = smoothstep(-0.2, 0.6, -diskDirection.y) * motion;
+    float radiance = DISK_BRIGHTNESS * pow(closeness, DISK_BRIGHTNESS_POWER)
             * mix(HEAT_DIM, 1.0, smoothstep(0.0, 1.0, heat)) * innerRise * outerFade
             * mix(1.0, FAR_SIDE_BRIGHTNESS, farSide) * gain;
-    // The outline of the disk takes only a share of the beaming, so the
-    // approaching side is a little larger rather than far larger; inside that
-    // outline the full beaming sets the band, never dropping below the first.
-    float outline = 1.0 - exp(-radiance * mix(1.0, beaming, SHAPE_BEAMING));
+    // 轮廓使用平均密度与部分多普勒增亮，使朝向观察者的一侧略宽。盘内气体流动仅影响色阶。
+    float outline = 1.0 - exp(-radiance * DENSITY_BASE * mix(1.0, beaming, SHAPE_BEAMING));
     if (outline < BAND_1) {
         return vec3(0.0);
     }
-    return vec3(max(1.0 - exp(-radiance * beaming), BAND_1), -p.x / max(length(p), 1.0e-4) * motion, 1.0);
+    // 采样坐标固定于盘面，使纹理在相机绕行时保持相同的轨道位置。
+    float turns = atan(p.y, p.x) / TAU + viewedFrameTurns();
+    float logRadius = log(r / DISK_INNER_RADIUS);
+    float gas = flowingGas(turns, logRadius, r, angleTexel * DISK_CELLS / TAU);
+    float density = DENSITY_BASE + DENSITY_GAIN * gasWeight * (gas - 0.5) * 2.0;
+    float hotPhase = turns + fract(uTime / HOT_SECTOR_PERIOD) - 0.12 * logRadius;
+    float hotSector = smoothstep(0.05, 0.90, cos(TAU * hotPhase));
+    float innerBelt = 1.0 - smoothstep(0.09, 0.47, abs(logRadius - 0.48));
+    float nearSide = smoothstep(-0.15, 0.75, diskDirection.y) * motion;
+    float shoulder = smoothstep(0.35, 0.85, abs(diskDirection.x)) * motion * smoothstep(0.55, 1.15, logRadius);
+    float lighting = mix(0.69, 0.90, closeness) + innerBelt * (0.22 + 0.72 * nearSide)
+            + hotSector * (0.32 + 1.16 * innerBelt) + shoulder * (0.65 + 0.80 * hotSector);
+    float level = 1.0 - exp(-radiance * density * beaming * lighting);
+    float grain = 0.095 * smoothstep(0.57, 0.83, gas) - 0.055 * (1.0 - smoothstep(0.20, 0.46, gas));
+    return vec3(max(level + grain, BAND_1), -diskDirection.x * motion, 1.0);
 }
 
-// One step of one ramp: ramp 0 is warm, 1 violet and 2 cool; step 1 is the
-// deepest shade, shared by all three, and 4 the brightest.
+// 单个调色板色阶：ramp 为 0 时使用暖色，1 时使用紫色，2 时使用冷色；step 为 1 时使用三种色阶
+// 共用的最深色，为 4 时使用最亮色。
 vec3 rampColor(int ramp, int step) {
     if (step <= 1) {
         return RAMP_DEEP;
@@ -393,9 +285,7 @@ vec3 rampColor(int ramp, int step) {
     return step >= 4 ? COOL_4 : (step == 3 ? COOL_3 : COOL_2);
 }
 
-// One flat palette colour for a disk texel: its band from the brightness, its
-// ramp from the direction of motion. Returns alpha 0 where the texel is clear
-// sky.
+// 为吸积盘纹素选择一种纯色：根据亮度确定色阶，根据运动方向确定颜色组。纹素为空时返回 alpha 0。
 vec4 diskColor(vec3 disk) {
     float level = disk.x;
     if (disk.z <= 0.0) {
@@ -409,63 +299,95 @@ vec4 diskColor(vec3 disk) {
     return vec4(rampColor(ramp, step), 1.0);
 }
 
-void main() {
-    vec2 q = vPlane;
-    float rho = length(q);
-    float texel = max(fwidth(q.x), 1.0e-4);
-    vec2 direction = q / max(rho, 1.0e-4);
+vec4 skyUpperRim(vec2 direction, float depth, vec3 innerArc) {
+    float width = 2.65 - 0.85 * direction.x + direction.y
+            + SKY_CROWN_EXTRA_TEXELS * direction.y * direction.y;
+    if (depth >= width) {
+        return vec4(0.0);
+    }
+    float radial = depth / width;
+    float turns = -atan(direction.y, direction.x) / TAU;
+    float phase = turns + fract(uTime / HOT_SECTOR_PERIOD);
+    float hotSector = smoothstep(0.15, 0.94, cos(TAU * (phase - 0.10 * radial)));
+    float knots = smoothstep(0.10, 0.90, cos(TAU * (3.0 * phase - 0.58 * radial)));
+    float light = 0.36 + (1.0 - radial) * (0.49 + 0.06 * hotSector + 0.20 * knots) - 0.045 * direction.x;
+    light = mix(light, 0.82 * innerArc.x, innerArc.z * smoothstep(0.25, 0.70, direction.y));
+    return diskColor(vec3(light, -direction.x, 1.0));
+}
 
-    // Follow the ray from the camera to its first two crossings of the disk
-    // plane; see diskCrossings. Only rays that pass inside the outer edge of
-    // the disk can meet it, which bounds their impact parameter.
-    CameraRay camera = cameraRay(q);
+void main() {
+    bool sky = uViewDistance <= 0.0;
+    vec2 q = vPlane;
+    if (sky) {
+        float frontSpan = 1.0 - smoothstep(0.18, 2.6, abs(q.x));
+        float frontHeight = smoothstep(-0.54, -0.02, q.y) * (1.0 - smoothstep(0.26, 0.85, q.y));
+        q.y -= SKY_FRONT_LIFT * frontSpan * frontHeight;
+    }
+    float texel = max(fwidth(q.x), 1.0e-4);
+
+    // 将光线追踪至与吸积盘平面的前两次交点，详见 diskCrossings。只有经过吸积盘外缘以内区域的光线
+    // 才会与盘面相交，因此其冲量参数存在上限。
+    bool skyRear = uViewDistance <= 0.0 && q.y > 0.0;
+    vec2 tracePlane = q;
+    if (skyRear) {
+        float fold = (1.0 - smoothstep(0.92, 1.45, length(q))) * smoothstep(0.10, 0.83, q.y);
+        tracePlane.y = -(q.y + SKY_UPPER_FOLD * fold);
+    }
+    CameraRay camera = cameraRay(tracePlane);
+    float planeRadius = length(vPlane);
+    float shadowDepth = sky ? planeRadius - SKY_SHADOW_RADIUS : camera.impact - 1.0;
     float reach = DISK_OUTER_RADIUS / (CRITICAL_IMPACT * sqrt(1.0 - 2.0 / DISK_OUTER_RADIUS));
     vec2 primaryPoint = vec2(1.0e4);
     vec2 secondaryPoint = vec2(1.0e4);
     if (camera.impact < reach) {
-        vec3 primary;
+        float firstAngle;
+        vec2 orbit;
+        primaryPoint = viewedPoint(firstDiskCrossing(camera, firstAngle, orbit));
+        if (skyRear) {
+            primaryPoint.y = -primaryPoint.y;
+        } else if (!sky) {
+            secondaryPoint = viewedPoint(secondDiskCrossing(camera, firstAngle, orbit));
+        }
+    }
+    if (sky && shadowDepth > -2.0 * texel && shadowDepth < SKY_RETURN_WIDTH + 2.0 * texel) {
+        vec2 rimPlane = vec2(vPlane.x, -abs(vPlane.y)) * ((1.0 + shadowDepth) / planeRadius);
+        vec3 unusedPrimary;
         vec3 secondary;
-        diskCrossings(camera, primary, secondary);
-        primaryPoint = viewedPoint(primary);
+        diskCrossings(cameraRay(rimPlane), unusedPrimary, secondary);
         secondaryPoint = viewedPoint(secondary);
     }
 
-    // Derivatives have to be taken outside of branches.
+    // 导数必须在条件分支之外计算。
     float primaryAngleTexel = angleFootprint(primaryPoint);
     float secondaryAngleTexel = angleFootprint(secondaryPoint);
     float primaryRadiusTexel = fwidth(length(primaryPoint));
     float secondaryRadiusTexel = fwidth(length(secondaryPoint));
-    vec2 skyPoint = direction * (rho - LENS_STRENGTH * deflectionAngle(rho));
-    vec2 skyHalfSpan = 0.5 * fwidth(skyPoint);
-
-    vec4 primary = diskColor(diskSample(primaryPoint, primaryAngleTexel, primaryRadiusTexel, 1.0, 1.0));
-    vec4 secondary = diskColor(diskSample(secondaryPoint, secondaryAngleTexel, secondaryRadiusTexel,
-            UNDERSIDE_BRIGHTNESS, UNDERSIDE_GAS));
-
-    // Layers from front to back; the first solid one wins, since a sprite
-    // texel holds exactly one colour. The near side of the disk passes in
-    // front of the shadow, the shadow hides everything behind it, then come
-    // the arc under the shadow, the photon ring hugging the shadow edge, and
-    // the bent stars.
-    vec4 color = vec4(0.0);
+    if (skyRear && shadowDepth < 0.0) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    vec3 primaryDisk = diskSample(primaryPoint, primaryAngleTexel, primaryRadiusTexel, 1.0, 1.0);
+    if (skyRear) {
+        if (primaryDisk.z <= 0.0 || shadowDepth < texel) {
+            vec3 innerArc = vec3(0.0);
+            if (shadowDepth < 2.0 * texel) {
+                innerArc = diskSample(secondaryPoint, secondaryAngleTexel, secondaryRadiusTexel,
+                        UNDERSIDE_BRIGHTNESS, UNDERSIDE_GAS);
+            }
+            fragColor = skyUpperRim(vPlane / planeRadius, shadowDepth / texel, innerArc);
+            return;
+        }
+        float rearDepth = -primaryPoint.y / max(length(primaryPoint), 1.0e-4);
+        primaryDisk.x *= 1.0 - 0.22 * smoothstep(0.0, 0.75, rearDepth);
+    }
+    vec4 primary = diskColor(primaryDisk);
     if (primary.a > 0.0) {
-        color = primary;
-    } else if (camera.impact < 1.0) {
-        color = vec4(0.0, 0.0, 0.0, 1.0);
-    } else if (secondary.a > 0.0) {
-        color = secondary;
-    } else if (camera.impact < 1.0 + texel) {
-        // The texel ring just outside the shadow edge.
-        color = vec4(RING_COLOR, 1.0);
-    } else if (uStarField > 0.0 && rho < STAR_FIELD_RADIUS) {
-        // Stars add light without blocking the sky, so vanilla stars behind a
-        // lensed one still show.
-        float star = starAt(skyPoint, skyHalfSpan);
-        color = vec4(star >= 1.0 ? STAR_COLOR : STAR_ARM_COLOR * step(0.25, star), 0.0);
+        fragColor = primary;
+    } else if (shadowDepth < 0.0) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        vec4 secondary = diskColor(diskSample(secondaryPoint, secondaryAngleTexel, secondaryRadiusTexel,
+                UNDERSIDE_BRIGHTNESS, UNDERSIDE_GAS));
+        fragColor = secondary.a <= 0.0 && shadowDepth < texel ? vec4(RING_COLOR, 1.0) : secondary;
     }
-
-    if (color.a <= 0.0 && max(color.r, max(color.g, color.b)) <= 0.0) {
-        discard;
-    }
-    fragColor = color;
 }

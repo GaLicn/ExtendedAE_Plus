@@ -1,55 +1,45 @@
-// Light rays around the black hole, shared by every shader that traces them:
-// the real black hole in the sky (black_hole.fsh) and over the head of a
-// player wearing the Infinity Core (black_hole_lens.fsh), and the pixel-art
-// sprite of both (black_hole_pixelated.fsh).
+// 本文件提供黑洞周边的光线追踪计算，供 black_hole.fsh、black_hole_lens.fsh
+// 以及像素风格黑洞使用的 black_hole_pixelated.fsh 共用。
 //
-// The black hole has a frame of its own, measured in units of its mass M,
-// with the disk in the xz plane. The uniforms below place the camera in that
-// frame, and every ray is followed from the camera itself. The sky black hole
-// is seen from infinitely far away at a fixed angle. The one over the head is
-// an object in the world with its disk level with the ground: walking round it
-// shows the disk from every side while the gas on it stays put, from below
-// the picture turns over, and up close the near side of the disk looms larger
-// than the far side, as perspective has it.
+// 黑洞坐标系以质量 M 为长度单位，吸积盘位于 xz 平面。以下 uniform 用于确定
+// 该坐标系中的相机位置，所有光线均从相机位置开始追踪。天空黑洞对应固定观测角度
+// 下的无穷远相机；头顶黑洞是世界中的对象，其吸积盘与地面平行。观察方向改变时可见
+// 吸积盘的不同侧面，盘面气体位置保持不变；从下方观察时画面上下翻转，近侧盘面因
+// 透视关系显得比远侧更大。
 //
-// A point of the picture is given as q, in shadow radii, on the image plane:
-// the plane through the centre of the black hole spanned by the camera's right
-// and up axes. Seen from far away, the shadow edge is the unit circle there.
+// 图像点 q 以阴影半径为单位，位于经过黑洞中心并由相机 right、up 轴张成的像平面上。
+// 从远处观察时，阴影边界在该平面上为单位圆。
 //
-// Keep every byte of this file ASCII. Some GL drivers reject GLSL source that
-// contains anything else, comments included, which is also why all comments
-// here are written in English.
+// 部分 GL 驱动会拒绝包含非 ASCII 字节的 GLSL 源码（包括注释）。加载本资源时会先
+// 剥离非 ASCII 字节，再将源码提交给驱动。
 
-// Direction from the black hole to the camera, and the distance between the
-// two in M; a distance of 0 puts the camera infinitely far away.
+// 从黑洞指向相机的方向，以及二者间距（以 M 为单位）；距离为 0 表示相机位于无穷远处。
 uniform vec3 uViewDirection;
 uniform float uViewDistance;
-// The camera's right and up axes.
+// 相机的 right 轴和 up 轴。
 uniform vec3 uViewRight;
 uniform vec3 uViewUp;
 
-// Integration steps per half orbit of a light ray. More is more accurate and
-// slower.
+// 光线绕黑洞半周所用的积分步数。步数越多，精度越高，计算开销也越大。
 const int ORBIT_STEPS = 12;
-// How far the background seen past the black hole is dragged round it, as a
-// multiple of the deflection angle. It is the one visual control over how
-// strongly space appears to be warped; zero leaves the background flat.
+// 背景绕黑洞偏移的角度，以光线偏折角的倍数表示。该参数控制空间弯曲的视觉强度；
+// 值为 0 时背景保持平直。
 const float LENS_STRENGTH = 2.5;
 
 const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
-// Distances on the disk are in units of the black hole mass (G = c = 1). The
-// shadow edge is at the critical impact parameter, 3 * sqrt(3).
+// 吸积盘距离以黑洞质量为单位，并采用 G = c = 1 的单位制。阴影边界对应的临界冲量
+// 参数为 3 * sqrt(3)。
 const float CRITICAL_IMPACT = 5.19615242;
 
-// A light ray in its orbital plane: x is M / r and y its derivative with
-// respect to the angle swept around the black hole. It obeys x'' = 3x^2 - x.
+// 光线在轨道平面内的状态：x 为 M / r，y 为 x 对光线绕黑洞转过角度的导数，满足
+// x'' = 3x^2 - x。
 vec2 orbitSlope(vec2 ray) {
     return vec2(ray.y, ray.x * (3.0 * ray.x - 1.0));
 }
 
-// Moves a ray `angle` radians further around the black hole. Rays that fell
-// through the horizon (x > 0.5) or escaped (x < 0) are left where they are.
+// 将光线沿黑洞轨道继续推进 angle 弧度。已穿过视界（x > 0.5）或已逃逸（x < 0）的
+// 光线保持当前位置。
 vec2 advanceOrbit(vec2 ray, float angle) {
     float h = angle / float(ORBIT_STEPS);
     for (int i = 0; i < ORBIT_STEPS; i++) {
@@ -65,11 +55,9 @@ vec2 advanceOrbit(vec2 ray, float angle) {
     return ray;
 }
 
-// A camera ray, set up in the plane it orbits in. Having swept an angle phi
-// round the black hole, it lies in direction axis * cos(phi) + across *
-// sin(phi) from it, at the radius `ray` gives; it starts at phi = 0, where the
-// camera is. impact is its impact parameter in shadow radii, below 1 for rays
-// that fall into the black hole.
+// 位于轨道平面内的相机光线。光线绕黑洞转过 phi 后，其方向为
+// axis * cos(phi) + across * sin(phi)，半径由 ray 给出。phi = 0 时光线位于相机处。
+// impact 为以阴影半径表示的冲量参数；小于 1 的光线会落入黑洞。
 struct CameraRay {
     vec3 axis;
     vec3 across;
@@ -82,17 +70,15 @@ CameraRay cameraRay(vec2 q) {
     CameraRay camera;
     camera.axis = uViewDirection;
     if (uViewDistance <= 0.0) {
-        // From far away every ray arrives parallel to the line of sight, and
-        // its offset from the centre is its impact parameter.
+        // 相机位于无穷远处时，所有光线均与视线平行；光线相对中心的偏移量即为冲量参数。
         float b = length(offset);
         camera.across = offset / max(b, 1.0e-4);
         camera.ray = vec2(0.0, 1.0 / max(b, 0.01 * CRITICAL_IMPACT));
         camera.impact = b / CRITICAL_IMPACT;
         return camera;
     }
-    // From close by, the ray leaves the camera towards its point on the image
-    // plane. A ray leaving a static observer at radius r at an angle alpha to
-    // the radial direction has impact parameter r sin(alpha) / sqrt(1 - 2M / r).
+    // 相机靠近黑洞时，光线从相机出发并指向像平面上的对应点。静止观测者位于半径 r 处，
+    // 光线与径向夹角为 alpha 时，其冲量参数为 r sin(alpha) / sqrt(1 - 2M / r)。
     vec3 heading = normalize(offset - uViewDirection * uViewDistance);
     vec3 sideways = heading - dot(heading, uViewDirection) * uViewDirection;
     float sinAlpha = length(sideways);
@@ -100,62 +86,65 @@ CameraRay cameraRay(vec2 q) {
     float b = max(uViewDistance * sinAlpha / sqrt(1.0 - 2.0 * x), 0.01 * CRITICAL_IMPACT);
     float slope = sqrt(max(1.0 / (b * b) - x * x * (1.0 - 2.0 * x), 0.0));
     camera.across = sideways / max(sinAlpha, 1.0e-6);
-    // Heading inwards, the ray closes in on the black hole as it turns.
+    // 光线朝向黑洞时，会在绕行过程中逐渐接近黑洞。
     camera.ray = vec2(x, dot(heading, uViewDirection) < 0.0 ? slope : -slope);
     camera.impact = b / CRITICAL_IMPACT;
     return camera;
 }
 
-// The point where a ray that has swept `angle` meets the disk plane. A ray
-// that fell in first is put on the horizon and one that escaped far away, so
-// the radius stays close to continuous across those edges and both land off
-// the disk.
+// 计算光线绕行 angle 后与吸积盘平面的交点。已落入黑洞的光线按视界半径处理，已远距离
+// 逃逸的光线按远处位置处理，使半径在边界附近保持近似连续，并确保两类交点均位于盘面外。
 vec3 crossingPoint(CameraRay camera, vec2 ray, float angle) {
     float radius = ray.x >= 0.5 ? 2.0 : (ray.x <= 0.0 ? 1.0e4 : 1.0 / ray.x);
     return radius * (cos(angle) * camera.axis + sin(angle) * camera.across);
 }
 
-// Sine of the angle at which a ray that has swept `angle` meets the disk
-// plane: 1 straight through it, near 0 grazing it. With x = M / r, the ray
-// heads along -x' e_r + x e_phi, where e_r points away from the black hole and
-// so lies in the disk plane at a crossing; only e_phi leaves the plane.
+// 计算光线绕行 angle 后与吸积盘平面的交角正弦值：垂直穿过平面时为 1，掠过平面时
+// 接近 0。令 x = M / r，光线方向为 -x' e_r + x e_phi。交点处指向远离黑洞方向的
+// e_r 位于盘面内，只有 e_phi 分量离开盘面。
 float crossingIncidence(CameraRay camera, vec2 ray, float angle) {
     vec3 onwards = cos(angle) * camera.across - sin(angle) * camera.axis;
     return clamp(abs(ray.x * onwards.y) / max(length(ray), 1.0e-6), 0.0, 1.0);
 }
 
-// Follows a camera ray to its first two crossings of the disk plane. The first
-// shows the face of the disk turned towards the camera: the near side in
-// front of the shadow and the far side bent over it. The second shows the
-// other face of the far side, bent round under the shadow. Images of order
-// three and above are not followed: they only exist for impact parameters
-// within about a thousandth of the critical value, far less than one pixel.
-// The incidences say how steeply the ray meets the plane at each crossing.
+vec3 firstDiskCrossing(CameraRay camera, out float angle, out vec2 orbit) {
+    // 首个交点满足 axis.y cos(phi) + across.y sin(phi) = 0，且 phi 位于 0 到 pi 之间。
+    // axis.y 是相机相对盘面仰角的正弦值；渲染器保证该值不为 0。
+    float axisHeight = camera.axis.y >= 0.0 ? max(camera.axis.y, 1.0e-4) : min(camera.axis.y, -1.0e-4);
+    angle = 0.5 * PI + atan(camera.across.y / axisHeight);
+    orbit = advanceOrbit(camera.ray, angle);
+    return crossingPoint(camera, orbit, angle);
+}
+
+vec3 secondDiskCrossing(CameraRay camera, float firstAngle, inout vec2 orbit) {
+    orbit = advanceOrbit(orbit, PI);
+    return crossingPoint(camera, orbit, firstAngle + PI);
+}
+
+// 追踪相机光线与吸积盘平面的前两次交点。第一次对应朝向相机的一面，包括阴影前方的
+// 近侧盘面，以及经引力弯折后覆盖阴影上方的远侧盘面。第二次对应远侧盘面的另一面，
+// 该部分弯折至阴影下方。第三阶及更高阶成像仅存在于冲量参数距离临界值约千分之一
+// 以内，远小于一个像素，因此不进行追踪。两个 incidence 参数表示光线在对应交点处
+// 与盘面的交角。
 void diskCrossings(CameraRay camera, out vec3 primary, out vec3 secondary,
         out float primaryIncidence, out float secondaryIncidence) {
-    // The ray is in the plane where axis.y cos(phi) + across.y sin(phi) = 0,
-    // first for a phi between 0 and pi. axis.y is the sine of the angle from
-    // the disk plane up to the camera, which the renderers never let reach 0.
-    float axisHeight = camera.axis.y >= 0.0 ? max(camera.axis.y, 1.0e-4) : min(camera.axis.y, -1.0e-4);
-    float firstCrossing = 0.5 * PI + atan(camera.across.y / axisHeight);
-    vec2 ray = advanceOrbit(camera.ray, firstCrossing);
-    primary = crossingPoint(camera, ray, firstCrossing);
+    float firstCrossing;
+    vec2 ray;
+    primary = firstDiskCrossing(camera, firstCrossing, ray);
     primaryIncidence = crossingIncidence(camera, ray, firstCrossing);
-    ray = advanceOrbit(ray, PI);
-    secondary = crossingPoint(camera, ray, firstCrossing + PI);
+    secondary = secondDiskCrossing(camera, firstCrossing, ray);
     secondaryIncidence = crossingIncidence(camera, ray, firstCrossing + PI);
 }
 
-// The same, for callers that only need the points.
+// 供仅需要交点坐标的调用方使用的重载方法。
 void diskCrossings(CameraRay camera, out vec3 primary, out vec3 secondary) {
     float primaryIncidence;
     float secondaryIncidence;
     diskCrossings(camera, primary, secondary, primaryIncidence, secondaryIncidence);
 }
 
-// Horizontal direction from the black hole towards the camera, in the disk
-// plane as (x, z). Straight above or below the black hole, where there is no
-// such direction, the camera's right axis still says which way is across.
+// 以盘面内的 (x, z) 表示从黑洞指向相机的水平方向。相机位于黑洞正上方或正下方时，
+// 该方向未定义，此时使用相机的 right 轴确定横向方向。
 vec2 towardsCamera() {
     vec2 level = uViewDirection.xz;
     float levelLength = length(level);
@@ -166,37 +155,31 @@ vec2 towardsCamera() {
     return vec2(-right.y, right.x);
 }
 
-// A point of the disk plane as the camera sees it: x across the line of sight,
-// positive to the right, and y towards the camera. The shading works in this
-// frame, so the side moving towards the camera and the far side bent over the
-// shadow are always where the camera expects them.
+// 将盘面点转换为相机观察坐标：x 为视线横向坐标，正方向朝右；y 为朝向相机的坐标。
+// 着色计算在该坐标系中进行，以保证朝向相机移动的一侧及弯折至阴影上方的远侧位于
+// 预期位置。
 vec2 viewedPoint(vec3 point) {
     vec2 towards = towardsCamera();
     return vec2(point.x * towards.y - point.z * towards.x, dot(point.xz, towards));
 }
 
-// Polar angle, in turns, of the x axis of viewedPoint in the black hole's own
-// frame. Adding it to the polar angle of a viewed point gives the angle on
-// the disk itself, so gas drawn by that angle stays where it is as the camera
-// walks round.
+// 计算 viewedPoint 的 x 轴在黑洞坐标系中的极角，单位为周。将此角度加到观察点的
+// 极角后，即得到该点在盘面坐标系中的角度，使气体纹理固定于盘面，不随相机移动。
 float viewedFrameTurns() {
     vec2 towards = towardsCamera();
     return atan(-towards.x, towards.y) / TAU;
 }
 
-// How much of the orbital motion of the gas runs along the line of sight: 1
-// seen from the side, falling to 0 seen from straight above or below, where
-// the gas moves across the line of sight everywhere. It fades out whatever
-// tells the approaching side from the receding one, and the near side from the
-// far one, which no longer differ when the disk is seen face on.
+// 表示气体轨道运动沿视线方向的分量比例：从侧面观察时为 1，从盘面正上方或正下方
+// 观察时降至 0，此时气体运动方向均与视线垂直。该值用于淡化接近侧与远离侧、近侧与
+// 远侧之间的差异，因为正视盘面时这些区域不再具有视觉差别。
 float sideView() {
     return smoothstep(0.0, 0.5, length(uViewDirection.xz));
 }
 
-// Deflection angle of a ray that passes the black hole at impact parameter
-// rho, measured in shadow radii, fitted to the numerical Schwarzschild
-// solution. It diverges logarithmically towards the shadow edge, which is what
-// folds the background into closed rings just outside the photon ring.
+// 计算冲量参数为 rho 的光线偏折角，其中 rho 以阴影半径为单位。该近似式拟合数值
+// Schwarzschild 解。偏折角在接近阴影边界时按对数规律发散，使背景在光子环外侧弯折
+// 成闭合环状结构。
 float deflectionAngle(float rho) {
     float x = max(rho, 1.0 + 1.0e-4);
     return log(1.0 + 0.638 / (x - 1.0)) + 0.133 / x;

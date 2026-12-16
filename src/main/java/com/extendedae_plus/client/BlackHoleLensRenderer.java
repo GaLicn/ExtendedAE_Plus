@@ -26,6 +26,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
 /**
@@ -218,6 +219,8 @@ public final class BlackHoleLensRenderer {
                 : BlackHoleGlitch.State.SMOOTH;
 
         RenderSystem.assertOnRenderThread();
+        int blendEquationRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB);
+        int blendEquationAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA);
         GlStateBackup state = new GlStateBackup();
         RenderSystem.backupGlState(state);
         try {
@@ -225,7 +228,7 @@ public final class BlackHoleLensRenderer {
             // 真实黑洞，头顶至少还有一个黑洞。
             TextureTarget sprite = null;
             if (glitch.smoothShare() < 1.0F) {
-                sprite = SPRITE.draw(time, view, false);
+                sprite = SPRITE.draw(time, view);
                 if (sprite == null) {
                     glitch = BlackHoleGlitch.State.SMOOTH;
                 }
@@ -280,6 +283,7 @@ public final class BlackHoleLensRenderer {
         } finally {
             // 恢复进入本通道前的渲染状态，避免影响其后的手部与界面渲染。
             RenderSystem.restoreGlState(state);
+            GL20.glBlendEquationSeparate(blendEquationRgb, blendEquationAlpha);
             main.bindWrite(true);
         }
     }
@@ -306,6 +310,7 @@ public final class BlackHoleLensRenderer {
                 GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         composite.setSampler("uSpriteTex", sprite);
         composite.safeGetUniform("uSpriteTexels").set((float) sprite.width, (float) sprite.height);
+        composite.safeGetUniform("uStampScale").set(1.0F, 1.0F);
         composite.safeGetUniform("uTime").set(time);
         composite.safeGetUniform("uVisibility").set(visibility);
         // 头部黑洞不随地平线落下。

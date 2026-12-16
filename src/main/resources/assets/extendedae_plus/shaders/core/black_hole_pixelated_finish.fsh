@@ -155,7 +155,8 @@ void main() {
     vec4 colour = cleanTexel(texel);
 
     if (isLit(colour) && (shadowAt(texel + vec2(1.0, 0.0)) || shadowAt(texel - vec2(1.0, 0.0))
-            || shadowAt(texel + vec2(0.0, 1.0)) || shadowAt(texel - vec2(0.0, 1.0)))) {
+            || shadowAt(texel + vec2(0.0, 1.0)) || shadowAt(texel - vec2(0.0, 1.0)))
+            && min(colour.r, min(colour.g, colour.b)) > 0.80) {
         colour = vec4(RIM_COLOR, 1.0);
     }
 

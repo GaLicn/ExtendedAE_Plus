@@ -78,29 +78,31 @@ final class BlackHolePixelSprite {
      * 绘制本帧的精灵并返回承载成品的目标；着色器或离屏资源不可用时返回 null。
      *
      * <p>绘制期间需切换到离屏目标，而 GlStateBackup 不含帧缓冲绑定与视口，故本方法自行保存
-     * 二者，返回前原样恢复，调用方无需关心。</p>
+     * 二者，返回前原样恢复。</p>
      *
-     * @param view      从何处、朝哪个方向看黑洞
-     * @param starField 是否画出精灵自带的、经透镜弯折的星空。天空中的黑洞需要它；头部黑洞盖在
-     *                  真实画面之上，背后的画面已由透镜通道扭曲，故不画。
+     * @param view 观察方向、相机距离及像平面坐标轴
      */
     @Nullable
-    TextureTarget draw(float time, BlackHoleView view, boolean starField) {
+    TextureTarget draw(float time, BlackHoleView view) {
         ShaderInstance sprite = spriteShader;
         ShaderInstance finish = finishShader;
-        if (sprite == null || finish == null || !ensureResources()) {
+        if (sprite == null || finish == null) {
             return null;
         }
-        TextureTarget raw = rawTarget;
-        TextureTarget finished = finishedTarget;
-        VertexBuffer activeQuad = quad;
 
         int drawFramebuffer = GlStateManager._getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int readFramebuffer = GlStateManager._getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int[] viewport = new int[4];
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
         try {
-            // 两遍都直接写入成品像素，不与目标原有内容混合；alpha 是精灵的遮挡掩码，必须写入。
+            if (!ensureResources()) {
+                return null;
+            }
+            TextureTarget raw = rawTarget;
+            TextureTarget finished = finishedTarget;
+            VertexBuffer activeQuad = quad;
+
+            // 两遍均直接写入目标像素，不与既有内容混合；alpha 用于表示精灵对场景的遮挡。
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
             RenderSystem.disableCull();
@@ -110,7 +112,6 @@ final class BlackHolePixelSprite {
             raw.bindWrite(true);
             sprite.safeGetUniform("uTime").set(time);
             view.apply(sprite);
-            sprite.safeGetUniform("uStarField").set(starField ? 1.0F : 0.0F);
             activeQuad.bind();
             activeQuad.drawWithShader(new Matrix4f(), new Matrix4f(), sprite);
 
