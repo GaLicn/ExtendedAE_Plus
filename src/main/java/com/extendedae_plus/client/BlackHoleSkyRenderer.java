@@ -1,6 +1,7 @@
 package com.extendedae_plus.client;
 
 import com.extendedae_plus.ExtendedAEPlus;
+import com.extendedae_plus.items.InfinityCoreItem;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -17,6 +18,8 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -32,6 +35,8 @@ import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
+
+import java.util.function.Function;
 
 /** 在主世界夜空中绘制风格化黑洞，其方位随星空一同转动。 */
 @EventBusSubscriber(modid = ExtendedAEPlus.MODID, value = Dist.CLIENT)
@@ -85,6 +90,8 @@ public final class BlackHoleSkyRenderer {
     @Nullable
     private static ShaderInstance pixelatedShader;
     @Nullable
+    private static Function<Player, ItemStack> infinityCoreLocator;
+    @Nullable
     private static VertexBuffer skyQuad;
     private static boolean modelBuildAttempted;
 
@@ -105,6 +112,10 @@ public final class BlackHoleSkyRenderer {
         return pixelatedShader;
     }
 
+    static void setInfinityCoreLocator(@Nullable Function<Player, ItemStack> locator) {
+        infinityCoreLocator = locator;
+    }
+
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) {
@@ -116,10 +127,17 @@ public final class BlackHoleSkyRenderer {
         Camera camera = event.getCamera();
         if (level == null
                 || (USE_PIXELATED_SHADER ? pixelatedShader : smoothShader) == null
+                || minecraft.player == null
+                || infinityCoreLocator == null
                 || !camera.isInitialized()
                 || level.dimension() != Level.OVERWORLD
                 || level.effects().skyType() != DimensionSpecialEffects.SkyType.NORMAL
                 || isSkyHidden(minecraft, level, camera)) {
+            return;
+        }
+
+        ItemStack infinityCore = infinityCoreLocator.apply(minecraft.player);
+        if (infinityCore.isEmpty() || !InfinityCoreItem.rendersSky(infinityCore)) {
             return;
         }
 

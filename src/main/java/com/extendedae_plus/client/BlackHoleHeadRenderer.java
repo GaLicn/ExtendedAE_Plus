@@ -1,6 +1,8 @@
 package com.extendedae_plus.client;
 
 import com.extendedae_plus.init.ModItems;
+import com.extendedae_plus.compat.CuriosInfinityCoreLocator;
+import com.extendedae_plus.items.InfinityCoreItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -44,6 +46,7 @@ public final class BlackHoleHeadRenderer implements ICurioRenderer {
      * 调用本方法，避免未安装时链接本类触发 NoClassDefFoundError。
      */
     public static void registerRenderers() {
+        BlackHoleSkyRenderer.setInfinityCoreLocator(CuriosInfinityCoreLocator::find);
         CuriosRendererRegistry.register(ModItems.INFINITY_CORE.get(), BlackHoleHeadRenderer::new);
     }
 
@@ -61,6 +64,9 @@ public final class BlackHoleHeadRenderer implements ICurioRenderer {
             float ageInTicks,
             float netHeadYaw,
             float headPitch) {
+        if (!InfinityCoreItem.rendersHead(stack)) {
+            return;
+        }
         if (!(renderLayerParent.getModel() instanceof HeadedModel headedModel)) {
             return;
         }

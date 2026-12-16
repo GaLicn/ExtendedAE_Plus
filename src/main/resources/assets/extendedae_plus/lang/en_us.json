@@ -147,6 +147,12 @@
   "tooltip.extendedae_plus.infinity_core.singularity": "§7— A singularity of §5absolute darkness§7 manifests above your head.",
   "tooltip.extendedae_plus.infinity_core.night_sky": "§7— At nightfall, the §9firmament will split§7 around it.",
   "tooltip.extendedae_plus.infinity_core.description": "§d\"The nascent form of absolute storage. Before it, time and space are toys to be kneaded at will.\"§r",
+  "tooltip.extendedae_plus.infinity_core.toggle": "§eRight-click to change black-hole display mode",
+  "tooltip.extendedae_plus.infinity_core.mode": "§7Current mode: %s",
+  "tooltip.extendedae_plus.infinity_core.mode.both": "§aSky and head",
+  "tooltip.extendedae_plus.infinity_core.mode.sky": "§bSky only",
+  "tooltip.extendedae_plus.infinity_core.mode.head": "§dHead only",
+  "tooltip.extendedae_plus.infinity_core.mode.changed": "§7Black-hole display mode: %s",
 
   "block.extendedae_plus.wireless_transceiver": "Wireless Transceiver",
   "block.extendedae_plus.4x_crafting_accelerator": "4x Crafting Accelerator",
