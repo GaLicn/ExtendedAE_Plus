@@ -17,6 +17,8 @@ public interface MirrorPatternProviderMasterBridge {
 
     IConfigManager eap$getMirrorConfigManager();
 
+    boolean eap$getMirrorAdvancedBlocking();
+
     int eap$getMirrorPriority();
 
     EnumSet<Direction> eap$getMirrorTargets();
