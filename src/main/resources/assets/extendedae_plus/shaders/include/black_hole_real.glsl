@@ -77,14 +77,6 @@ const float INNER_RISE_SPEED = 3.0;
 // ---- Brightness and colour ----
 // Overall exposure; all light is multiplied by it before tone mapping.
 const float EXPOSURE = 1.0;
-// The tone mapping keeps the hue of the light, so that gold stays gold however
-// bright it is, and bleaches towards white only the very brightest light:
-// from BLEACH_START to BLEACH_END, in brightness before tone mapping, by up to
-// HIGHLIGHT_BLEACH. Bleaching earlier, or all of it, turns the whole inner
-// disk and the arches a pale cream.
-const float BLEACH_START = 1.5;
-const float BLEACH_END = 6.0;
-const float HIGHLIGHT_BLEACH = 0.85;
 // Disk brightness, and the power by which it falls off outwards. Larger
 // powers keep the light on the inner disk and the arches over and under the
 // shadow close to it.
@@ -95,9 +87,8 @@ const float DISK_BRIGHTNESS_POWER = 2.2;
 const float DISK_OPACITY_INNER = 1.0;
 const float DISK_OPACITY_OUTER = 0.95;
 // Disk colour follows "heat", which falls off outwards as (inner radius / r)
-// to the power HEAT_POWER, through four colours from the inner edge out. The
-// tone mapping keeps these hues, so the disk shows them as they are set here,
-// and only the brightest gas at the inner edge is bleached to white.
+// to HEAT_POWER. Per-channel tone mapping softens the palette in bright areas,
+// so the gas near the inner edge trends towards white.
 const float HEAT_POWER = 1.0;
 const vec3 WHITE_HOT_COLOR = vec3(1.00, 0.95, 0.86);
 const vec3 GOLD_COLOR = vec3(1.00, 0.74, 0.42);
@@ -119,18 +110,6 @@ const float STREAK_RADIAL_CELLS = 24.0;
 const float FINE_STREAK_CELLS = 11.0;
 const float FINE_STREAK_RADIAL_CELLS = 55.0;
 const float INNER_TURN_SECONDS = 12.0;
-// Rings laid out by the radius alone are perfect circles, which read as the
-// growth rings of an onion. The weave is one more layer of the same rings,
-// WEAVE_CELLS by WEAVE_RADIAL_CELLS, that shifts the radius at which the two
-// finer layers are read by up to WEAVE_DEPTH (in log radius) either way, so
-// their filaments drift in and out as they go round, cross and merge.
-const float WEAVE_CELLS = 9.0;
-const float WEAVE_RADIAL_CELLS = 5.0;
-const float WEAVE_DEPTH = 0.07;
-// How much hotter than its surroundings a dense filament is painted, and how
-// much cooler the gap between two: the heat that picks the colour is scaled
-// by 1 + STREAK_HEAT * (density - 1). Zero colours the disk by radius alone.
-const float STREAK_HEAT = 0.4;
 // Contrast of each layer at the inner edge and at the outer edge. The inner
 // gas is streaked finely enough that the filaments show on the front face
 // of the disk; further out they stand apart, and at the edge the gaps
@@ -188,14 +167,6 @@ const float DISK_GLOW_OPENING = 0.8;
 // How much haze and disk glow is kept in the part of the shadow not covered by
 // the disk. Smaller leaves the shadow blacker.
 const float GLOW_IN_SHADOW = 0.15;
-// Bloom of the arches over and under the shadow: brightness, and the distance
-// from the centre (shadow radii) at which it peaks, which is where the arches
-// are brightest. It falls off steeply towards the shadow, so the gap between
-// the photon ring and the arches stays dark, and gently outwards.
-const float BLOOM_BRIGHTNESS = 0.14;
-const float BLOOM_RADIUS = 1.45;
-const float BLOOM_INNER_FALLOFF = 9.0;
-const float BLOOM_OUTER_FALLOFF = 1.6;
 
 // ============================================================================
 // Fixed values, normally no need to change
@@ -276,12 +247,9 @@ vec4 diskImage(vec2 p, vec2 polar, float radiusPixel, float incidence) {
     float turns = atan(p.y, p.x) / TAU + viewedFrameTurns();
     float logRadius = log(r / DISK_INNER_RADIUS);
     float outward = smoothstep(0.0, 1.0, logRadius / log(BODY_FADE_END / DISK_INNER_RADIUS));
-    // The weave fades in from the inner edge, which stays a clean circle.
-    float weave = filaments(turns, logRadius, WEAVE_CELLS, WEAVE_RADIAL_CELLS, polar, 47u);
-    float woven = max(logRadius + WEAVE_DEPTH * 2.0 * (weave - 0.5) * smoothstep(0.0, 0.1, logRadius), 0.0);
     float coarse = filaments(turns, logRadius, COARSE_STREAK_CELLS, COARSE_STREAK_RADIAL_CELLS, polar, 59u);
-    float medium = filaments(turns, woven, STREAK_CELLS, STREAK_RADIAL_CELLS, polar, 71u);
-    float fine = filaments(turns, woven, FINE_STREAK_CELLS, FINE_STREAK_RADIAL_CELLS, polar, 83u);
+    float medium = filaments(turns, logRadius, STREAK_CELLS, STREAK_RADIAL_CELLS, polar, 71u);
+    float fine = filaments(turns, logRadius, FINE_STREAK_CELLS, FINE_STREAK_RADIAL_CELLS, polar, 83u);
     float density = max(1.0
             + 2.0 * mix(COARSE_STREAK_CONTRAST_INNER, COARSE_STREAK_CONTRAST_OUTER, outward) * (coarse - 0.5)
             + 2.0 * mix(STREAK_CONTRAST_INNER, STREAK_CONTRAST_OUTER, outward) * (medium - 0.5)
@@ -307,8 +275,7 @@ vec4 diskImage(vec2 p, vec2 polar, float radiusPixel, float incidence) {
     float filled = 1.0 - exp(-opticalDepth);
 
     float brightness = DISK_BRIGHTNESS * pow(closeness, DISK_BRIGHTNESS_POWER) * density * innerRise;
-    float heat = pow(closeness, HEAT_POWER) * (1.0 + STREAK_HEAT * (density - 1.0));
-    vec3 light = diskPalette(heat) * brightness * body * filled;
+    vec3 light = diskPalette(pow(closeness, HEAT_POWER)) * brightness * body * filled;
     float opacity = body * mix(DISK_OPACITY_OUTER, DISK_OPACITY_INNER, sqrt(closeness)) * filled
             * (0.3 + 0.7 * innerRise);
     return vec4(light, opacity);
@@ -364,10 +331,9 @@ vec4 realBlackHole(vec2 q, bool traced) {
     vec3 emission = primary.rgb + (1.0 - primary.a) * (secondary.rgb + (1.0 - secondary.a) * ringLight);
     float occlusion = 1.0 - (1.0 - primary.a) * (1.0 - secondary.a) * (1.0 - shadow);
 
-    // Analytic glow in place of a bloom pass: a bright rim round the shadow, a
-    // wide haze, a glow over the disk that opens up with it and the bloom of
-    // the arches. Little of it reaches the part of the shadow left uncovered
-    // by the disk, so that it stays black.
+    // Analytic glow in place of a bloom pass: a bright rim round the shadow,
+    // wide haze and a glow over the disk that opens up with it. Little of this
+    // glow reaches the shadow left uncovered by the disk, keeping it black.
     float edge = abs(impact - 1.0);
     float halo = HALO_BRIGHTNESS * exp(-edge * HALO_FALLOFF) + HALO_WIDE_BRIGHTNESS * exp(-edge * HALO_WIDE_FALLOFF);
     float spill = SHADOW_SPILL_BRIGHTNESS * exp(-max(1.0 - impact, 0.0) * SHADOW_SPILL_FALLOFF);
@@ -375,27 +341,16 @@ vec4 realBlackHole(vec2 q, bool traced) {
     float opening = abs(uViewDirection.y) * DISK_OUTER_RADIUS / CRITICAL_IMPACT;
     vec2 wing = q / vec2(DISK_GLOW_LENGTH, DISK_GLOW_HEIGHT + DISK_GLOW_OPENING * opening);
     float diskGlow = DISK_GLOW_BRIGHTNESS * exp(-dot(wing, wing));
-    float bloomOffset = impact - BLOOM_RADIUS;
-    float bloom = BLOOM_BRIGHTNESS * exp(-(bloomOffset > 0.0 ? bloomOffset * BLOOM_OUTER_FALLOFF
-            : -bloomOffset * BLOOM_INNER_FALLOFF));
     float bareShadow = shadow * (1.0 - primary.a);
-    emission += GLOW_COLOR * (mix(halo, spill, bareShadow)
-            + (haze + diskGlow + bloom) * mix(1.0, GLOW_IN_SHADOW, bareShadow));
+    emission += GLOW_COLOR * (mix(halo, spill, bareShadow) + (haze + diskGlow) * mix(1.0, GLOW_IN_SHADOW, bareShadow));
     return vec4(emission, occlusion);
 }
 
-// Tone maps the light of the black hole, since the vanilla framebuffer cannot
-// hold HDR values, and dithers it to break up 8-bit banding in the soft glow.
-// The curve is applied to the brightest channel and the other two are scaled
-// with it, which keeps the hue; applied to each channel on its own it would
-// push every bright colour towards white. Only the very brightest light is
-// blended towards that per-channel result, so it still burns out to white.
+// Tone maps each channel of the black hole's light because the vanilla
+// framebuffer cannot hold HDR values, then dithers the result to break up
+// 8-bit banding in the soft glow.
 vec3 toneMap(vec3 emission) {
-    vec3 light = emission * EXPOSURE;
-    float peak = max(light.r, max(light.g, light.b));
-    vec3 tinted = light * ((1.0 - exp(-peak)) / max(peak, 1.0e-4));
-    vec3 bleached = 1.0 - exp(-light);
-    vec3 color = mix(tinted, bleached, HIGHLIGHT_BLEACH * smoothstep(BLEACH_START, BLEACH_END, peak));
+    vec3 color = 1.0 - exp(-emission * EXPOSURE);
     uvec2 fragCell = uvec2(gl_FragCoord.xy);
     float dither = float(hashUint(fragCell.x ^ hashUint(fragCell.y)) >> 8u) * (1.0 / 16777216.0) - 0.5;
     return max(color + dither / 255.0, 0.0);

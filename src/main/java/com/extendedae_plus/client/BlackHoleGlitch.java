@@ -87,7 +87,7 @@ final class BlackHoleGlitch {
     static State at(float time, int moonPhase, boolean hasPixelShader, boolean hasSmoothShader) {
         boolean alternateStyles = hasSmoothShader && ModConfigs.BLACK_HOLE_MOON_PHASE_STYLES.get();
         if (!hasPixelShader) {
-            return hasSmoothShader ? State.SMOOTH : null;
+            return alternateStyles ? State.SMOOTH : null;
         }
         State state = patternAt(time, alternateStyles);
         if (!alternateStyles || (moonPhase & 1) == 0) {
