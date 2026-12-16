@@ -20,6 +20,7 @@ import javax.annotation.Nullable;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.ObjLongConsumer;
 
 public class InfinityDataStorage {
@@ -107,11 +108,18 @@ public class InfinityDataStorage {
     }
 
     public void addAvailableStacks(KeyCounter out) {
+        addAvailableStacks(out, Set.of());
+    }
+
+    void addAvailableStacks(KeyCounter out, Set<AEKey> excludedKeys) {
         // 即使计数器为空，盘内不同模糊键也可能共用索引项。仅在总量可由 long 表示时直接累加。
         boolean canAddDirectly = this.bigItemCount == null && out.isEmpty();
         for (var entry : Object2LongMaps.fastIterable(this.longAmounts)) {
             AEKey key = entry.getKey();
             long amount = entry.getLongValue();
+            if (excludedKeys.contains(key)) {
+                continue;
+            }
             if (canAddDirectly) {
                 out.add(key, amount);
                 continue;
@@ -125,6 +133,9 @@ public class InfinityDataStorage {
 
         for (var entry : Object2ObjectMaps.fastIterable(this.bigAmounts)) {
             AEKey key = entry.getKey();
+            if (excludedKeys.contains(key)) {
+                continue;
+            }
             long existing = out.get(key);
             if (existing < 0) {
                 BigInteger sum = entry.getValue().add(BigInteger.valueOf(existing));

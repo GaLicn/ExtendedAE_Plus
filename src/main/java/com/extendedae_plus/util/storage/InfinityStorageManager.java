@@ -1,21 +1,27 @@
 package com.extendedae_plus.util.storage;
 
 import appeng.core.AELog;
+import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.neoforge.common.IOUtilities;
 
 import javax.annotation.Nullable;
+import org.slf4j.Logger;
+
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -30,12 +36,14 @@ import java.util.UUID;
  * 原始版权归 Technici4n 所有。<p>
  */
 public class InfinityStorageManager extends SavedData {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final Factory<InfinityStorageManager> FACTORY = new Factory<>(InfinityStorageManager::new, InfinityStorageManager::readFileData);
     private final Object2ObjectMap<UUID, Cell> cells = new Object2ObjectOpenHashMap<>();
     private final ListTag malformed = new ListTag();
     private long storageRevision;
     private boolean closed;
     private boolean savingFile;
+    @Nullable private FileWrite latestWrite;
     private WeakReference<HolderLookup.Provider> registries;
 
     public static InfinityStorageManager readNbt(CompoundTag nbt, HolderLookup.Provider registries) {
@@ -73,15 +81,46 @@ public class InfinityStorageManager extends SavedData {
     }
 
     @Override
+    public boolean isDirty() {
+        return !closed && (super.isDirty() || latestWrite != null && latestWrite.result != WriteResult.SAVED);
+    }
+
+    @Override
     public void save(File file, HolderLookup.Provider registries) {
-        if (!isDirty() || closed) {
+        if (closed || !super.isDirty() && (latestWrite == null || latestWrite.result != WriteResult.FAILED)) {
             return;
         }
+        var root = new CompoundTag();
         savingFile = true;
         try {
-            super.save(file, registries);
+            root.put("data", save(new CompoundTag(), registries));
+            NbtUtils.addCurrentDataVersion(root);
         } finally {
             savingFile = false;
+        }
+
+        // 异步任务只更新各自的写入结果，较早的任务无法清除较新快照或后续变更的待保存状态。
+        var write = new FileWrite();
+        IOUtilities.withIOWorker(() -> write.save(file, root));
+        latestWrite = write;
+        setDirty(false);
+    }
+
+    private enum WriteResult {
+        PENDING, SAVED, FAILED
+    }
+
+    private static final class FileWrite {
+        private volatile WriteResult result = WriteResult.PENDING;
+
+        void save(File file, CompoundTag root) {
+            try {
+                IOUtilities.writeNbtCompressed(root, file.toPath().toAbsolutePath());
+                result = WriteResult.SAVED;
+            } catch (IOException failure) {
+                result = WriteResult.FAILED;
+                LOGGER.error("Failed to save Devourer storage to {}", file, failure);
+            }
         }
     }
 

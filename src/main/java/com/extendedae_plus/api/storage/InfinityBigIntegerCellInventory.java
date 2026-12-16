@@ -42,7 +42,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     private final InfinityBigIntegerCellItem cell;
     // 磁盘本身
     private final ItemStack self;
-    // UUID 在库存对象生命周期内不变，避免高频存取时复制 CustomData 的 NBT
+    // 仅在存储修订号变化时重新读取 UUID，避免在库存读写时反复复制自定义数据。
     @Nullable
     private UUID cellUuid;
     private boolean invalidCellUuid;
@@ -118,9 +118,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         }
         long storageRevision = this.storageManager.getStorageRevision();
         if (this.cachedStorageRevision != storageRevision) {
-            if (this.cellUuid == null) {
-                this.cellUuid = this.readUUIDFromStack();
-            }
+            this.cellUuid = this.readUUIDFromStack();
             this.cachedCellStorage = this.cellUuid == null ? null : this.storageManager.getCell(this.cellUuid);
             this.cachedStorageRevision = storageRevision;
         }
@@ -227,6 +225,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private UUID readUUIDFromStack() {
+        this.invalidCellUuid = false;
         CustomData data = this.self.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
         if (data.isEmpty()) {
             return null;
@@ -241,6 +240,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     }
 
     public UUID getUUID() {
+        this.getExistingCellStorage();
         return this.cellUuid;
     }
 
