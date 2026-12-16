@@ -23,9 +23,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
-/** 维护一次实际挂载顺序对应的网络库存。每次挂载均独立计量，包括指向同一后端的多个挂载。 */
+/** 按实际挂载顺序维护网络库存，同一吞噬盘后端的可见资源只计入一次。 */
 public final class InfinityNetworkListing {
     private static final int REBUILD_INTERVAL = 200;
     private static final ThreadLocal<KeyCounter> LISTING_OUTPUT = new ThreadLocal<>();
@@ -34,6 +35,7 @@ public final class InfinityNetworkListing {
     private final Snapshot prefix = new Snapshot();
     private final Set<Object> retainedIndexes = new ReferenceOpenHashSet<>();
     private final KeyCounter scratch = new KeyCounter();
+    private final SharedCellListings sharedCells = new SharedCellListings();
     private final Changes changes;
     private final Set<AEKey> listedZeros = new ObjectOpenHashSet<>();
     private boolean firstPublication = true;
@@ -77,6 +79,25 @@ public final class InfinityNetworkListing {
         return false;
     }
 
+    @Nullable
+    public static InfinityBigIntegerCellInventory getCellInventory(MEStorage storage) {
+        return Mount.exactCell(Mount.delegate(storage));
+    }
+
+    public static void listAvailableStacks(Collection<List<MEStorage>> priorities, KeyCounter output) {
+        var sharedCells = new SharedCellListings();
+        for (var group : priorities) {
+            for (var storage : group) {
+                sharedCells.track(getCellInventory(storage));
+            }
+        }
+        for (var group : priorities) {
+            for (var storage : group) {
+                sharedCells.list(storage, getCellInventory(storage), output);
+            }
+        }
+    }
+
     public static InfinityNetworkListing create(Collection<List<MEStorage>> priorities) {
         var mounts = new ArrayList<Mount>();
         int orderedPrefixSize = 0;
@@ -108,6 +129,14 @@ public final class InfinityNetworkListing {
     }
 
     public void collect(KeyCounter published, Object2LongMap<AEKey> previous) {
+        sharedCells.clear();
+        for (var mount : mounts) {
+            sharedCells.track(mount.cell);
+        }
+        if (sharedCells.hasDuplicates()) {
+            collectFull(published);
+            return;
+        }
         if (orderedPrefixSize != 0) {
             collectMixed(published, previous);
             return;
@@ -199,7 +228,7 @@ public final class InfinityNetworkListing {
         fullListing = true;
         published.clear();
         for (var mount : mounts) {
-            mount.storage.getAvailableStacks(published);
+            sharedCells.list(mount.storage, mount.cell, published);
         }
     }
 
@@ -374,7 +403,7 @@ public final class InfinityNetworkListing {
         changes.deltas.clear();
     }
 
-    private static void publishFull(KeyCounter published, Object2LongMap<AEKey> previous,
+    public static void publishFull(KeyCounter published, Object2LongMap<AEKey> previous,
                                     Object2LongMap<AEKey> notifications) {
         published.removeEmptySubmaps();
         if (!previous.containsValue(0L) && matches(published, previous)) {
@@ -452,6 +481,58 @@ public final class InfinityNetworkListing {
         }
     }
 
+    private static final class SharedCellListings {
+        private final Set<InfinityDataStorage> seen = new ReferenceOpenHashSet<>();
+        private final Map<InfinityDataStorage, SharedCell> duplicates = new Reference2ObjectOpenHashMap<>();
+
+        void clear() {
+            seen.clear();
+            duplicates.clear();
+        }
+
+        void track(@Nullable InfinityBigIntegerCellInventory cell) {
+            if (cell != null && cell.getListingIdentity() instanceof InfinityDataStorage backend && !seen.add(backend)) {
+                duplicates.computeIfAbsent(backend, key -> new SharedCell());
+            }
+        }
+
+        boolean hasDuplicates() {
+            return !duplicates.isEmpty();
+        }
+
+        void list(MEStorage storage, @Nullable InfinityBigIntegerCellInventory cell, KeyCounter output) {
+            if (duplicates.isEmpty() || cell == null || !(cell.getListingIdentity() instanceof InfinityDataStorage backend)) {
+                storage.getAvailableStacks(output);
+                return;
+            }
+            var shared = duplicates.get(backend);
+            if (shared == null) {
+                storage.getAvailableStacks(output);
+            } else if (!shared.fullyListed) {
+                if (Mount.isUnfiltered(storage)) {
+                    if (shared.keys.isEmpty()) {
+                        storage.getAvailableStacks(output);
+                    } else {
+                        backend.addAvailableStacks(output, shared.keys);
+                    }
+                    shared.fullyListed = true;
+                } else {
+                    // 各过滤视图依次贡献此前未计入的可见资源，保留挂载顺序及饱和加法。
+                    for (var entry : storage.getAvailableStacks()) {
+                        if (shared.keys.add(entry.getKey())) {
+                            output.add(entry.getKey(), entry.getLongValue());
+                        }
+                    }
+                }
+            }
+        }
+
+        private static final class SharedCell {
+            private final Set<AEKey> keys = new ObjectOpenHashSet<>();
+            private boolean fullyListed;
+        }
+    }
+
     private static final class Mount {
         final MEStorage storage;
         @Nullable final InfinityBigIntegerCellInventory cell;
@@ -483,6 +564,10 @@ public final class InfinityNetworkListing {
         }
 
         boolean unfiltered() {
+            return isUnfiltered(storage);
+        }
+
+        static boolean isUnfiltered(MEStorage storage) {
             if (storage instanceof InfinityCellView view) {
                 return view.eap$hasUnfilteredCellListing();
             }

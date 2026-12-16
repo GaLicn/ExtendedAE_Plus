@@ -118,9 +118,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         }
         long storageRevision = this.storageManager.getStorageRevision();
         if (this.cachedStorageRevision != storageRevision) {
-            if (this.cellUuid == null) {
-                this.cellUuid = this.readUUIDFromStack();
-            }
+            this.cellUuid = this.readUUIDFromStack();
             this.cachedCellStorage = this.cellUuid == null ? null : this.storageManager.getCell(this.cellUuid);
             this.cachedStorageRevision = storageRevision;
         }
@@ -224,6 +222,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private UUID readUUIDFromStack() {
+        this.invalidCellUuid = false;
         CompoundTag tag = this.self.getTag();
         if (tag == null) {
             return null;
@@ -236,11 +235,12 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     }
 
     public UUID getUUID() {
+        this.getExistingCellStorage();
         return this.cellUuid;
     }
 
     public boolean hasUUID() {
-        return this.cellUuid != null;
+        return this.getUUID() != null;
     }
 
     /** Compatibility accessor retained for existing integrations. */

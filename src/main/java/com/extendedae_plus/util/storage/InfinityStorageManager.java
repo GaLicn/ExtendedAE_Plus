@@ -1,11 +1,14 @@
 package com.extendedae_plus.util.storage;
 
 import appeng.core.AELog;
+import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -15,11 +18,16 @@ import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import org.slf4j.Logger;
+
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Set;
@@ -27,6 +35,7 @@ import java.util.UUID;
 
 /** Persistent storage manager for all infinity disks in the current world. */
 public class InfinityStorageManager extends SavedData {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private final Object2ObjectMap<UUID, Cell> cells = new Object2ObjectOpenHashMap<>();
     private final ListTag malformed = new ListTag();
     private long storageRevision;
@@ -73,7 +82,21 @@ public class InfinityStorageManager extends SavedData {
         }
         savingFile = true;
         try {
-            super.save(file);
+            var root = new CompoundTag();
+            root.put("data", save(new CompoundTag()));
+            NbtUtils.addCurrentDataVersion(root);
+
+            var target = file.toPath();
+            var staging = target.resolveSibling(target.getFileName() + ".tmp");
+            NbtIo.writeCompressed(root, staging.toFile());
+            try {
+                Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(staging, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            setDirty(false);
+        } catch (IOException failure) {
+            LOGGER.error("Failed to save Devourer storage to {}", file, failure);
         } finally {
             savingFile = false;
         }
