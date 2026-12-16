@@ -15,6 +15,7 @@ import appeng.api.storage.StorageCells;
 import appeng.core.definitions.AEItems;
 import appeng.me.service.StorageService;
 import appeng.me.storage.DriveWatcher;
+import appeng.util.prioritylist.IPartitionList;
 import com.extendedae_plus.api.storage.InfinityBigIntegerCellInventory;
 import com.extendedae_plus.api.storage.InfinityCellView;
 import com.extendedae_plus.api.storage.FuzzyVariantIndex;
@@ -58,6 +59,118 @@ public final class InfinityListingGameTests {
     private static final AEKey STONE = AEItemKey.of(Items.STONE);
     private static final AEKey DIRT = AEItemKey.of(Items.DIRT);
     private static final IActionSource SOURCE = IActionSource.empty();
+
+    @GameTest(template = "machine_batch_test")
+    public static void failedSaveRemainsPendingAndRetries(GameTestHelper helper) throws IOException {
+        var level = helper.getLevel();
+        var parent = Files.createTempDirectory("eap-devourer-retry-");
+        var directory = Files.createDirectory(parent.resolve("data"));
+        var storage = new DimensionDataStorage(directory.toFile(), level.getServer().getFixerUpper());
+        var manager = Objects.requireNonNull(InfinityStorageManager.open(storage, directory));
+        var uuid = UUID.randomUUID();
+        manager.getOrCreateCell(uuid).insert(STONE, 7);
+
+        Files.move(directory, parent.resolve("unavailable"));
+        storage.save();
+        helper.assertTrue(manager.isDirty(), "a failed write must remain pending");
+
+        Files.createDirectory(directory);
+        storage.save();
+        helper.assertTrue(!manager.isDirty(), "the retry must clear the pending state");
+        var fresh = new DimensionDataStorage(directory.toFile(), level.getServer().getFixerUpper());
+        var loaded = Objects.requireNonNull(InfinityStorageManager.open(fresh, directory));
+        equal(loaded.getCell(uuid).getItemCount(), BigInteger.valueOf(7), "retry without changing inventory");
+        loaded.close();
+        manager.close();
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void repeatedUuidContributesOnceAcrossFilteredMounts(GameTestHelper helper) {
+        var stack = ModItems.INFINITY_BIGINTEGER_CELL.get().getDefaultInstance();
+        var cell = (InfinityBigIntegerCellInventory) Objects.requireNonNull(StorageCells.getCellInventory(stack, null));
+        equal(cell.insert(STONE, 64, Actionable.MODULATE, SOURCE), 64L, "stock stone");
+        equal(cell.insert(DIRT, 8, Actionable.MODULATE, SOURCE), 8L, "stock dirt");
+        var copy = Objects.requireNonNull(StorageCells.getCellInventory(stack.copy(), null));
+        var first = new DriveWatcher(cell, () -> {});
+        var second = new DriveWatcher(copy, () -> {});
+        var dirtOnly = IPartitionList.builder();
+        dirtOnly.add(DIRT);
+        first.setPartitionList(dirtOnly.build());
+        first.setExtractFiltering(true, true);
+
+        var service = new StorageService();
+        IStorageProvider primary = mounts -> mounts.mount(first, 10);
+        IStorageProvider duplicate = mounts -> mounts.mount(second, 0);
+        service.addGlobalStorageProvider(primary);
+        service.addGlobalStorageProvider(duplicate);
+        var inventory = service.getInventory();
+        equal(readAfterTick(service, STONE), 64L, "cached stone from the other view");
+        equal(service.getCachedInventory().get(DIRT), 8L, "cached dirt shared by both views");
+        equal(inventory.getAvailableStacks().get(DIRT), 8L, "direct dirt listing");
+        equal(inventory.extract(STONE, 128, Actionable.SIMULATE, SOURCE), 64L, "simulation falls through a rejecting view");
+        equal(inventory.extract(DIRT, 16, Actionable.SIMULATE, SOURCE), 8L, "simulation counts shared stock once");
+
+        service.removeGlobalStorageProvider(duplicate);
+        IStorageProvider later = mounts -> mounts.mount(second, 20);
+        service.addGlobalStorageProvider(later);
+        equal(readAfterTick(service, STONE), 64L, "cached stone when the filtered view lists first");
+        equal(service.getCachedInventory().get(DIRT), 8L, "cached union when the filtered view lists first");
+        equal(inventory.getAvailableStacks().get(DIRT), 8L, "direct union when the filtered view lists first");
+
+        service.removeGlobalStorageProvider(primary);
+        equal(readAfterTick(service, DIRT), 8L, "the remaining mount still lists the shared stock");
+        equal(inventory.extract(STONE, 128, Actionable.MODULATE, SOURCE), 64L, "actual extraction conserves stock");
+        equal(inventory.extract(DIRT, 16, Actionable.MODULATE, SOURCE), 8L, "drain the remaining stock");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void existingInventoryFollowsRefilledStack(GameTestHelper helper) {
+        var stack = ModItems.INFINITY_BIGINTEGER_CELL.get().getDefaultInstance();
+        var first = (InfinityBigIntegerCellInventory) Objects.requireNonNull(StorageCells.getCellInventory(stack, null));
+        equal(first.insert(STONE, 7, Actionable.MODULATE, SOURCE), 7L, "initial stock");
+        var second = (InfinityBigIntegerCellInventory) Objects.requireNonNull(StorageCells.getCellInventory(stack, null));
+        var previousUuid = first.getUUID();
+        equal(second.getAvailableStacks().get(STONE), 7L, "both handles see the initial backend");
+        equal(first.extract(STONE, 7, Actionable.MODULATE, SOURCE), 7L, "empty the stack through the first handle");
+        helper.assertTrue(second.getUUID() == null, "the old handle sees the UUID removal");
+        equal(second.insert(STONE, 9, Actionable.MODULATE, SOURCE), 9L, "refill through the old handle");
+        helper.assertTrue(!previousUuid.equals(first.getUUID()), "the first handle follows the replacement UUID");
+        equal(first.getUUID(), second.getUUID(), "both handles bind to the replacement backend");
+        equal(first.getAvailableStacks().get(STONE), 9L, "the first handle reads the new stock");
+        equal(first.insert(STONE, 1, Actionable.SIMULATE, SOURCE), 1L, "the first handle can still insert");
+        equal(first.extract(STONE, 9, Actionable.MODULATE, SOURCE), 9L, "drain the test stock");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void pendingWatchersSurviveRemovalOfLastDevourer(GameTestHelper helper) {
+        try (var grid = new ProbeGrid(helper)) {
+            var ordinary = new DriveWatcher(Objects.requireNonNull(StorageCells.getCellInventory(AEItems.ITEM_CELL_1K.stack(), null)), () -> {});
+            grid.service.addGlobalStorageProvider(mounts -> mounts.mount(ordinary, 0));
+            equal(ordinary.insert(STONE, 5, Actionable.MODULATE, SOURCE), 5L, "stock stone");
+            equal(ordinary.insert(DIRT, 3, Actionable.MODULATE, SOURCE), 3L, "stock dirt");
+
+            grid.onChange = (key, amount) -> {
+                if (grid.events.size() == 1) {
+                    grid.includeDisk = false;
+                    grid.service.refreshNodeStorageProvider(grid.node.getNode());
+                    var other = key.equals(STONE) ? DIRT : STONE;
+                    long expected = other.equals(STONE) ? 7L : 5L;
+                    equal(ordinary.insert(other, 2, Actionable.MODULATE, SOURCE), 2L, "change the pending key");
+                    grid.service.invalidateCache();
+                    equal(grid.service.getCachedInventory().get(other), expected, "nested refresh publishes the latest amount");
+                }
+            };
+            readAfterTick(grid.service, STONE);
+            equal(grid.events.size(), 2, "both watchers are notified once");
+            boolean stoneFirst = grid.events.get(0).key().equals(STONE);
+            equal(grid.amountsFor(STONE), List.of(stoneFirst ? 5L : 7L), "stone notification");
+            equal(grid.amountsFor(DIRT), List.of(stoneFirst ? 5L : 3L), "dirt notification");
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "machine_batch_test")
     public static void damagedSaveEntriesDoNotDiscardValidStock(GameTestHelper helper) {
@@ -457,7 +570,7 @@ public final class InfinityListingGameTests {
         equal(disk.enumerations, 2, "repeated writes do not evict history");
         IStorageProvider duplicate = mounts -> mounts.mount(disk, -10);
         service.addGlobalStorageProvider(duplicate);
-        equal(readAfterTick(service, STONE), 4118L, "duplicate mounts contribute separately");
+        equal(readAfterTick(service, STONE), 2059L, "duplicate mounts share one backend");
         service.removeGlobalStorageProvider(duplicate);
         equal(readAfterTick(service, STONE), 0L, "unmount removes matching delegate instances");
         service.refreshGlobalStorageProvider(primary);
@@ -1289,6 +1402,7 @@ public final class InfinityListingGameTests {
         private final List<Change> events = new ArrayList<>();
         private ObjLongConsumer<AEKey> onChange = (key, amount) -> {};
         private IStorageProvider opaque;
+        private boolean includeDisk = true;
 
         ProbeGrid(GameTestHelper helper) {
             this.helper = helper;
@@ -1299,7 +1413,11 @@ public final class InfinityListingGameTests {
             disk = new DriveWatcher(Objects.requireNonNull(cell), () -> {});
             node = GridHelper.createManagedNode(this, (owner, gridNode) -> {});
             node.addService(IStorageWatcherNode.class, this);
-            node.addService(IStorageProvider.class, mounts -> mounts.mount(disk, 0));
+            node.addService(IStorageProvider.class, mounts -> {
+                if (includeDisk) {
+                    mounts.mount(disk, 0);
+                }
+            });
             node.create(helper.getLevel(), null);
             service = (StorageService) Objects.requireNonNull(node.getGrid()).getStorageService();
             service.getCachedInventory();

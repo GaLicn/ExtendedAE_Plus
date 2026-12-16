@@ -16,6 +16,7 @@ import net.minecraft.nbt.ListTag;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.ObjLongConsumer;
 
 /** Runtime and persistent data for one infinity storage cell. */
@@ -106,12 +107,16 @@ public class InfinityDataStorage {
     }
 
     public void addAvailableStacks(KeyCounter out) {
+        addAvailableStacks(out, Set.of());
+    }
+
+    void addAvailableStacks(KeyCounter out, Set<AEKey> excludedKeys) {
         // 即使计数器为空，盘内不同模糊键也可能共用索引项。仅在总量可由 long 表示时直接累加。
         boolean canAddDirectly = this.bigItemCount == null && out.isEmpty();
         for (var entry : Object2LongMaps.fastIterable(this.longAmounts)) {
             AEKey key = entry.getKey();
             long amount = entry.getLongValue();
-            if (amount <= 0) {
+            if (amount <= 0 || excludedKeys.contains(key)) {
                 continue;
             }
             if (canAddDirectly) {
@@ -126,7 +131,7 @@ public class InfinityDataStorage {
         for (var entry : Object2ObjectMaps.fastIterable(this.bigAmounts)) {
             AEKey key = entry.getKey();
             BigInteger value = entry.getValue();
-            if (value == null || value.signum() <= 0) {
+            if (value == null || value.signum() <= 0 || excludedKeys.contains(key)) {
                 continue;
             }
             long existing = out.get(key);

@@ -5,6 +5,7 @@ import appeng.api.stacks.KeyCounter;
 import appeng.me.service.StorageService;
 import appeng.me.storage.NetworkStorage;
 import com.extendedae_plus.api.storage.InfinityCellNetwork;
+import com.extendedae_plus.util.storage.InfinityNetworkListing;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
@@ -35,7 +36,8 @@ public abstract class StorageServiceListingMixin {
     @Inject(method = "getCachedInventory", at = @At("HEAD"), cancellable = true)
     private void eap$preserveCollectingSnapshot(CallbackInfoReturnable<KeyCounter> cir) {
         var network = (InfinityCellNetwork) storage;
-        if (cachedStacksNeedUpdate && network.eap$isCollectingCellListing() && network.eap$hasInfinityCell()) {
+        if (cachedStacksNeedUpdate && network.eap$isCollectingCellListing()
+                && (network.eap$hasInfinityCell() || eap$hasPendingCellChanges())) {
             // 枚举回调读取当前挂载前缀，延后失效后的刷新以保留计数器及其模糊索引。
             cir.setReturnValue(cachedAvailableStacks);
         }
@@ -55,8 +57,8 @@ public abstract class StorageServiceListingMixin {
             original.call();
             return;
         }
-        if (!network.eap$hasInfinityCell()) {
-            eap$pendingCellChanges = null;
+        boolean hasInfinityCell = network.eap$hasInfinityCell();
+        if (!hasInfinityCell && !eap$hasPendingCellChanges()) {
             original.call();
             return;
         }
@@ -66,25 +68,37 @@ public abstract class StorageServiceListingMixin {
         }
         cachedStacksNeedUpdate = false;
         try {
-            var listing = network.eap$collectCellChanges(cachedAvailableStacks, cachedAvailableAmounts);
-            if (listing == null) {
-                original.call();
-                return;
-            }
             if (eap$pendingCellChanges == null) {
                 eap$pendingCellChanges = new Object2LongLinkedOpenHashMap<>();
             }
-            listing.publish(cachedAvailableStacks, cachedAvailableAmounts, eap$republishListing, eap$pendingCellChanges);
-            eap$republishListing = false;
-            if (listing.usesFullListing()) {
-                network.eap$invalidateCellListing();
+            if (hasInfinityCell) {
+                var listing = network.eap$collectCellChanges(cachedAvailableStacks, cachedAvailableAmounts);
+                if (listing == null) {
+                    original.call();
+                    return;
+                }
+                listing.publish(cachedAvailableStacks, cachedAvailableAmounts, eap$republishListing, eap$pendingCellChanges);
+                if (listing.usesFullListing()) {
+                    network.eap$invalidateCellListing();
+                }
+            } else {
+                // 最后一张吞噬盘卸载后，新的库存差量仍需与正在派发的通知合并。
+                cachedAvailableStacks.clear();
+                storage.getAvailableStacks(cachedAvailableStacks);
+                InfinityNetworkListing.publishFull(cachedAvailableStacks, cachedAvailableAmounts, eap$pendingCellChanges);
             }
+            eap$republishListing = false;
             eap$dispatchCellChanges();
         } catch (RuntimeException | Error failure) {
             network.eap$invalidateCellListing();
             cachedStacksNeedUpdate = true;
             throw failure;
         }
+    }
+
+    @Unique
+    private boolean eap$hasPendingCellChanges() {
+        return eap$dispatchingCellChanges || eap$pendingCellChanges != null && !eap$pendingCellChanges.isEmpty();
     }
 
     @Unique

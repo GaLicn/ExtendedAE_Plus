@@ -1,5 +1,7 @@
 package com.extendedae_plus.mixin.ae2.storage;
 
+import appeng.api.config.Actionable;
+import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.MEStorage;
@@ -8,7 +10,11 @@ import com.extendedae_plus.api.storage.InfinityCellNetwork;
 import com.extendedae_plus.util.storage.InfinityNetworkListing;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -21,6 +27,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 import java.util.NavigableMap;
+import java.util.Set;
 
 @Mixin(value = NetworkStorage.class, remap = false)
 public abstract class NetworkStorageListingMixin implements InfinityCellNetwork {
@@ -48,16 +55,41 @@ public abstract class NetworkStorageListingMixin implements InfinityCellNetwork 
         }
         mountsInUse = true;
         try {
-            InfinityNetworkListing.withSaturation(output, () -> {
-                for (var group : priorityInventory.values()) {
-                    for (var mount : group) {
-                        mount.getAvailableStacks(output);
-                    }
-                }
-            });
+            InfinityNetworkListing.withSaturation(output,
+                    () -> InfinityNetworkListing.listAvailableStacks(priorityInventory.values(), output));
         } finally {
             mountsInUse = false;
         }
+    }
+
+    @WrapOperation(method = "extract", at = @At(value = "INVOKE",
+            target = "Lappeng/api/storage/MEStorage;extract(Lappeng/api/stacks/AEKey;JLappeng/api/config/Actionable;Lappeng/api/networking/security/IActionSource;)J"))
+    private long eap$simulateSharedCellOnce(MEStorage mount, AEKey key, long amount, Actionable mode,
+                                           IActionSource source, Operation<Long> original,
+                                           @Share("eap$simulatedCells") LocalRef<Set<Object>> simulatedCells) {
+        if (mode != Actionable.SIMULATE) {
+            return original.call(mount, key, amount, mode, source);
+        }
+        var cell = InfinityNetworkListing.getCellInventory(mount);
+        if (cell == null) {
+            return original.call(mount, key, amount, mode, source);
+        }
+
+        Object backend = cell.getListingIdentity();
+        var seen = simulatedCells.get();
+        if (seen != null && seen.contains(backend)) {
+            return 0;
+        }
+        long extracted = original.call(mount, key, amount, mode, source);
+        // 过滤视图拒绝提取时，同一后端的其他挂载仍可参与模拟。
+        if (extracted > 0) {
+            if (seen == null) {
+                seen = new ReferenceOpenHashSet<>();
+                simulatedCells.set(seen);
+            }
+            seen.add(backend);
+        }
+        return extracted;
     }
 
     @Override
