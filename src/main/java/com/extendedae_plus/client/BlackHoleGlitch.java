@@ -1,13 +1,15 @@
 package com.extendedae_plus.client;
 
+import com.extendedae_plus.config.ModConfigs;
 import net.minecraft.client.renderer.ShaderInstance;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 像素风格黑洞的故障时间表。
  *
- * <p>故障期间会呈现画面撕裂效果；部分故障会分阶段切换为原版平滑黑洞，并在保持一段时间后恢复
- * 当前月相对应的主样式。样式替换按故障进度逐条带进行，条带与撕裂的计算见 black_hole_glitch.glsl。
- * 故障仅改变显示样式，不改变天空黑洞的位置。</p>
+ * <p>默认故障仅使像素画面发生条带错位。启用客户端月相样式后，部分故障会分阶段切换为真实黑洞，
+ * 并在保持一段时间后恢复当前月相对应的主样式。样式替换按故障进度逐条带进行，条带与撕裂的计算见
+ * black_hole_glitch.glsl。故障仅改变显示样式，不改变天空黑洞的位置。</p>
  *
  * <p>时间表仅依赖着色器时间，因此可按帧直接计算，无需保存状态。渲染器据此跳过当前帧不可见的样式。</p>
  */
@@ -20,8 +22,8 @@ final class BlackHoleGlitch {
     private static final float CHANCE = 0.5F;
     // 单次故障的时长。
     private static final float BURST_SECONDS = 0.4F;
-    // 故障中切换到原版平滑黑洞的比例。平滑黑洞保持 SMOOTH_SECONDS 秒后，再由一次故障切回像素
-    // 黑洞；一进一出两次故障与其间的保持时间都落在同一个窗口内，故三者之和不得超过 WINDOW_SECONDS。
+    // 故障中切换至真实黑洞的概率。真实黑洞保持 SMOOTH_SECONDS 秒后，再由一次故障切回像素黑洞；
+    // 两次切换故障与中间保持时间均位于同一窗口内，因此总时长不得超过 WINDOW_SECONDS。
     private static final float SWITCH_CHANCE = 0.5F;
     private static final float SMOOTH_SECONDS = 4.0F;
 
@@ -32,10 +34,11 @@ final class BlackHoleGlitch {
      * 某一时刻的故障状态。
      *
      * @param bursting    是否正处于故障中
-     * @param smoothShare 显示原版平滑黑洞的条带比例：0 为全部像素黑洞，1 为全部平滑黑洞
+     * @param smoothShare 显示真实黑洞的条带比例：0 为全部像素黑洞，1 为全部真实黑洞
      */
     record State(boolean bursting, float smoothShare) {
         static final State PIXELATED = new State(false, 0.0F);
+        static final State PIXEL_GLITCH = new State(true, 0.0F);
         static final State SMOOTH = new State(false, 1.0F);
 
         /** 写入 black_hole_glitch.glsl 声明的 uniform；引入该文件的着色器每次绘制前都须调用。 */
@@ -47,21 +50,21 @@ final class BlackHoleGlitch {
         }
     }
 
-    static State at(float time) {
+    private static State patternAt(float time, boolean alternateStyles) {
         int window = (int) Math.floor(time / WINDOW_SECONDS);
         if (hash(window, 1, 223) >= CHANCE) {
             return State.PIXELATED;
         }
-        boolean switching = hash(window, 2, 239) < SWITCH_CHANCE;
+        boolean switching = alternateStyles && hash(window, 2, 239) < SWITCH_CHANCE;
         float length = span(switching);
         float since = sinceStart(time, window, switching);
         if (since < 0.0F || since > length) {
             return State.PIXELATED;
         }
         if (!switching) {
-            return new State(true, 0.0F);
+            return State.PIXEL_GLITCH;
         }
-        // 第一次故障中平滑黑洞逐条带接管，第二次故障中逐条带交还。
+        // 第一次故障中真实黑洞逐条带接管，第二次故障中逐条带交还。
         if (since < BURST_SECONDS) {
             return new State(true, since / BURST_SECONDS);
         }
@@ -72,14 +75,22 @@ final class BlackHoleGlitch {
     }
 
     /**
-     * 根据月相决定主样式；偶数月相以像素黑洞为主，奇数月相以真实黑洞为主。
+     * 根据客户端配置、月相及着色器可用性选择当前显示样式。
      *
      * @param time      着色器时间，单位为秒
      * @param moonPhase 当前月相编号，范围为 0 至 7
+     * @param hasPixelShader 像素着色器及其离屏通道是否可用
+     * @param hasSmoothShader 真实黑洞着色器是否可用
+     * @return 当前故障状态；没有可用样式时返回 null
      */
-    static State at(float time, int moonPhase) {
-        State state = at(time);
-        if ((moonPhase & 1) == 0) {
+    @Nullable
+    static State at(float time, int moonPhase, boolean hasPixelShader, boolean hasSmoothShader) {
+        boolean alternateStyles = hasSmoothShader && ModConfigs.BLACK_HOLE_MOON_PHASE_STYLES.get();
+        if (!hasPixelShader) {
+            return hasSmoothShader ? State.SMOOTH : null;
+        }
+        State state = patternAt(time, alternateStyles);
+        if (!alternateStyles || (moonPhase & 1) == 0) {
             return state;
         }
         return new State(state.bursting(), 1.0F - state.smoothShare());

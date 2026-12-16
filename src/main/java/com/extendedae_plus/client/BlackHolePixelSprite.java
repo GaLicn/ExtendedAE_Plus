@@ -74,6 +74,10 @@ final class BlackHolePixelSprite {
         finishShader = shaderInstance;
     }
 
+    static boolean shadersAvailable() {
+        return spriteShader != null && finishShader != null;
+    }
+
     /**
      * 绘制本帧的精灵并返回承载成品的目标；着色器或离屏资源不可用时返回 null。
      *

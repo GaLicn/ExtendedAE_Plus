@@ -30,16 +30,13 @@ public final class BlackHoleShaderReloadListener {
 
         // 平滑风格为单遍绘制。像素风格下故障会临时切换到平滑风格，故两种风格都需要它。
         register(event, "black_hole", DefaultVertexFormat.POSITION_TEX, BlackHoleSkyRenderer::setSmoothShader);
-        // 像素风格由三遍组成：原始精灵、杂点清理与描边、贴到天空的合成。所选风格见
-        // BlackHoleSkyRenderer.USE_PIXELATED_SHADER。
-        if (BlackHoleSkyRenderer.USE_PIXELATED_SHADER) {
-            register(event, "black_hole_pixelated", DefaultVertexFormat.POSITION_TEX,
-                    BlackHolePixelSprite::setSpriteShader);
-            register(event, "black_hole_pixelated_finish", DefaultVertexFormat.POSITION_TEX,
-                    BlackHolePixelSprite::setFinishShader);
-            register(event, "black_hole_pixelated_composite", DefaultVertexFormat.POSITION_TEX,
-                    BlackHoleSkyRenderer::setPixelatedShader);
-        }
+        // 像素风格由原始精灵、边缘修整与贴片合成三遍构成；月相样式和故障切换均依赖这些通道。
+        register(event, "black_hole_pixelated", DefaultVertexFormat.POSITION_TEX,
+                BlackHolePixelSprite::setSpriteShader);
+        register(event, "black_hole_pixelated_finish", DefaultVertexFormat.POSITION_TEX,
+                BlackHolePixelSprite::setFinishShader);
+        register(event, "black_hole_pixelated_composite", DefaultVertexFormat.POSITION_TEX,
+                BlackHoleSkyRenderer::setPixelatedShader);
 
         // 屏幕空间透镜通道。其顶点仅含裁剪空间位置，故使用 POSITION 格式；采样源在绘制时
         // 以自定义 sampler 名绑定，不能写进 JSON 的固定采样槽。

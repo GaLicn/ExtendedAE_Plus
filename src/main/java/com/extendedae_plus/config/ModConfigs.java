@@ -11,6 +11,7 @@ public final class ModConfigs {
     // Client 配置
     public static final ModConfigSpec CLIENT_SPEC;
     public static final ModConfigSpec.BooleanValue SHOW_ENCODER_PATTERN_PLAYER;
+    public static final ModConfigSpec.BooleanValue BLACK_HOLE_MOON_PHASE_STYLES;
     public static final ModConfigSpec.BooleanValue PATTERN_TERMINAL_SHOW_SLOTS_DEFAULT;
     public static final ModConfigSpec.BooleanValue PATTERN_TERMINAL_MERGE_EMPTY_SLOTS_DEFAULT;
     public static final ModConfigSpec.BooleanValue JEI_NETWORK_OVERLAY_ENABLED;
@@ -44,6 +45,12 @@ public final class ModConfigs {
                         "开启后将在样板 HoverText 上添加样板的编码玩家"
                 )
                 .define("showEncoderPatternPlayer", true);
+        BLACK_HOLE_MOON_PHASE_STYLES = clientBuilder
+                .comment(
+                        "是否按月相和故障在像素与真实黑洞间切换",
+                        "默认开启；关闭时保持像素风格，仅影响客户端显示"
+                )
+                .define("blackHoleMoonPhaseStyles", true);
         PATTERN_TERMINAL_SHOW_SLOTS_DEFAULT = clientBuilder
                 .comment(
                         "样板终端默认是否显示槽位",

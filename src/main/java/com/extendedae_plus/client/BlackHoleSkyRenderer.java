@@ -42,10 +42,6 @@ import java.util.function.Function;
 @EventBusSubscriber(modid = ExtendedAEPlus.MODID, value = Dist.CLIENT)
 public final class BlackHoleSkyRenderer {
 
-    // 黑洞的绘制风格：true 为像素风格（先绘制离屏像素精灵，再贴到天空），部分故障会临时切换到
-    // 原版平滑风格，见 BlackHoleGlitch；false 则始终为原版平滑风格。
-    static final boolean USE_PIXELATED_SHADER = true;
-
     // 黑洞初始位置在午夜（正北方向）的仰角。随星空转动，故黄昏自东北升起、黎明自西北落下。
     private static final float MIDNIGHT_ELEVATION_DEGREES = 50.0F;
     // 黑洞位置处于 LevelRenderer.renderSky 随时角转动的坐标系内；故障仅改变显示样式。
@@ -126,7 +122,7 @@ public final class BlackHoleSkyRenderer {
         ClientLevel level = minecraft.level;
         Camera camera = event.getCamera();
         if (level == null
-                || (USE_PIXELATED_SHADER ? pixelatedShader : smoothShader) == null
+                || (pixelatedShader == null && smoothShader == null)
                 || minecraft.player == null
                 || infinityCoreLocator == null
                 || !camera.isInitialized()
@@ -203,9 +199,11 @@ public final class BlackHoleSkyRenderer {
             return;
         }
         // 两种风格按条带比例混合；仅绘制当前帧占比大于零的样式，避免渲染不可见的黑洞。
-        BlackHoleGlitch.State glitch = USE_PIXELATED_SHADER
-                ? BlackHoleGlitch.at(time, moonPhase)
-                : BlackHoleGlitch.State.SMOOTH;
+        BlackHoleGlitch.State glitch = BlackHoleGlitch.at(time, moonPhase,
+                pixelatedShader != null && BlackHolePixelSprite.shadersAvailable(), smoothShader != null);
+        if (glitch == null) {
+            return;
+        }
 
         int blendEquationRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB);
         int blendEquationAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA);
@@ -229,6 +227,8 @@ public final class BlackHoleSkyRenderer {
                             PIXEL_STAMP_HALF_HEIGHT / PLANE_HALF_HEIGHT);
                     drawQuad(activeQuad, pixelated, modelView, projection, time, visibility, horizon, horizonClip,
                             glitch);
+                } else if (smoothShader != null) {
+                    glitch = BlackHoleGlitch.State.SMOOTH;
                 }
             }
 

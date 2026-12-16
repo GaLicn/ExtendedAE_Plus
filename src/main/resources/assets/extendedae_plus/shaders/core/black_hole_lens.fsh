@@ -4,10 +4,8 @@
 // wearing the Infinity Core, composited over the already-rendered scene and
 // bending the real pixels around it.
 //
-// This is the post-processing counterpart of black_hole.fsh. The black hole
-// itself is the same real black hole from black_hole_real.glsl; only the
-// background differs. black_hole.fsh samples a procedural star field, so its
-// lensing can only bend that field. Here the background comes from uSceneTex,
+// This is the smooth-style counterpart to the sky shader. The sky shader uses
+// the vanilla sky as its background. Here the background comes from uSceneTex,
 // a copy of the finished scene, so the same deflection bends the terrain,
 // entities and sky that the player actually sees.
 //
@@ -17,11 +15,10 @@
 // the black hole with the depth test on, so whatever stands in front of it
 // keeps the untouched scene.
 //
-// When the pixel-art black hole is selected, this pass draws the black hole
-// only in the glitch bands that show the real one, exactly as black_hole.fsh
-// does in the sky; everywhere else it only bends the scene, and
-// BlackHoleLensRenderer stamps the pixel-art sprite over it. The bands, the
-// tears and the schedule are shared through black_hole_glitch.glsl.
+// During mixed frames, this pass draws the smooth-style bands and bends the
+// scene. BlackHoleLensRenderer stamps the pixel-art sprite into the remaining
+// bands. The bands, tears and schedule are shared through
+// black_hole_glitch.glsl.
 //
 // Keep every byte of this file ASCII. Some GL drivers reject GLSL source that
 // contains anything else, comments included.

@@ -243,6 +243,7 @@
 
   "extendedae_plus.configuration.client": "显示配置",
   "extendedae_plus.configuration.showEncoderPatternPlayer": "显示样板编码玩家",
+  "extendedae_plus.configuration.blackHoleMoonPhaseStyles": "按月相切换像素与真实黑洞",
   "extendedae_plus.configuration.patternTerminalShowSlotsDefault": "样板终端默认显示槽位",
   "extendedae_plus.configuration.extendedPatternProviderShowScalingControls": "扩展样板供应器显示倍率按钮",
   "extendedae_plus.configuration.jeiNetworkOverlayEnabled": "JEI / EMI 中显示 AE2 网络库存与可合成状态",

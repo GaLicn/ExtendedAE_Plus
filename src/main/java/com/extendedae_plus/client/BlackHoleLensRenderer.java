@@ -26,29 +26,25 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
 /**
- * 屏幕空间引力透镜后处理通道。
+ * 头顶真实黑洞样式的屏幕空间透镜通道。
  *
- * <p>黑洞本体由 {@link BlackHoleHeadRenderer} 在世界中标记位置，本类在场景渲染完成后
- * 以该位置为圆心重采样已渲染的画面，从而让透镜扭曲的是真实地形与实体，而不是着色器
- * 内部程序生成的星空。这是与贴片方案的本质区别：贴片只能画一张正对相机的假图。</p>
+ * <p>黑洞本体由 {@link BlackHoleHeadRenderer} 在世界中标记位置。当前帧包含真实黑洞条带时，本类
+ * 从场景副本重采样画面，使透镜作用于地形、实体与天空；像素条带则由离屏精灵绘制在黑洞中心深度。</p>
  *
- * <p>采样源必须是场景的副本。若直接以主渲染目标的颜色纹理同时作为采样源与写入目标，
- * 即构成同一纹理的帧缓冲反馈回路，结果未定义。故此处先把场景拷贝到临时目标，再对主
- * 渲染目标绘制全屏四边形。</p>
+ * <p>透镜处理从场景副本采样，避免主渲染目标的颜色纹理同时充当采样源与写入目标。场景颜色与深度
+ * 仅在需要绘制真实黑洞条带时拷贝，并用于区分位于黑洞前方和后方的场景。</p>
  *
  * <p>黑洞是世界中的立体物体：吸积盘与地面平行，光线自相机的真实位置出发追踪，见
  * {@link BlackHoleView}。绕着它走能看到盘面的各个侧面，盘上的气体留在原处；从下方仰视时
  * 画面上下翻转；离得越近，近侧盘面比远侧显得越大。两个通道都画在黑洞中心的深度上并开启深度
  * 测试，挡在黑洞前方的方块与实体因此保留原样。</p>
  *
- * <p>像素风格下（见 BlackHoleSkyRenderer.USE_PIXELATED_SHADER）头部黑洞与天空中的黑洞同款：
- * 透镜通道只负责扭曲场景，吸积盘与阴影改由一张像素精灵贴在其上，精灵以同一相机绘制；故障撕裂、
- * 以及故障中换成真实黑洞再换回来，也与天空共用 {@link BlackHoleGlitch} 的时间表。精灵不画自带
- * 的星空，因为背后的真实画面已由透镜扭曲。</p>
+ * <p>头部黑洞与天空共用像素精灵、故障时间表和条带错位。像素精灵不含星空纹理，背景由已渲染场景提供。</p>
  */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = ExtendedAEPlus.MODID, value = Dist.CLIENT)
@@ -120,7 +116,9 @@ public final class BlackHoleLensRenderer {
         // 无论本帧是否绘制，标记都必须清除，避免卸下饰品后影像残留。
         boolean active = marked;
         marked = false;
-        if (!active || shader == null || !ensureQuad()) {
+        ShaderInstance smooth = shader;
+        ShaderInstance composite = BlackHoleSkyRenderer.pixelatedShader();
+        if (!active || (smooth == null && composite == null)) {
             return;
         }
 
@@ -206,17 +204,19 @@ public final class BlackHoleLensRenderer {
         float time = ((float) (minecraft.level.getGameTime() % TIME_WRAP_TICKS)
                 + event.getPartialTick().getGameTimeDeltaPartialTick(false)) / 20.0F;
 
-        TextureTarget copy = ensureSceneCopy(main);
-        if (copy == null) {
+        int moonPhase = minecraft.level.dimensionType().moonPhase(minecraft.level.getLevelData().getDayTime());
+        BlackHoleGlitch.State glitch = BlackHoleGlitch.at(time, moonPhase,
+                composite != null && BlackHolePixelSprite.shadersAvailable(), smooth != null);
+        if (glitch == null) {
             return;
         }
-
-        // 与天空黑洞使用相同的样式：偶数月相以像素黑洞为主，奇数月相以真实黑洞为主，故障期间进行过渡。
-        ShaderInstance composite = BlackHoleSkyRenderer.pixelatedShader();
-        int moonPhase = minecraft.level.dimensionType().moonPhase(minecraft.level.getLevelData().getDayTime());
-        BlackHoleGlitch.State glitch = BlackHoleSkyRenderer.USE_PIXELATED_SHADER && composite != null
-                ? BlackHoleGlitch.at(time, moonPhase)
-                : BlackHoleGlitch.State.SMOOTH;
+        if (glitch.smoothShare() > 0.0F && smooth != null && !ensureQuad()) {
+            if (composite != null && BlackHolePixelSprite.shadersAvailable()) {
+                glitch = BlackHoleGlitch.State.PIXELATED;
+            } else {
+                return;
+            }
+        }
 
         RenderSystem.assertOnRenderThread();
         int blendEquationRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB);
@@ -227,54 +227,70 @@ public final class BlackHoleLensRenderer {
             // 精灵须在拷贝场景前画好：其绘制会切换帧缓冲，返回前再原样恢复。精灵不可用时退回
             // 真实黑洞，头顶至少还有一个黑洞。
             TextureTarget sprite = null;
-            if (glitch.smoothShare() < 1.0F) {
+            if (glitch.smoothShare() < 1.0F && composite != null) {
                 sprite = SPRITE.draw(time, view);
                 if (sprite == null) {
+                    if (smooth == null) {
+                        return;
+                    }
                     glitch = BlackHoleGlitch.State.SMOOTH;
                 }
             }
 
-            // 先把场景拷贝到临时目标：主渲染目标的颜色与深度纹理不能同时作为采样源与写入目标。
-            // 深度用来分辨弯折后的采样点落在黑洞前方还是后方。
-            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
-            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copy.frameBufferId);
-            GlStateManager._glBlitFrameBuffer(0, 0, main.width, main.height,
-                    0, 0, copy.width, copy.height,
-                    GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
-
-            main.bindWrite(true);
-
-            shader.safeGetUniform("uCenter").set(ndcX * 0.5F + 0.5F, ndcY * 0.5F + 0.5F);
-            shader.safeGetUniform("uRadius").set(radiusUv);
-            shader.safeGetUniform("uAspect").set(aspect);
-            shader.safeGetUniform("uPlaneHalfExtent").set(SPRITE_HALF_EXTENT, SPRITE_HALF_EXTENT);
-            shader.safeGetUniform("uVisibility").set(visibility);
-            shader.safeGetUniform("uTime").set(time);
-            view.apply(shader);
-            glitch.apply(shader);
-            // 自定义 sampler 名不会被 drawWithShader 内部的 Sampler0..11 覆盖。
-            shader.setSampler("uSceneTex", copy);
-            // 只有远在黑洞后方的景物才经透镜弯折。落在黑洞旁的采样点（如佩戴者的头）会在阴影周围
-            // 多画出一份，着色器据深度把这样的采样点拉回；距离以沿视线方向的格数比较。
-            shader.setSampler("uSceneDepth", copy.getDepthTextureId());
-            shader.safeGetUniform("uInverseProjection").set(new Matrix4f(projection).invert());
-            shader.safeGetUniform("uHoleDistance").set(-viewPos.z);
-            // 画在黑洞中心的深度上：场景比黑洞更近处深度测试不通过，挡在前方的方块与实体保持原样。
-            // 不写入深度，其后的绘制不受影响。
             RenderSystem.enableDepthTest();
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(false);
-            RenderSystem.disableBlend();
+            RenderSystem.disableCull();
+            RenderSystem.colorMask(true, true, true, true);
 
-            quad.bind();
-            try {
-                quad.drawWithShader(new Matrix4f().translate(0.0F, 0.0F, ndcZ), new Matrix4f(), shader);
-            } finally {
-                VertexBuffer.unbind();
+            if (glitch.smoothShare() > 0.0F && smooth != null) {
+                TextureTarget copy = ensureSceneCopy(main);
+                if (copy == null) {
+                    if (composite == null || !BlackHolePixelSprite.shadersAvailable()) {
+                        return;
+                    }
+                    if (sprite == null) {
+                        sprite = SPRITE.draw(time, view);
+                    }
+                    if (sprite == null) {
+                        return;
+                    }
+                    glitch = BlackHoleGlitch.State.PIXELATED;
+                } else {
+                    // 主渲染目标不能同时作为采样源与写入目标，因此将场景颜色和深度复制到临时目标。
+                    GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+                    GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copy.frameBufferId);
+                    GlStateManager._glBlitFrameBuffer(0, 0, main.width, main.height,
+                            0, 0, copy.width, copy.height,
+                            GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+
+                    main.bindWrite(true);
+                    smooth.safeGetUniform("uCenter").set(ndcX * 0.5F + 0.5F, ndcY * 0.5F + 0.5F);
+                    smooth.safeGetUniform("uRadius").set(radiusUv);
+                    smooth.safeGetUniform("uAspect").set(aspect);
+                    smooth.safeGetUniform("uPlaneHalfExtent").set(SPRITE_HALF_EXTENT, SPRITE_HALF_EXTENT);
+                    smooth.safeGetUniform("uVisibility").set(visibility);
+                    smooth.safeGetUniform("uTime").set(time);
+                    view.apply(smooth);
+                    glitch.apply(smooth);
+                    smooth.setSampler("uSceneTex", copy);
+                    smooth.setSampler("uSceneDepth", copy.getDepthTextureId());
+                    smooth.safeGetUniform("uInverseProjection").set(new Matrix4f(projection).invert());
+                    smooth.safeGetUniform("uHoleDistance").set(-viewPos.z);
+                    RenderSystem.disableBlend();
+
+                    quad.bind();
+                    try {
+                        quad.drawWithShader(new Matrix4f().translate(0.0F, 0.0F, ndcZ), new Matrix4f(), smooth);
+                    } finally {
+                        VertexBuffer.unbind();
+                    }
+                }
             }
 
             VertexBuffer spriteQuad = SPRITE.quad();
-            if (sprite != null && spriteQuad != null) {
+            if (glitch.smoothShare() < 1.0F && sprite != null && spriteQuad != null && composite != null) {
+                main.bindWrite(true);
                 stampSprite(composite, sprite, spriteQuad, ndcX, ndcY, ndcZ, radiusUv, aspect, time, visibility,
                         glitch);
             }
@@ -306,6 +322,7 @@ public final class BlackHoleLensRenderer {
 
         // 预乘混合：rgb 为自身发出的光，alpha 为对背后画面的遮挡比例。
         RenderSystem.enableBlend();
+        RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
         RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE,
                 GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         composite.setSampler("uSpriteTex", sprite);
