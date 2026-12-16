@@ -86,10 +86,10 @@ const float INNER_RISE_SPEED = 2.5;
 // 经过色调映射后的亮度达到相应阈值时，纹素提升至调色板的下一色阶。低于 BAND_1 的气体
 // 不绘制，因此吸积盘边缘保持硬边，可由后续通道添加描边。
 const float BAND_1 = 0.28;
-const float BAND_2 = 0.40;
-const float BAND_3 = 0.58;
-const float BAND_4 = 0.76;
-const float BAND_5 = 0.92;
+const float BAND_2 = 0.50;
+const float BAND_3 = 0.66;
+const float BAND_4 = 0.86;
+const float BAND_5 = 0.97;
 
 // ---- 调色板 ----
 // 每组色阶由外缘深色过渡至接近白色的核心色。冷色阶绘制蓝移的朝向观察者侧，暖色阶绘制
