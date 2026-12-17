@@ -128,9 +128,11 @@ public final class ModConfigs {
                 .defineInRange("smartScalingMaxMultiplier", 0, 0, 1048576);
         SMART_SCALING_CYCLE_BATCHING_ENABLE = serverBuilder
                 .comment(
-                        "是否启用循环配方的 CPU 库存动态批量派发",
-                        "关闭后循环样板仍保留原始任务次数，并由 CPU 逐次派发",
-                        "默认: true"
+                        "是否允许智能翻倍对输入与输出包含相同资源的样板进行批量派发",
+                        "例如：输入 3000 mB 锰硫酸溶液（manganese sulfuric solution）和 4 个粗钛（raw titanium），输出 4 个钛热锭（titanium hot ingot）和 2500 mB 锰硫酸溶液。",
+                        "每份配方净消耗 500 mB 锰硫酸溶液；开启后按 CPU 可用库存批量派发。",
+                        "关闭后，此类样板按单份配方逐次派发。",
+                        "默认：true"
                 )
                 .define("smartScalingCycleBatchingEnable", true);
         CRAFTING_PAUSE_THRESHOLD = serverBuilder
