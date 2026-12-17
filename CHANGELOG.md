@@ -4,40 +4,60 @@
 ## [Unreleased] / 未发布
 
 ### Added / 新增
-- EMI 支持 F 键流体搜索
+- EMI 支持 F 键流体搜索。（by [@C-H716](https://github.com/C-H716) in [c50f9c4f](https://github.com/GaLicn/ExtendedAE_Plus/commit/c50f9c4f)）
   - Added F-key fluid search support in EMI.
-- JEI 新增 Alt+F 按模组 ID 筛选
+- JEI 新增 Alt+F 按模组 ID 筛选。（by [@C-H716](https://github.com/C-H716) in [c50f9c4f](https://github.com/GaLicn/ExtendedAE_Plus/commit/c50f9c4f)）
   - Added Alt+F mod ID filtering in JEI.
-- 供应器槽位已满时，样板上传可自动取用扩容卡继续写入
+- 供应器槽位已满时，样板上传可自动取用扩容卡继续写入。（by [@C-H716](https://github.com/C-H716) in [3d1e12d0](https://github.com/GaLicn/ExtendedAE_Plus/commit/3d1e12d0)）
   - Pattern uploads can now use an expansion card automatically when provider slots are full.
-- 添加玩偶右键单次弹跳功能
-  - Added the doll's single-bounce right-click behavior.
-- ME 存储终端新增冻结排序功能，固定物品顺序时仍实时更新数量
-  - Added freeze sorting to ME storage terminals while keeping item quantities up to date.
+- 添加玩偶互动。（by [@C-H716](https://github.com/C-H716) in [8042516d](https://github.com/GaLicn/ExtendedAE_Plus/commit/8042516d)）
+  - Add doll interaction.
+- ME 终端支持冻结物品排序，同时继续实时更新库存数量；重开终端后可恢复冻结状态。（by [@C-H716](https://github.com/C-H716) in [5f53e94e](https://github.com/GaLicn/ExtendedAE_Plus/commit/5f53e94e)、[6a13bcd4](https://github.com/GaLicn/ExtendedAE_Plus/commit/6a13bcd4)）
+  - ME Terminals can freeze item sorting while continuing to update stock quantities live; the frozen state is restored when reopening the terminal.
+- 智能翻倍新增自动模式，按机器可用物品槽及流体罐容量批量发配，并支持 Mekanism 化学品及多种 Applied 附属资源；支持全局设置及单张样板批次上限。（by [@C-H716](https://github.com/C-H716) in [dc58555b](https://github.com/GaLicn/ExtendedAE_Plus/commit/dc58555b)、[b466515f](https://github.com/GaLicn/ExtendedAE_Plus/commit/b466515f)）
+  - Added an automatic Smart Doubling mode that batches according to available machine item slots and fluid tank capacity, with support for Mekanism chemicals and several Applied add-on resources. The mode can be set globally, and each pattern can have a per-batch recipe limit.
+- 供应器按钮支持在自动与旧版手动智能翻倍发配模式间切换，也可关闭智能翻倍。（by [@C-H716](https://github.com/C-H716) in [b466515f](https://github.com/GaLicn/ExtendedAE_Plus/commit/b466515f)）
+  - Provider buttons can switch between the new automatic and legacy manual Smart Doubling dispatch modes, or disable Smart Doubling.
+- 智能翻倍新增开关，允许输入与输出包含相同资源的样板参与按 CPU 可用库存进行的批量派发。例如，样板为 3A -> 1B + 1A，下单 10B 净消耗 20A；CPU 库存为 21A 时依次派发 7、2、1 轮，最终剩余 1A。（by [@C-H716](https://github.com/C-H716) in [db8a1fe1](https://github.com/GaLicn/ExtendedAE_Plus/commit/db8a1fe1)、[aee652be](https://github.com/GaLicn/ExtendedAE_Plus/commit/aee652be)、[16d9b035](https://github.com/GaLicn/ExtendedAE_Plus/commit/16d9b035)）
+  - Added a Smart Doubling option for batch-dispatching patterns that use the same resource as both input and output, based on available CPU inventory. For a pattern of 3A -> 1B + 1A, crafting 10B consumes 20A net; starting with 21A, it dispatches 7, 2, then 1 craft and leaves 1A.
+- 超级装配矩阵可按 CPU 与矩阵可用并行数批量合成耐久工具配方。（by [@C-H716](https://github.com/C-H716) in [a964006e](https://github.com/GaLicn/ExtendedAE_Plus/commit/a964006e)、[ed142861](https://github.com/GaLicn/ExtendedAE_Plus/commit/ed142861)）
+  - The Super Assembler Matrix can batch-craft durability-based tool recipes according to available CPU and matrix parallelism.
+- 内存卡支持框选区域，并将卡中保存的配置批量应用到区域内机器和部件。（by [@C-H716](https://github.com/C-H716) in [6c3fe45e](https://github.com/GaLicn/ExtendedAE_Plus/commit/6c3fe45e)）
+  - Memory Cards can apply saved settings to machines and parts within a selected area.
+- JEI / EMI 交互操作支持自定义快捷键。（by [@C-H716](https://github.com/C-H716) in [ba2bb1cd](https://github.com/GaLicn/ExtendedAE_Plus/commit/ba2bb1cd)）
+  - JEI / EMI interaction shortcuts can now be customized.
+- JEI 支持从 ME 网络提取流体桶。（by [@C-H716](https://github.com/C-H716) in [7edf6869](https://github.com/GaLicn/ExtendedAE_Plus/commit/7edf6869)）
+  - JEI now supports pulling fluid buckets from the ME network.
+- 开放吞噬盘 BigInteger 插入 API，供第三方模组向吞噬盘写入大整数数量，并提供接入文档。（by [@C-H716](https://github.com/C-H716) in [9f76e83d](https://github.com/GaLicn/ExtendedAE_Plus/commit/9f76e83d)）
+  - Exposed a BigInteger insertion API for third-party mods to write large quantities into Devourer Cells, with integration documentation.
+- 吞噬核心佩戴于 Curios 头部饰品槽时，可在头顶显示带引力透镜的黑洞并渲染夜空黑洞；右键可切换头顶、夜空或同时显示，客户端配置可按月相交替写实与像素风格，并新增“行走的事件视界”成就。（by [@C-H716](https://github.com/C-H716) in [49f537b0](https://github.com/GaLicn/ExtendedAE_Plus/commit/49f537b0)、[b355e586](https://github.com/GaLicn/ExtendedAE_Plus/commit/b355e586)、[e8b7482e](https://github.com/GaLicn/ExtendedAE_Plus/commit/e8b7482e)、[e7cce0d8](https://github.com/GaLicn/ExtendedAE_Plus/commit/e7cce0d8)、[576483f1](https://github.com/GaLicn/ExtendedAE_Plus/commit/576483f1)、[619c9789](https://github.com/GaLicn/ExtendedAE_Plus/commit/619c9789)）
+  - When equipped in a Curios head slot, the Devouring Core renders a gravitationally lensed black hole above the player and another in the night sky. Right-click to show both, head only, or sky only; a client option can alternate realistic and pixel styles by moon phase. Added the Walking Event Horizon advancement.
+- 为吞噬盘描述及吞噬核心相关成就文字添加动态文本效果。（by [@C-H716](https://github.com/C-H716) in [9e45564f](https://github.com/GaLicn/ExtendedAE_Plus/commit/9e45564f)、[4836f8f2](https://github.com/GaLicn/ExtendedAE_Plus/commit/4836f8f2)）
+  - Added animated text to the Devourer Cell description and related Devouring Core advancement text.
 
 ### Changed / 变更
-- 输入输出重叠样板现支持在 AE2 与 AdvancedAE 合成 CPU 上按 CPU 库存动态批量派发；配置项关闭后仍按原计划次数逐次派发。例如，样板为 3A -> 1B + 1A，下单 10B 净消耗 20A；一次派发 10 轮需预先有 30A。若初始有 21A，则首批 7 轮消耗 21A、产出 7B + 7A；第二批 2 轮消耗 6A、产出 2B + 2A；最后 1 轮消耗 3A、产出 1B + 1A，最终剩余 1A
-  - Patterns whose outputs overlap their inputs now support inventory-based dynamic batch dispatch on AE2 and AdvancedAE crafting CPUs; when disabled in the config, they retain their planned counts and dispatch one at a time. For example, with a pattern of 3A -> 1B + 1A, crafting 10B consumes 20A net; dispatching all 10 crafts in one batch requires 30A up front. Starting with 21A, the first batch runs 7 crafts, consuming 21A and producing 7B + 7A; the second runs 2, consuming 6A and producing 2B + 2A; the last runs 1, consuming 3A and producing 1B + 1A, leaving 1A.
-- 优化智能阻挡的目标库存匹配，单次遍历即可完成全槽匹配
+- 优化智能阻挡的目标库存匹配，单次遍历即可完成全槽匹配。（by [@C-H716](https://github.com/C-H716) in [82f61897](https://github.com/GaLicn/ExtendedAE_Plus/commit/82f61897)）
   - Optimized smart blocking to match all slots in the target inventory with a single pass.
-- 更新超级电路切片机的名称为超级电路切片器
+- 更新超级电路切片机的名称为超级电路切片器。（by [@C-H716](https://github.com/C-H716) in [87a21c67](https://github.com/GaLicn/ExtendedAE_Plus/commit/87a21c67)）
   - Renamed the Super Circuit Slicer machine.
-- Ctrl+Q 快捷样板操作在未悬浮物品时改为静默取消，不再显示提示
+- Ctrl+Q 快捷样板操作在未悬浮物品时改为静默取消，不再显示提示。（by [@C-H716](https://github.com/C-H716) in [b08633fa](https://github.com/GaLicn/ExtendedAE_Plus/commit/b08633fa)）
   - Quick-pattern Ctrl+Q now cancels silently without a hovered item instead of displaying a prompt.
-- 优化 Jade 中 AE2 与 AdvancedAE 片状样板供应器的名称提示，显示部件自定义名称
-  - Improved Jade name tooltips for AE2 and AdvancedAE pattern provider parts to show their custom names.
+- 吞噬盘网络库存列表采用增量刷新，减少库存变动时的重复扫描。（by [@C-H716](https://github.com/C-H716) in [881989e2](https://github.com/GaLicn/ExtendedAE_Plus/commit/881989e2)）
+  - The Devouring Cell now updates network inventory listings incrementally, reducing repeated scans when inventory changes.
+- 为智能阻挡和智能翻倍按钮添加状态专用图标。（by [@C-H716](https://github.com/C-H716) in [98e821b1](https://github.com/GaLicn/ExtendedAE_Plus/commit/98e821b1)）
+  - Added state-specific icons to the Smart Blocking and Smart Doubling buttons.
 
 ### Fixed / 修复
-- 修复 EMI 兼容逻辑误处理 JEI 书签的问题，EMI 现优先处理并跳过 JEI 书签逻辑
-  - Fixed EMI compatibility handling of JEI bookmarks; EMI now takes priority and skips JEI bookmark logic.
-- 修复上传样板后无法取回样板的问题
-  - Fixed pattern retrieval failing after an upload.
-- 修复供应器界面的倍率上限输入框错位及倍率按钮首帧位置异常
-  - Fixed multiplier-limit input alignment and first-frame multiplier-button positioning in provider screens.
-- 修复 JEI 库存显示未按完整物品键区分物品的问题
-  - Fixed JEI stock displays failing to distinguish items by their complete item keys.
-- 修复 EMI 配方收藏未显示库存的问题
-  - Fixed stock quantities not appearing in EMI recipe favorites.
+- 修复 JEI 配方页快捷创建样板时未使用当前配方、EMI 样板编码未记录工艺搜索词的问题，并避免 EMI 环境误调用 JEI 书签逻辑。（by [@C-H716](https://github.com/C-H716) in [5d55dfa9](https://github.com/GaLicn/ExtendedAE_Plus/commit/5d55dfa9)、[b026f416](https://github.com/GaLicn/ExtendedAE_Plus/commit/b026f416)、[cb24d857](https://github.com/GaLicn/ExtendedAE_Plus/commit/cb24d857)）
+  - Fixed quick pattern creation from a JEI recipe page not using the selected recipe, EMI pattern encoding not recording the processing search term, and prevented EMI from invoking JEI bookmark handling.
+- 修复上传后无法取回样板的问题，并补齐超级装配矩阵样板的撤回支持。（by [@C-H716](https://github.com/C-H716) in [5039bb29](https://github.com/GaLicn/ExtendedAE_Plus/commit/5039bb29)、[da1e7e70](https://github.com/GaLicn/ExtendedAE_Plus/commit/da1e7e70)）
+  - Fixed pattern retrieval failing after upload and restored undo support for patterns uploaded by the Super Assembler Matrix.
+- 修复供应器倍率按钮首次打开时跳位、上限输入框错位及片状供应器名称提示异常。（by [@C-H716](https://github.com/C-H716) in [8abc5001](https://github.com/GaLicn/ExtendedAE_Plus/commit/8abc5001)、[d049c080](https://github.com/GaLicn/ExtendedAE_Plus/commit/d049c080)、[ce068f77](https://github.com/GaLicn/ExtendedAE_Plus/commit/ce068f77)）
+  - Fixed the provider scaling button shifting on first open, a misplaced limit input field, and incorrect name hints for Pattern Provider Parts.
+- 补全 JEI / EMI 中的快捷搜索和收藏物品库存显示，并修复不同物品数据被合并为同一库存条目的问题。（by [@C-H716](https://github.com/C-H716) in [c50f9c4f](https://github.com/GaLicn/ExtendedAE_Plus/commit/c50f9c4f)、[a5f30cf0](https://github.com/GaLicn/ExtendedAE_Plus/commit/a5f30cf0)、[2822de58](https://github.com/GaLicn/ExtendedAE_Plus/commit/2822de58)）
+  - Restored quick search and favorite stock display in JEI / EMI, and fixed distinct item data variants being treated as the same stock entry.
+- 修复 GTCEu 配方类别名未被样板供应器筛选正确识别的问题。（by [@C-H716](https://github.com/C-H716) in [4cc0afc2](https://github.com/GaLicn/ExtendedAE_Plus/commit/4cc0afc2)）
+  - Fixed GTCEu recipe category names not being recognized correctly by pattern provider filters.
 
 ## [1.6.4]
 

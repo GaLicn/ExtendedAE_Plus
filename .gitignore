@@ -118,3 +118,5 @@ tmp/
 /src/generated/resources/.cache
 othermods
 /doc/
+/.planning/
+/.openidea/
