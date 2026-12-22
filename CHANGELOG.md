@@ -30,15 +30,15 @@
   - JEI now supports pulling fluid buckets from the ME network.
 - 开放吞噬盘 BigInteger 插入 API，供第三方模组向吞噬盘写入大整数数量，并提供接入文档。（by [@C-H716](https://github.com/C-H716) in [9f76e83d](https://github.com/GaLicn/ExtendedAE_Plus/commit/9f76e83d)）
   - Exposed a BigInteger insertion API for third-party mods to write large quantities into Devourer Cells, with integration documentation.
-- 吞噬核心佩戴于 Curios 头部饰品槽时，可在头顶显示带引力透镜的黑洞并渲染夜空黑洞；右键可切换头顶、夜空或同时显示，客户端配置可按月相交替写实与像素风格，并新增“行走的事件视界”成就。（by [@C-H716](https://github.com/C-H716) in [49f537b0](https://github.com/GaLicn/ExtendedAE_Plus/commit/49f537b0)、[b355e586](https://github.com/GaLicn/ExtendedAE_Plus/commit/b355e586)、[e8b7482e](https://github.com/GaLicn/ExtendedAE_Plus/commit/e8b7482e)、[e7cce0d8](https://github.com/GaLicn/ExtendedAE_Plus/commit/e7cce0d8)、[576483f1](https://github.com/GaLicn/ExtendedAE_Plus/commit/576483f1)、[619c9789](https://github.com/GaLicn/ExtendedAE_Plus/commit/619c9789)）
-  - When equipped in a Curios head slot, the Devouring Core renders a gravitationally lensed black hole above the player and another in the night sky. Right-click to show both, head only, or sky only; a client option can alternate realistic and pixel styles by moon phase. Added the Walking Event Horizon advancement.
-- 为吞噬盘描述及吞噬核心相关成就文字添加动态文本效果。（by [@C-H716](https://github.com/C-H716) in [9e45564f](https://github.com/GaLicn/ExtendedAE_Plus/commit/9e45564f)、[4836f8f2](https://github.com/GaLicn/ExtendedAE_Plus/commit/4836f8f2)）
-  - Added animated text to the Devourer Cell description and related Devouring Core advancement text.
+- 新增“吞噬核心”与“吞噬万籁的寂静”挑战成就，分别通过获得吞噬核心与吞噬盘触发。（by [@C-H716](https://github.com/C-H716) in [6a17537c](https://github.com/GaLicn/ExtendedAE_Plus/commit/6a17537c)、[061f6e1c](https://github.com/GaLicn/ExtendedAE_Plus/commit/061f6e1c)）
+  - Added the "Devouring Core" and "Devourer of Cosmic Silence" challenge advancements, triggered by obtaining the Devouring Core and the Devourer Cell respectively.
+- 为吞噬盘及吞噬核心的物品描述添加动态文本效果。（by [@C-H716](https://github.com/C-H716) in [9e45564f](https://github.com/GaLicn/ExtendedAE_Plus/commit/9e45564f)、[4836f8f2](https://github.com/GaLicn/ExtendedAE_Plus/commit/4836f8f2)）
+  - Added animated text to the Devourer Cell and Devouring Core item descriptions.
 
 ### Changed / 变更
 - 优化智能阻挡的目标库存匹配，单次遍历即可完成全槽匹配。（by [@C-H716](https://github.com/C-H716) in [82f61897](https://github.com/GaLicn/ExtendedAE_Plus/commit/82f61897)）
   - Optimized smart blocking to match all slots in the target inventory with a single pass.
-- 更新超级电路切片机的名称为超级电路切片器。（by [@C-H716](https://github.com/C-H716) in [87a21c67](https://github.com/GaLicn/ExtendedAE_Plus/commit/87a21c67)）
+- 更新超级电路切片机的名称为超级电路切片器。（by [@C-H716](https://github.com/C-H716) in [daf10f8](https://github.com/GaLicn/ExtendedAE_Plus/commit/daf10f8)）
   - Renamed the Super Circuit Slicer machine.
 - Ctrl+Q 快捷样板操作在未悬浮物品时改为静默取消，不再显示提示。（by [@C-H716](https://github.com/C-H716) in [b08633fa](https://github.com/GaLicn/ExtendedAE_Plus/commit/b08633fa)）
   - Quick-pattern Ctrl+Q now cancels silently without a hovered item instead of displaying a prompt.
