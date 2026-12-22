@@ -119,10 +119,6 @@ public final class ModConfig {
     public boolean showEncoderPatternPlayer = true;
 
     @Configurable
-    @Configurable.Comment("默认按月相与故障在像素和真实黑洞间切换；关闭后始终使用赛博朋克像素风格，仅影响客户端显示。")
-    public boolean blackHoleMoonPhaseStyles = true;
-
-    @Configurable
     @Configurable.Comment(value = {
             "样板终端默认是否显示槽位",
             "影响进入界面时SlotsRow的默认可见性，仅影响客户端显示"

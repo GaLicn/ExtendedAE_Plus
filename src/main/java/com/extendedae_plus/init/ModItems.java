@@ -194,7 +194,7 @@ public final class ModItems {
             "spatial_core",
             () -> new Item(new Item.Properties())
     );
-    // 吞噬核心。实现 Equipable 以支持潜行右键装备到头部槽位，装备后由客户端渲染器绘制黑洞。
+    // 吞噬核心物品，用于无限存储相关合成。
     public static final RegistryObject<InfinityCoreItem> INFINITY_CORE = ITEMS.register(
             "infinity_core",
             () -> new InfinityCoreItem(new Item.Properties().rarity(Rarity.EPIC))

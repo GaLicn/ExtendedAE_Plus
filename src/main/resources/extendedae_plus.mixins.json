@@ -48,7 +48,6 @@
     "minecraft.ModelBakeryMixin",
     "minecraft.PickFromWirelessMixin",
     "minecraft.FontAchievementRainbowMixin",
-    "minecraft.AdvancementWidgetEventHorizonEffectMixin",
     "minecraft.FontStringRenderOutputBounceMixin",
     "minecraft.accessor.AbstractContainerScreenAccessor",
     "minecraft.accessor.ScreenAccessor",

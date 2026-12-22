@@ -5,17 +5,17 @@
       "item": "extendedae_plus:infinity_core"
     },
     "title": {
-      "translate": "advancements.extendedae_plus.walking_event_horizon.title"
+      "translate": "advancements.extendedae_plus.devouring_core.title"
     },
     "description": {
-      "translate": "advancements.extendedae_plus.walking_event_horizon.description"
+      "translate": "advancements.extendedae_plus.devouring_core.description"
     },
-    "frame": "challenge",
+    "frame": "goal",
     "show_toast": true,
     "announce_to_chat": true
   },
   "criteria": {
-    "has_infinity_core": {
+    "has_devouring_core": {
       "conditions": {
         "items": [
           {
@@ -30,7 +30,7 @@
   },
   "requirements": [
     [
-      "has_infinity_core"
+      "has_devouring_core"
     ]
   ],
   "sends_telemetry_event": false

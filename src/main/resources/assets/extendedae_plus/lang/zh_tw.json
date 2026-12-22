@@ -61,16 +61,7 @@
   "tooltip.extendedae_plus.entity_speed_card.max": "最大生效: %s 倍",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line.1": "§7——§b絕對儲存的現實投影，§e\"有限\"§6已被定義為§c非法",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line.2": "§b其存在本身，即是對§d熵增§b的終極否定",
-  "tooltip.extendedae_plus.infinity_core.worn": "§b佩戴於飾品欄時：§r",
-  "tooltip.extendedae_plus.infinity_core.singularity": "§7— 頭頂將具象化出§5絕對黑暗的奇點。§7",
-  "tooltip.extendedae_plus.infinity_core.night_sky": "§7— 夜幕降臨，§9天穹將為之撕裂。§7",
   "tooltip.extendedae_plus.infinity_core.description": "§d「絕對儲存的雛形。在它面前，時間與空間不過是可以隨意揉捏的玩具。」§r",
-  "tooltip.extendedae_plus.infinity_core.toggle": "§e右鍵切換黑洞顯示模式",
-  "tooltip.extendedae_plus.infinity_core.mode": "§7目前模式：%s",
-  "tooltip.extendedae_plus.infinity_core.mode.both": "§a天空與頭頂",
-  "tooltip.extendedae_plus.infinity_core.mode.sky": "§b僅天空",
-  "tooltip.extendedae_plus.infinity_core.mode.head": "§d僅頭頂",
-  "tooltip.extendedae_plus.infinity_core.mode.changed": "§7黑洞顯示模式：%s",
 
   "extendedae_plus.tooltip.swap_processing_outputs": "主副切換",
   "extendedae_plus.tooltip.restore_processing_ratio": "恢復比例",
@@ -206,7 +197,6 @@
   "config.extendedae_plus.option.state_on": "開",
   "config.extendedae_plus.option.state_off": "關",
   "config.extendedae_plus.option.showEncoderPatternPlayer": "顯示樣板編碼玩家",
-  "config.extendedae_plus.option.blackHoleMoonPhaseStyles": "依月相切換像素與寫實黑洞",
   "config.extendedae_plus.option.patternTerminalShowSlotsDefault": "樣板終端預設顯示槽位",
   "config.extendedae_plus.option.smartScalingMaxMultiplier": "智慧倍增最大倍數",
   "config.extendedae_plus.option.smartScalingMaxMultiplier_with_range": "智慧倍增最大倍數",
@@ -296,6 +286,8 @@
   "tooltip.extendedae_plus.jei_network_overlay.enabled": "AE2 網路庫存顯示：開啟",
   "tooltip.extendedae_plus.jei_network_overlay.disabled": "AE2 網路庫存顯示：關閉",
   "tooltip.extendedae_plus.jei_network_overlay.description": "當身上有可用的 AE2 無線終端時，會在書籤中顯示目前 AE2 中該物品庫存",
-  "advancements.extendedae_plus.walking_event_horizon.title": "行走的事件視界",
-  "advancements.extendedae_plus.walking_event_horizon.description": "引力扭曲了你的視界。頭頂的引力奇點靜默運轉，甚至在深邃的夜空中映照出第二個深淵。其存在本身，便是對宇宙熵增定律的一次無聲嘲弄。"
+  "advancements.extendedae_plus.devouring_core.title": "吞噬核心",
+  "advancements.extendedae_plus.devouring_core.description": "時間與空間，第一次承認了自己的可塑性。",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.title": "吞噬萬籟的寂靜",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.description": "一切有限，歸於寂靜。"
 }

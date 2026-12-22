@@ -20,13 +20,7 @@ public abstract class FontAchievementRainbowMixin {
     @Unique
     private static final float EAP$RAINBOW_CODE_POINT_STEP = 0.035F;
     @Unique
-    private static final int EAP$TITLE_GOLD = 0xFFAA00;
-    @Unique
     private static final long EAP$DESCRIPTION_IDLE_RESET_MS = 250L;
-    @Unique
-    private static final String EAP$TITLE_KEY = "advancements.extendedae_plus.walking_event_horizon.title";
-    @Unique
-    private static final String EAP$DESCRIPTION_KEY = "advancements.extendedae_plus.walking_event_horizon.description";
     @Unique
     private static final String[] EAP$INFINITY_DISK_DESCRIPTION_KEYS = {
             "tooltip.extendedae_plus.infinity_biginteger_cell.line.1",
@@ -46,19 +40,8 @@ public abstract class FontAchievementRainbowMixin {
             argsOnly = true,
             ordinal = 0
     )
-    private FormattedCharSequence eap$styleWalkingEventHorizonText(FormattedCharSequence text) {
+    private FormattedCharSequence eap$styleInfinityStorageDescription(FormattedCharSequence text) {
         String renderedText = eap$toString(text);
-        String title = Language.getInstance().getOrDefault(EAP$TITLE_KEY);
-        if (renderedText.equals(title)) {
-            return eap$withColor(text, EAP$TITLE_GOLD);
-        }
-
-        FormattedCharSequence achievementDescription = eap$rainbowDescription(
-                text, renderedText, Language.getInstance().getOrDefault(EAP$DESCRIPTION_KEY));
-        if (achievementDescription != null) {
-            return achievementDescription;
-        }
-
         FormattedCharSequence coreDescription = eap$rainbowDescription(
                 text, renderedText, Language.getInstance().getOrDefault(EAP$INFINITY_CORE_DESCRIPTION_KEY));
         if (coreDescription != null) {
@@ -112,12 +95,6 @@ public abstract class FontAchievementRainbowMixin {
         int descriptionOffset = descriptionBaseOffset + eap$codePointOffset(description, normalizedOffset);
         long animationStartTimeMillis = eap$descriptionAnimationStartTimeMillis();
         return eap$rainbow(text, descriptionOffset, descriptionGlyphCount, animationStartTimeMillis);
-    }
-
-    @Unique
-    private FormattedCharSequence eap$withColor(FormattedCharSequence text, int color) {
-        return sink -> text.accept((position, style, codePoint) ->
-                sink.accept(position, style.withColor(color), codePoint));
     }
 
     @Unique

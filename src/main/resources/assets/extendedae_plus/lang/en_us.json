@@ -97,16 +97,7 @@
   "tooltip.extendedae_plus.entity_speed_card.max": "Max effective: %s x",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line.1": "§7—§bThe tangible projection of absolute storage§r, §ewhere '§6The Finite§e' §chas been deemed illegal§r",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line.2": "§bIts very existence§r §bis the ultimate negation of §dentropy§r",
-  "tooltip.extendedae_plus.infinity_core.worn": "§bWhen equipped in a Curios slot:§r",
-  "tooltip.extendedae_plus.infinity_core.singularity": "§7— A singularity of §5absolute darkness§7 manifests above your head.",
-  "tooltip.extendedae_plus.infinity_core.night_sky": "§7— At nightfall, the §9firmament will split§7 around it.",
   "tooltip.extendedae_plus.infinity_core.description": "§d\"The nascent form of absolute storage. Before it, time and space are toys to be kneaded at will.\"§r",
-  "tooltip.extendedae_plus.infinity_core.toggle": "§eRight-click to switch black-hole display mode",
-  "tooltip.extendedae_plus.infinity_core.mode": "§7Current mode: %s",
-  "tooltip.extendedae_plus.infinity_core.mode.both": "§aSky and above head",
-  "tooltip.extendedae_plus.infinity_core.mode.sky": "§bSky only",
-  "tooltip.extendedae_plus.infinity_core.mode.head": "§dAbove head only",
-  "tooltip.extendedae_plus.infinity_core.mode.changed": "§7Black-hole display mode: %s",
 
   "extendedae_plus.tooltip.swap_processing_outputs": "Swap Primary/Secondary Outputs",
   "extendedae_plus.tooltip.restore_processing_ratio": "Restore Simplified Ratio",
@@ -251,7 +242,6 @@
   "config.extendedae_plus.option.state_on": "On",
   "config.extendedae_plus.option.state_off": "Off",
   "config.extendedae_plus.option.showEncoderPatternPlayer": "Show Encoded Pattern Player",
-  "config.extendedae_plus.option.blackHoleMoonPhaseStyles": "Alternate Pixel and Realistic Black Holes by Moon Phase",
   "config.extendedae_plus.option.patternTerminalShowSlotsDefault": "Pattern Terminal Show Slots By Default",
   "config.extendedae_plus.option.extendedPatternProviderShowScalingControls": "Show Pattern Scaling Controls in Extended Pattern Provider",
   "config.extendedae_plus.option.uniqueProviderAutoUploadEnable": "Upload Directly on Unique Provider Match After Encoding",
@@ -408,6 +398,8 @@
   "tooltip.extendedae_plus.jei_network_overlay.enabled": "AE2 network inventory display: Enabled",
   "tooltip.extendedae_plus.jei_network_overlay.disabled": "AE2 network inventory display: Disabled",
   "tooltip.extendedae_plus.jei_network_overlay.description": "When carrying a usable AE2 wireless terminal, the current AE2 stock of each item is shown in the JEI / EMI ingredient list",
-  "advancements.extendedae_plus.walking_event_horizon.title": "Walking Event Horizon",
-  "advancements.extendedae_plus.walking_event_horizon.description": "Gravity bends your horizon. The gravitational singularity above your head turns in silence, reflecting a second abyss in the depths of the night sky. Its very existence is a silent mockery of the universe's law of increasing entropy."
+  "advancements.extendedae_plus.devouring_core.title": "Devouring Core",
+  "advancements.extendedae_plus.devouring_core.description": "For the first time, time and space have acknowledged their own malleability.",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.title": "Devourer of Cosmic Silence",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.description": "All that is finite returns to silence."
 }
