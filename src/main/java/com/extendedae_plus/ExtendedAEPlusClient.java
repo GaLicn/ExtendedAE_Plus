@@ -2,7 +2,6 @@ package com.extendedae_plus;
 
 import com.extendedae_plus.client.DollBounceRenderer;
 import com.extendedae_plus.client.ModKeybindings;
-import com.extendedae_plus.client.BlackHoleShaderReloadListener;
 import com.extendedae_plus.init.ModBlockEntities;
 import com.extendedae_plus.integration.jei.JeiClientBootstrap;
 import com.extendedae_plus.util.ModCheckUtils;
@@ -24,7 +23,6 @@ public class ExtendedAEPlusClient {
 	public ExtendedAEPlusClient(ModContainer container, IEventBus modEventBus) {
 
 		container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
-		modEventBus.addListener(BlackHoleShaderReloadListener::onRegisterShaders);
 		modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) ->
 				event.registerBlockEntityRenderer(ModBlockEntities.DOLL_BOUNCE_BE.get(), DollBounceRenderer::new));
 		// 注册按键绑定
@@ -48,16 +46,5 @@ public class ExtendedAEPlusClient {
 			JeiClientBootstrap.register();
 		}
 
-		// Curios 为可选前置：渲染器类自身引用了 Curios 类型，直接调用会在未安装时因链接该类
-		// 而抛出 NoClassDefFoundError，故先经 isLoaded 判定，再以反射调用其注册入口。
-		if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_CURIOS)) {
-			try {
-				Class<?> renderer = Class.forName("com.extendedae_plus.client.BlackHoleHeadRenderer");
-				java.lang.reflect.Method m = renderer.getMethod("registerRenderers");
-				m.invoke(null);
-			} catch (Throwable t) {
-				ExtendedAEPlus.LOGGER.warn("Failed to register the black-hole head renderer: {}", t.toString());
-			}
-		}
 	}
 }

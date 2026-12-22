@@ -163,7 +163,6 @@
     "extendedae.client.gui.GuiExPatternTerminalMixin",
     "hooks.ModelBakeryMixin",
     "minecraft.FontAchievementRainbowMixin",
-    "minecraft.AdvancementWidgetEventHorizonEffectMixin",
     "minecraft.FontStringRenderOutputBounceMixin",
     "jei.AE2JeiEncodePatternTransferHandlerMixin",
     "jei.BookmarkOverlayMixin",

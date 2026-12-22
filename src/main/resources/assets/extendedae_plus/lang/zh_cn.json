@@ -105,16 +105,7 @@
   "item.extendedae_plus.infinity_biginteger_cell": "§4吞§c噬§6万§e籁§a的§b寂§d静",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line1": "§7——§b绝对存储的现实投影，§e\"有限\"§6已被定义为§c非法",
   "tooltip.extendedae_plus.infinity_biginteger_cell.line2": "§b其存在本身，即是对§d熵增§b的终极否定",
-  "tooltip.extendedae_plus.infinity_core.worn": "§b佩戴于饰品栏时：§r",
-  "tooltip.extendedae_plus.infinity_core.singularity": "§7— 头顶将具象化出§5绝对黑暗的奇点。§7",
-  "tooltip.extendedae_plus.infinity_core.night_sky": "§7— 夜幕降临，§9天穹将为之撕裂。§7",
   "tooltip.extendedae_plus.infinity_core.description": "§d“绝对存储的雏形。在它面前，时间与空间不过是可以随意揉捏的玩具。”§r",
-  "tooltip.extendedae_plus.infinity_core.toggle": "§e右键切换黑洞显示模式",
-  "tooltip.extendedae_plus.infinity_core.mode": "§7当前模式：%s",
-  "tooltip.extendedae_plus.infinity_core.mode.both": "§a天空与头顶",
-  "tooltip.extendedae_plus.infinity_core.mode.sky": "§b仅天空",
-  "tooltip.extendedae_plus.infinity_core.mode.head": "§d仅头顶",
-  "tooltip.extendedae_plus.infinity_core.mode.changed": "§7黑洞显示模式：%s",
 
   "item.extendedae_plus.basic_core": "基础核心",
   "item.extendedae_plus.storage_core": "存储核心",
@@ -243,7 +234,6 @@
 
   "extendedae_plus.configuration.client": "显示配置",
   "extendedae_plus.configuration.showEncoderPatternPlayer": "显示样板编码玩家",
-  "extendedae_plus.configuration.blackHoleMoonPhaseStyles": "按月相切换像素与真实黑洞",
   "extendedae_plus.configuration.patternTerminalShowSlotsDefault": "样板终端默认显示槽位",
   "extendedae_plus.configuration.extendedPatternProviderShowScalingControls": "扩展样板供应器显示倍率按钮",
   "extendedae_plus.configuration.jeiNetworkOverlayEnabled": "JEI / EMI 中显示 AE2 网络库存与可合成状态",
@@ -420,6 +410,8 @@
   "tooltip.extendedae_plus.jei_network_overlay.enabled": "AE2 网络库存显示：开启",
   "tooltip.extendedae_plus.jei_network_overlay.disabled": "AE2 网络库存显示：关闭",
   "tooltip.extendedae_plus.jei_network_overlay.description": "当身上有可用的 AE2 无线终端时，会在 JEI / EMI 物品列表中显示当前 AE2 中该物品库存",
-  "advancements.extendedae_plus.walking_event_horizon.title": "行走的事件视界",
-  "advancements.extendedae_plus.walking_event_horizon.description": "引力扭曲了你的视界。头顶的引力奇点静默运转，甚至在深邃的夜空中倒映出第二个深渊。其存在本身，便是对宇宙熵增定律的一次无声嘲弄。"
+  "advancements.extendedae_plus.devouring_core.title": "吞噬核心",
+  "advancements.extendedae_plus.devouring_core.description": "时间与空间，第一次承认了自己的可塑性。",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.title": "吞噬万籁的寂静",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.description": "一切有限，归于寂静。"
 }

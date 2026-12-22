@@ -21,10 +21,8 @@
   - The Super Assembler Matrix can batch-craft durability-based tool recipes according to available CPU and matrix parallelism.
 - 开放吞噬盘 `BigInteger` 插入 API，供第三方模组向吞噬盘写入大整数数量。（by [@C-H716](https://github.com/C-H716) in [5c0fd393](https://github.com/GaLicn/ExtendedAE_Plus/commit/5c0fd393)）
   - Exposed a `BigInteger` insertion API for third-party mods to write large quantities into Devourer Cells.
-- 吞噬核心佩戴于 Curios 头部饰品槽时，可在头顶显示带引力透镜的黑洞并渲染夜空黑洞；右键可切换头顶、夜空或同时显示，客户端配置可按月相交替写实与像素风格，并新增“行走的事件视界”成就。（by [@C-H716](https://github.com/C-H716) in [ed578a1b](https://github.com/GaLicn/ExtendedAE_Plus/commit/ed578a1b)、[24f53c4f](https://github.com/GaLicn/ExtendedAE_Plus/commit/24f53c4f)、[73d34874](https://github.com/GaLicn/ExtendedAE_Plus/commit/73d34874)、[d02a7d67](https://github.com/GaLicn/ExtendedAE_Plus/commit/d02a7d67)、[ccc75d5d](https://github.com/GaLicn/ExtendedAE_Plus/commit/ccc75d5d)、[0d737a04](https://github.com/GaLicn/ExtendedAE_Plus/commit/0d737a04)）
-  - When equipped in a Curios head slot, the Devouring Core renders a gravitationally lensed black hole above the player and another in the night sky. Right-click to show both, head only, or sky only; a client option can alternate realistic and pixel styles by moon phase. Added the Walking Event Horizon advancement.
-- 为吞噬盘描述及吞噬核心相关成就文字添加动态文本效果。（by [@C-H716](https://github.com/C-H716) in [fa30d5b2](https://github.com/GaLicn/ExtendedAE_Plus/commit/fa30d5b2)、[194d8ccd](https://github.com/GaLicn/ExtendedAE_Plus/commit/194d8ccd)）
-  - Added animated text to the Devourer Cell description and related Devouring Core advancement text.
+- 为吞噬盘与吞噬核心的物品描述添加动态文本效果。（by [@C-H716](https://github.com/C-H716) in [fa30d5b2](https://github.com/GaLicn/ExtendedAE_Plus/commit/fa30d5b2)、[194d8ccd](https://github.com/GaLicn/ExtendedAE_Plus/commit/194d8ccd)）
+  - Added animated text to the Devourer Cell and Devouring Core item descriptions.
 - 添加玩偶互动。（by [@C-H716](https://github.com/C-H716) in [690c2de1](https://github.com/GaLicn/ExtendedAE_Plus/commit/690c2de1)）
   - Add doll interaction.
 

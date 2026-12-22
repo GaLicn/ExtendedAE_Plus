@@ -180,7 +180,7 @@ public final class ModItems {
             "spatial_core",
             () -> new Item(new Item.Properties().fireResistant().rarity(Rarity.EPIC))
     );
-    // 吞噬核心。实现 Equipable 以支持右键装备到头部槽位，装备后由客户端渲染器绘制黑洞。
+    // 吞噬核心，用于制作吞噬盘。
     public static final DeferredItem<InfinityCoreItem> INFINITY_CORE = ITEMS.register(
             "infinity_core",
             () -> new InfinityCoreItem(new Item.Properties().fireResistant().rarity(Rarity.EPIC))

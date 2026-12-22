@@ -2,25 +2,25 @@
   "parent": "minecraft:story/root",
   "display": {
     "icon": {
-      "id": "extendedae_plus:infinity_core"
+      "id": "extendedae_plus:infinity_biginteger_cell"
     },
     "title": {
-      "translate": "advancements.extendedae_plus.walking_event_horizon.title"
+      "translate": "advancements.extendedae_plus.devourer_of_cosmic_silence.title"
     },
     "description": {
-      "translate": "advancements.extendedae_plus.walking_event_horizon.description"
+      "translate": "advancements.extendedae_plus.devourer_of_cosmic_silence.description"
     },
     "frame": "challenge",
     "show_toast": true,
     "announce_to_chat": true
   },
   "criteria": {
-    "has_infinity_core": {
+    "has_devourer_of_cosmic_silence": {
       "conditions": {
         "items": [
           {
             "items": [
-              "extendedae_plus:infinity_core"
+              "extendedae_plus:infinity_biginteger_cell"
             ]
           }
         ]
@@ -30,7 +30,7 @@
   },
   "requirements": [
     [
-      "has_infinity_core"
+      "has_devourer_of_cosmic_silence"
     ]
   ],
   "sends_telemetry_event": false
