@@ -10,7 +10,7 @@
     "description": {
       "translate": "advancements.extendedae_plus.devouring_core.description"
     },
-    "frame": "goal",
+    "frame": "challenge",
     "show_toast": true,
     "announce_to_chat": true
   },
