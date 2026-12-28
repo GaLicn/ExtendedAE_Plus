@@ -51,7 +51,17 @@ public class OpenCraftFromJeiC2SPacket {
             var grid = WirelessTerminalLocator.getConnectedGrid(player, located);
             if (grid == null) return;
 
-            AEKey craftable = CraftableKeyResolver.resolve(grid.getCraftingService(), what);
+            var crafting = grid.getCraftingService();
+            AEKey craftable;
+            if (net.minecraftforge.fml.ModList.get().isLoaded("ae2_gvt") && !crafting.isCraftable(what)) {
+                // 双星会在 getCraftingFor 中隐藏仅由中枢执行的处理样板。
+                // 从网络公布的产物中优先匹配原键，排除仅能由发信器提供的资源。
+                var outputs = crafting.getCraftables(key -> key.getPrimaryKey().equals(what.getPrimaryKey())
+                        && (!crafting.canEmitFor(key) || crafting.isCraftable(key)));
+                craftable = outputs.contains(what) ? what : crafting.getFuzzyCraftable(what, outputs::contains);
+            } else {
+                craftable = CraftableKeyResolver.resolve(crafting, what);
+            }
             if (craftable == null) {
                 String name = what.getDisplayName().getString();
                 if (name != null && !name.isEmpty()) {
