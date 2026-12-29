@@ -11,7 +11,6 @@ import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerM
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -83,7 +82,7 @@ public abstract class TileAssemblerMatrixGlassMixin implements SuperAssemblerMat
                     .setValue(BlockAssemblerMatrixBase.FORMED, formed)
                     .setValue(BlockAssemblerMatrixBase.POWERED, formed && glass.getMainNode().isActive());
             if (newState != state) {
-                level.setBlock(blockEntity.getBlockPos(), newState, Block.UPDATE_CLIENTS);
+                level.setBlock(blockEntity.getBlockPos(), newState, STATUS_UPDATE_FLAGS);
             }
         }
     }

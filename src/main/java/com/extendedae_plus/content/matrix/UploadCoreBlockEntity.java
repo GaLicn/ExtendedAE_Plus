@@ -12,7 +12,6 @@ import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerM
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -109,7 +108,7 @@ public class UploadCoreBlockEntity extends TileAssemblerMatrixFunction implement
                     .setValue(BlockAssemblerMatrixBase.FORMED, formed)
                     .setValue(BlockAssemblerMatrixBase.POWERED, powered);
             if (newState != state) {
-                this.level.setBlock(this.worldPosition, newState, Block.UPDATE_CLIENTS);
+                this.level.setBlock(this.worldPosition, newState, STATUS_UPDATE_FLAGS);
             }
         }
     }

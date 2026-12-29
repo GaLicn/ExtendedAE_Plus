@@ -19,6 +19,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
+import static com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator.getLoadedBlockEntity;
+import static com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator.getLoadedChunk;
+
 /** 终极超级装配矩阵的固定结构定义。 */
 public final class UltimateSuperAssemblerMatrixStructure {
 
@@ -53,15 +56,32 @@ public final class UltimateSuperAssemblerMatrixStructure {
         for (var iterator = connectedPositions.iterator(); iterator.hasNext();) {
             long packedPosition = iterator.nextLong();
             position.set(packedPosition);
-            if (!(level.getBlockEntity(position) instanceof UploadCoreBlockEntity)) {
+            if (!(getLoadedBlockEntity(level, position) instanceof UploadCoreBlockEntity)) {
                 continue;
             }
-            for (var anchor : UPLOAD_CORE_ANCHORS) {
-                long origin = BlockPos.asLong(position.getX() - anchor.getX(), position.getY() - anchor.getY(),
-                        position.getZ() - anchor.getZ());
-                if (checkedOrigins.add(origin) && matches(level, origin, definition)) {
-                    return new Match(BlockPos.of(origin));
-                }
+            var match = findMatchAtUploadCore(level, position, definition, checkedOrigins);
+            if (match != null) {
+                return match;
+            }
+        }
+        return null;
+    }
+
+    static @Nullable Match findMatchAtUploadCore(ServerLevel level, BlockPos uploadCorePos) {
+        if (!(getLoadedBlockEntity(level, uploadCorePos) instanceof UploadCoreBlockEntity)) {
+            return null;
+        }
+        var definition = getDefinition(level);
+        return definition == null ? null : findMatchAtUploadCore(level, uploadCorePos, definition, new LongOpenHashSet());
+    }
+
+    private static @Nullable Match findMatchAtUploadCore(ServerLevel level, BlockPos uploadCorePos,
+            List<ExpectedBlock> definition, LongOpenHashSet checkedOrigins) {
+        for (var anchor : UPLOAD_CORE_ANCHORS) {
+            long origin = BlockPos.asLong(uploadCorePos.getX() - anchor.getX(), uploadCorePos.getY() - anchor.getY(),
+                    uploadCorePos.getZ() - anchor.getZ());
+            if (checkedOrigins.add(origin) && matches(level, origin, definition)) {
+                return new Match(BlockPos.of(origin));
             }
         }
         return null;
@@ -108,9 +128,13 @@ public final class UltimateSuperAssemblerMatrixStructure {
         int originY = BlockPos.getY(origin);
         int originZ = BlockPos.getZ(origin);
         for (var expected : definition) {
-            // 空气位不是结构部件，允许玩家在这些坐标保留其他方块。
-            if (!expected.air && !level.getBlockState(position.set(
-                    originX + expected.x, originY + expected.y, originZ + expected.z)).is(expected.block)) {
+            // 空气位允许保留其他方块，也无需等待其所在区块加载。
+            if (expected.air) {
+                continue;
+            }
+            position.set(originX + expected.x, originY + expected.y, originZ + expected.z);
+            var chunk = getLoadedChunk(level, position);
+            if (chunk == null || !chunk.getBlockState(position).is(expected.block)) {
                 return false;
             }
         }

@@ -44,6 +44,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
@@ -82,6 +83,8 @@ public class ExtendedAEPlus {
         NeoForge.EVENT_BUS.register(this);
         NeoForge.EVENT_BUS.register(JeiSyncManager.class);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onStorageLevelLoad);
+        NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onChunkLoad);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
@@ -99,6 +102,18 @@ public class ExtendedAEPlus {
     private static void onStorageLevelLoad(LevelEvent.Load event) {
         if (event.getLevel() instanceof ServerLevel level && level.dimension() == ServerLevel.OVERWORLD) {
             bindStorage(level.getServer());
+        }
+    }
+
+    private static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel serverLevel) {
+            SuperAssemblerMatrixCalculator.clearScheduledRecalculations(serverLevel);
+        }
+    }
+
+    private static void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel serverLevel) {
+            SuperAssemblerMatrixCalculator.scheduleUltimateAfterChunkLoad(serverLevel, event.getChunk());
         }
     }
 
