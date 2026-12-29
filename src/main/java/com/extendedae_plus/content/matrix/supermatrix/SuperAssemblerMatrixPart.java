@@ -2,9 +2,13 @@ package com.extendedae_plus.content.matrix.supermatrix;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.Nullable;
 
 public interface SuperAssemblerMatrixPart {
+
+    // 成型与供电状态不改变方块形状，跳过邻居形状更新以避免读取未加载区块。
+    int STATUS_UPDATE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
     BlockPos eap$getSuperMatrixPos();
 

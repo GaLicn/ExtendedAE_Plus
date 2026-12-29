@@ -9,7 +9,6 @@ import com.glodblock.github.extendedae.common.me.matrix.ClusterAssemblerMatrix;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -77,7 +76,7 @@ public class SpeedCorePlusBlockEntity extends TileAssemblerMatrixFunction implem
                     .setValue(BlockAssemblerMatrixBase.FORMED, formed)
                     .setValue(BlockAssemblerMatrixBase.POWERED, powered);
             if (newState != state) {
-                this.level.setBlock(this.worldPosition, newState, Block.UPDATE_CLIENTS);
+                this.level.setBlock(this.worldPosition, newState, STATUS_UPDATE_FLAGS);
             }
         }
     }

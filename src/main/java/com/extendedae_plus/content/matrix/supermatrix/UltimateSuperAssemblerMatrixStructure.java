@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
+import static com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator.getLoadedBlockEntity;
+import static com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator.getLoadedChunk;
 import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
 /** 终极超级装配矩阵的固定结构定义。 */
@@ -55,7 +57,7 @@ public final class UltimateSuperAssemblerMatrixStructure {
         for (var iterator = connectedPositions.iterator(); iterator.hasNext();) {
             long packedPosition = iterator.nextLong();
             position.set(packedPosition);
-            if (!(level.getBlockEntity(position) instanceof UploadCoreBlockEntity)) {
+            if (!(getLoadedBlockEntity(level, position) instanceof UploadCoreBlockEntity)) {
                 continue;
             }
             var match = findMatchAtUploadCore(level, position, definition, checkedOrigins);
@@ -69,7 +71,7 @@ public final class UltimateSuperAssemblerMatrixStructure {
     /** 以上传核心为固定锚点校验，避免稀疏结构被连通扫描分割。 */
     public static @Nullable Match findMatchAtUploadCore(ServerLevel level, BlockPos uploadCorePos) {
         var definition = getDefinition(level);
-        if (definition == null || !(level.getBlockEntity(uploadCorePos) instanceof UploadCoreBlockEntity)) {
+        if (definition == null || !(getLoadedBlockEntity(level, uploadCorePos) instanceof UploadCoreBlockEntity)) {
             return null;
         }
         return findMatchAtUploadCore(level, uploadCorePos, definition, new LongOpenHashSet());
@@ -128,9 +130,13 @@ public final class UltimateSuperAssemblerMatrixStructure {
         int originY = BlockPos.getY(origin);
         int originZ = BlockPos.getZ(origin);
         for (var expected : definition) {
-            // 空气位不是结构部件，允许玩家在这些坐标保留其他方块。
-            if (!expected.air && !level.getBlockState(position.set(
-                    originX + expected.x, originY + expected.y, originZ + expected.z)).is(expected.block)) {
+            // 空气位允许保留其他方块，也无需等待其所在区块加载。
+            if (expected.air) {
+                continue;
+            }
+            position.set(originX + expected.x, originY + expected.y, originZ + expected.z);
+            var chunk = getLoadedChunk(level, position);
+            if (chunk == null || !chunk.getBlockState(position).is(expected.block)) {
                 return false;
             }
         }

@@ -245,12 +245,7 @@ public class ExtendedAEPlus {
         if (!(event.getLevel() instanceof ServerLevel serverLevel)) {
             return;
         }
-        for (var pos : event.getChunk().getBlockEntitiesPos()) {
-            // 区块事件不依赖 AE2 的 onReady，直接从方块状态恢复终极结构锚点。
-            if (event.getChunk().getBlockState(pos).is(ModBlocks.ASSEMBLER_MATRIX_UPLOAD_CORE.get())) {
-                SuperAssemblerMatrixCalculator.scheduleUltimateLoadRecalculate(serverLevel, pos);
-            }
-        }
+        SuperAssemblerMatrixCalculator.scheduleUltimateAfterChunkLoad(serverLevel, event.getChunk());
     }
 
     /**

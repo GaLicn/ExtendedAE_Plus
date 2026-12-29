@@ -1,6 +1,7 @@
 package com.extendedae_plus.content.matrix.supermatrix;
 
 import com.extendedae_plus.content.matrix.HybridCoreBlockEntity;
+import com.extendedae_plus.init.ModBlocks;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixBase;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixGlass;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
@@ -9,7 +10,12 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunk.EntityCreationType;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -39,9 +45,49 @@ public final class SuperAssemblerMatrixCalculator {
 
     /** 仅结构部件变化时触发重算，忽略相邻机器和红石的普通方块更新。 */
     public static void scheduleAfterNeighborChange(ServerLevel level, BlockPos start, BlockPos changedPos) {
-        if (isStructureComponent(level.getBlockEntity(changedPos))) {
+        if (isStructureComponent(getLoadedBlockEntity(level, changedPos))) {
             scheduleRecalculate(level, start);
         }
+    }
+
+    public static void scheduleUltimateAfterChunkLoad(ServerLevel level, ChunkAccess chunk) {
+        var center = chunk.getPos();
+        if (!scheduleChunkUploadCores(level, chunk, center)) {
+            return;
+        }
+
+        // 固定结构水平尺寸为 14×14，框架所在区块载入后可重新校验相邻区块中已加载的上传核心。
+        var chunkSource = level.getChunkSource();
+        for (int offsetX = -1; offsetX <= 1; offsetX++) {
+            for (int offsetZ = -1; offsetZ <= 1; offsetZ++) {
+                if (offsetX == 0 && offsetZ == 0) {
+                    continue;
+                }
+                var neighbor = chunkSource.getChunkNow(center.x + offsetX, center.z + offsetZ);
+                if (neighbor != null) {
+                    scheduleChunkUploadCores(level, neighbor, center);
+                }
+            }
+        }
+    }
+
+    private static boolean scheduleChunkUploadCores(ServerLevel level, ChunkAccess chunk, ChunkPos loadedChunk) {
+        var uploadCore = ModBlocks.ASSEMBLER_MATRIX_UPLOAD_CORE.get();
+        var frame = ModBlocks.SUPER_ASSEMBLER_MATRIX_FRAME.get();
+        boolean hasFrame = false;
+        for (var pos : chunk.getBlockEntitiesPos()) {
+            var state = chunk.getBlockState(pos);
+            // 区块载入事件可早于 AE2 的 onReady，因此通过方块状态识别上传核心。
+            if (state.is(uploadCore)) {
+                if (pos.getX() >= loadedChunk.getMinBlockX() - 7 && pos.getX() <= loadedChunk.getMaxBlockX() + 7
+                        && pos.getZ() >= loadedChunk.getMinBlockZ() - 7 && pos.getZ() <= loadedChunk.getMaxBlockZ() + 7) {
+                    scheduleUltimateLoadRecalculate(level, pos);
+                }
+            } else if (state.is(frame)) {
+                hasFrame = true;
+            }
+        }
+        return hasFrame;
     }
 
     /** 上传核心随区块载入后分阶段复核，覆盖跨区块方块实体的异步初始化。 */
@@ -89,9 +135,12 @@ public final class SuperAssemblerMatrixCalculator {
         while (!pending.isEmpty()) {
             long start = pending.iterator().nextLong();
             pending.remove(start);
+            var startPos = BlockPos.of(start);
+            if (getLoadedChunk(level, startPos) == null) {
+                continue;
+            }
             // 上传核心是终极结构的固定锚点，直接校验以绕过稀疏内部的连通扫描。
-            if (tryFormUltimate(level, UltimateSuperAssemblerMatrixStructure.findMatchAtUploadCore(level,
-                    BlockPos.of(start)))) {
+            if (tryFormUltimate(level, UltimateSuperAssemblerMatrixStructure.findMatchAtUploadCore(level, startPos))) {
                 continue;
             }
             var positions = collectConnectedPositions(level, start);
@@ -105,7 +154,6 @@ public final class SuperAssemblerMatrixCalculator {
             return;
         }
 
-        var parts = collectSuperParts(level, positions);
         var ultimateMatch = UltimateSuperAssemblerMatrixStructure.findMatch(level, positions);
         if (ultimateMatch != null) {
             tryFormUltimate(level, ultimateMatch);
@@ -114,6 +162,10 @@ public final class SuperAssemblerMatrixCalculator {
 
         var min = min(positions);
         var max = max(positions);
+        if (!areChunksLoaded(level, min, max)) {
+            return;
+        }
+        var parts = collectSuperParts(level, positions);
         var cluster = verifyAndCreate(level, min, max);
         if (cluster == null) {
             clear(parts);
@@ -134,7 +186,7 @@ public final class SuperAssemblerMatrixCalculator {
         return tryFormUltimate(level, new UltimateSuperAssemblerMatrixStructure.Match(origin));
     }
 
-    private static boolean tryFormUltimate(ServerLevel level, @org.jetbrains.annotations.Nullable UltimateSuperAssemblerMatrixStructure.Match match) {
+    private static boolean tryFormUltimate(ServerLevel level, @Nullable UltimateSuperAssemblerMatrixStructure.Match match) {
         if (match == null) {
             return false;
         }
@@ -158,7 +210,7 @@ public final class SuperAssemblerMatrixCalculator {
             SuperAssemblerMatrixCluster cluster) {
         destroyExisting(parts);
         for (var pos : BlockPos.betweenClosed(min, max)) {
-            var part = asPart(level.getBlockEntity(pos));
+            var part = asPart(getLoadedBlockEntity(level, pos));
             if (part != null) {
                 cluster.addPart(part);
             }
@@ -179,7 +231,7 @@ public final class SuperAssemblerMatrixCalculator {
                 continue;
             }
             position.set(packedPosition);
-            if (!isStructureComponent(level.getBlockEntity(position))) {
+            if (!isStructureComponent(getLoadedBlockEntity(level, position))) {
                 continue;
             }
             result.add(packedPosition);
@@ -196,7 +248,7 @@ public final class SuperAssemblerMatrixCalculator {
         var position = new BlockPos.MutableBlockPos();
         for (var iterator = positions.iterator(); iterator.hasNext();) {
             position.set(iterator.nextLong());
-            var part = asPart(level.getBlockEntity(position));
+            var part = asPart(getLoadedBlockEntity(level, position));
             if (part != null) {
                 parts.add(part);
             }
@@ -204,21 +256,34 @@ public final class SuperAssemblerMatrixCalculator {
         return parts;
     }
 
-    private static Set<SuperAssemblerMatrixPart> collectSuperParts(ServerLevel level, BlockPos min, BlockPos max) {
-        var parts = new HashSet<SuperAssemblerMatrixPart>();
-        for (var pos : BlockPos.betweenClosed(min, max)) {
-            var part = asPart(level.getBlockEntity(pos));
-            if (part != null) {
-                parts.add(part);
+    private static boolean areChunksLoaded(ServerLevel level, BlockPos min, BlockPos max) {
+        var chunkSource = level.getChunkSource();
+        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                if (chunkSource.getChunkNow(x, z) == null) {
+                    return false;
+                }
             }
         }
-        return parts;
+        return true;
+    }
+
+    static @Nullable LevelChunk getLoadedChunk(ServerLevel level, BlockPos pos) {
+        return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    static @Nullable BlockEntity getLoadedBlockEntity(ServerLevel level, BlockPos pos) {
+        if (level.isOutsideBuildHeight(pos)) {
+            return null;
+        }
+        var chunk = getLoadedChunk(level, pos);
+        return chunk == null ? null : chunk.getBlockEntity(pos, EntityCreationType.IMMEDIATE);
     }
 
     private static Set<SuperAssemblerMatrixPart> collectUltimateParts(ServerLevel level, BlockPos min, BlockPos max) {
         var parts = new HashSet<SuperAssemblerMatrixPart>();
         for (var pos : BlockPos.betweenClosed(min, max)) {
-            var blockEntity = level.getBlockEntity(pos);
+            var blockEntity = getLoadedBlockEntity(level, pos);
             if (blockEntity instanceof SuperAssemblerMatrixPart part) {
                 parts.add(part);
             }
@@ -235,7 +300,7 @@ public final class SuperAssemblerMatrixCalculator {
 
         boolean anyHybridCore = false;
         for (var pos : BlockPos.betweenClosed(min, max)) {
-            var blockEntity = level.getBlockEntity(pos);
+            var blockEntity = getLoadedBlockEntity(level, pos);
             if (!isStructureComponent(blockEntity)) {
                 return null;
             }
