@@ -18,6 +18,7 @@ import net.minecraft.world.item.ItemStack;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogic;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogicHost;
 import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Dynamic;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -27,7 +28,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** AdvancedAE 高级供应器的频道卡、升级槽和统一无线连接适配。 */
-@Mixin(value = AdvPatternProviderLogic.class, remap = false)
+@Mixin(value = AdvPatternProviderLogic.class, priority = 900, remap = false)
 public abstract class AdvPatternProviderLogicChannelCardMixin
         implements CompatUpgradeProvider, IInterfaceWirelessLinkBridge {
     @Shadow @Final private AdvPatternProviderLogicHost host;
@@ -90,9 +91,10 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         this.eap$getChannelCardController().onUnloaded();
     }
 
-    @Inject(method = "onMainNodeStateChanged", at = @At("TAIL"))
-    private void eap$nodeChanged(CallbackInfo ci) {
-        this.eap$getChannelCardController().onNodeChanged();
+    @Dynamic("Applied Flux 的升级槽变更回调")
+    @Inject(method = {"af_$onUpgradesChanged", "af_onUpgradesChanged"}, at = @At("TAIL"), require = 0)
+    private void eap$onAppFluxUpgradesChanged(CallbackInfo ci) {
+        this.eap$getChannelCardController().onUpgradesChanged();
     }
 
     @Override
@@ -108,19 +110,12 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
                     this::eap$getFallbackOwner,
                     () -> new GenericNodeEndpointImpl(this.host::getBlockEntity, this.mainNode::getNode),
                     this::eap$notifyChanged,
-                    this::eap$wakeNode,
                     this::eap$isClientSide);
             if (this.host.getBlockEntity() != null) {
                 ChannelCardConnectionController.register(this.host.getBlockEntity(), this.eap$channelController);
             }
         }
         return this.eap$channelController;
-    }
-
-    @Override
-    public boolean eap$shouldKeepTicking() {
-        return UpgradeSlotCompat.usesAppfluxUpgradeSlots()
-                || IInterfaceWirelessLinkBridge.super.eap$shouldKeepTicking();
     }
 
     @Override
@@ -156,10 +151,5 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         if (this.host.getBlockEntity() instanceof AEBaseBlockEntity blockEntity) {
             blockEntity.markForUpdate();
         }
-    }
-
-    @Unique
-    private void eap$wakeNode() {
-        this.mainNode.ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node));
     }
 }

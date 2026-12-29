@@ -8,6 +8,7 @@ import appeng.helpers.InterfaceLogicHost;
 import com.extendedae_plus.ae.wireless.endpoint.InterfaceNodeEndpointImpl;
 import com.extendedae_plus.api.bridge.IInterfaceWirelessLinkBridge;
 import com.extendedae_plus.util.wireless.ChannelCardConnectionController;
+import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -31,11 +32,6 @@ public abstract class InterfaceLogicChannelCardMixin implements IInterfaceWirele
         this.eap$getChannelCardController().onUpgradesChanged();
     }
 
-    @Inject(method = "gridChanged", at = @At("TAIL"), remap = false)
-    private void eap$gridChanged(CallbackInfo ci) {
-        this.eap$getChannelCardController().onNodeChanged();
-    }
-
     @Inject(method = "readFromNBT", at = @At("TAIL"), remap = false)
     private void eap$loaded(CompoundTag tag, CallbackInfo ci) {
         this.eap$getChannelCardController().onLoaded();
@@ -54,7 +50,6 @@ public abstract class InterfaceLogicChannelCardMixin implements IInterfaceWirele
                     this::eap$getFallbackOwner,
                     () -> new InterfaceNodeEndpointImpl(this.host, this.mainNode::getNode),
                     this::eap$notifyChanged,
-                    this::eap$wakeNode,
                     this::eap$isClientSide);
             if (this.host.getBlockEntity() != null) {
                 ChannelCardConnectionController.register(this.host.getBlockEntity(), this.eap$channelController);
@@ -70,7 +65,7 @@ public abstract class InterfaceLogicChannelCardMixin implements IInterfaceWirele
     }
 
     @Unique
-    private java.util.UUID eap$getFallbackOwner() {
+    private UUID eap$getFallbackOwner() {
         var node = this.mainNode != null ? this.mainNode.getNode() : null;
         return node != null ? node.getOwningPlayerProfileId() : null;
     }
@@ -83,10 +78,4 @@ public abstract class InterfaceLogicChannelCardMixin implements IInterfaceWirele
         }
     }
 
-    @Unique
-    private void eap$wakeNode() {
-        if (this.mainNode != null) {
-            this.mainNode.ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node));
-        }
-    }
 }

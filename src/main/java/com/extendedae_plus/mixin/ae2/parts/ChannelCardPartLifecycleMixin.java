@@ -8,39 +8,30 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** 部件加入/移出世界时统一驱动频道卡控制器。 */
+/** 根据部件进出世界的生命周期恢复或解除频道订阅。 */
 @Mixin(value = AEBasePart.class, remap = false)
 public abstract class ChannelCardPartLifecycleMixin {
     @Inject(method = "addToWorld", at = @At("TAIL"))
-    private void eap$loadChannelController(CallbackInfo ci) {
-        if ((Object) this instanceof IInterfaceWirelessLinkBridge bridge
-                && bridge.eap$getChannelCardController() != null) {
+    private void eap$loadChannelCardController(CallbackInfo ci) {
+        if (this instanceof IInterfaceWirelessLinkBridge bridge) {
             var controller = bridge.eap$getChannelCardController();
-            controller.onLoaded();
-            // 卸载时摘过条目，重新进世界要重新挂回宿主，否则之后方块实体被移除就漏掉了这个控制器。
-            eap$reRegisterController(controller);
-        }
-    }
-
-    @Inject(method = "removeFromWorld", at = @At("HEAD"))
-    private void eap$unloadChannelController(CallbackInfo ci) {
-        if ((Object) this instanceof IInterfaceWirelessLinkBridge bridge
-                && bridge.eap$getChannelCardController() != null) {
-            var controller = bridge.eap$getChannelCardController();
-            controller.onUnloaded();
-            // 部件被单独拆掉时宿主方块实体仍然存活，必须摘掉自己的条目，
-            // 否则长期存活的缆线总线会一直累积已失效的控制器。
-            var host = ((AEBasePart) (Object) this).getHost();
-            if (host != null) {
-                ChannelCardConnectionController.unregister(host.getBlockEntity(), controller);
+            if (controller != null) {
+                var part = (AEBasePart) (Object) this;
+                ChannelCardConnectionController.register(part.getBlockEntity(), controller);
+                controller.onLoaded();
             }
         }
     }
 
-    private void eap$reRegisterController(ChannelCardConnectionController controller) {
-        var host = ((AEBasePart) (Object) this).getHost();
-        if (host != null) {
-            ChannelCardConnectionController.register(host.getBlockEntity(), controller);
+    @Inject(method = "removeFromWorld", at = @At("HEAD"))
+    private void eap$unloadChannelCardController(CallbackInfo ci) {
+        if (this instanceof IInterfaceWirelessLinkBridge bridge) {
+            var controller = bridge.eap$getChannelCardController();
+            if (controller != null) {
+                controller.onUnloaded();
+                var part = (AEBasePart) (Object) this;
+                ChannelCardConnectionController.unregister(part.getBlockEntity(), controller);
+            }
         }
     }
 }

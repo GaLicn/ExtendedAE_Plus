@@ -196,6 +196,7 @@ dependencies {
     modImplementation "curse.maven:configuration-444699:5840405"
 
     //ftbteams
+    modCompileOnly "dev.architectury:architectury-forge:9.2.14"
     modCompileOnly "curse.maven:ftb-teams-forge-404468:6130786"
     modCompileOnly "curse.maven:ftb-library-forge-404465:6807424"
     modRuntimeOnly "curse.maven:ftb-teams-forge-404468:6130786"
@@ -285,6 +286,7 @@ if (providers.gradleProperty('wornToolGameTest').isPresent()) {
     apply from: 'src/test/worn-tool-gametest.gradle'
 }
 
-if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
+if (providers.gradleProperty('machineBatchGameTest').isPresent()
+        || providers.gradleProperty('wirelessGameTest').isPresent()) {
     apply from: 'src/test/machine-batch-gametest.gradle'
 }

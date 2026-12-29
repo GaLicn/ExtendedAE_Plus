@@ -1,6 +1,7 @@
 import java.util.zip.ZipFile
 
-def profile = providers.gradleProperty('machineBatchProfile').getOrElse('all')
+def wireless = providers.gradleProperty('wirelessGameTest').isPresent()
+def profile = providers.gradleProperty('machineBatchProfile').getOrElse(wireless ? 'core' : 'all')
 if (!(profile in ['all', 'core', 'machines', 'none', 'mekanism', 'lightning', 'neoeco', 'listing', 'production'])) {
     throw new GradleException("未知的智能翻倍测试配置 ${profile}")
 }
@@ -31,7 +32,7 @@ if (production) {
     extraRuntime += ['appliedenergistics2-forge-', 'jade-', 'configuration-']
 }
 
-def testClasses = layout.buildDirectory.dir("classes/java/machine-batch-${profile}")
+def testClasses = layout.buildDirectory.dir("classes/java/${wireless ? 'wireless' : 'machine-batch'}-${profile}")
 sourceSets {
     machineBatchGameTest {
         java.setSrcDirs(['src/test/java'])
@@ -39,7 +40,9 @@ sourceSets {
         java.destinationDirectory = testClasses
         java.exclude '**/WornToolGameTests.java', '**/MatrixNetworkGameTests.java',
                 '**/StandardToolCpuGameTests.java'
-        if (isolated) {
+        if (wireless) {
+            java.include '**/MachineBatchTestMod.java', '**/WirelessGameTests.java'
+        } else if (isolated) {
             java.include '**/MachineBatchTestMod.java', '**/BatchDispatchTestNetwork.java',
                     profile == 'lightning' ? '**/LightningTechBatchGameTests.java' :
                             profile == 'neoeco' ? '**/NeoEcoBatchGameTests.java' : '**/InfinityListingGameTests.java'
@@ -49,7 +52,7 @@ sourceSets {
         } else {
             java.include 'com/extendedae_plus/gametest/**'
             java.exclude '**/LightningTechBatchGameTests.java', '**/NeoEcoBatchGameTests.java',
-                    '**/InfinityListingEcoGameTests.java'
+                    '**/InfinityListingEcoGameTests.java', '**/WirelessGameTests.java'
             if (!production) {
                 java.exclude '**/BotaniaBatchGameTests.java', '**/GtceuBatchGameTests.java'
             }
@@ -179,7 +182,7 @@ loom.runs {
         environment 'gametestserver'
         forgeTemplate 'gameTestServer'
         source sourceSets.machineBatchGameTest
-        runDir "build/machine-batch-game-${profile}"
+        runDir "build/${wireless ? 'wireless-game' : 'machine-batch-game'}-${profile}"
         property 'forge.enabledGameTestNamespaces', 'eap_machine_batch_test'
         mods {
             extendedae_plus { sourceSet sourceSets.main }

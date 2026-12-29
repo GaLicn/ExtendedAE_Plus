@@ -4,6 +4,8 @@ import appeng.api.client.StorageCellModels;
 import appeng.api.storage.StorageCells;
 import appeng.block.AEBaseEntityBlock;
 import appeng.menu.locator.MenuLocators;
+import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
+import com.extendedae_plus.ae.wireless.WirelessMasterRegistry;
 import com.extendedae_plus.api.storage.InfinityBigIntegerCellHandler;
 import com.extendedae_plus.client.ClientRegistrar;
 import com.extendedae_plus.client.DollBounceRenderer;
@@ -13,6 +15,7 @@ import com.extendedae_plus.client.UltimateSuperAssemblerMatrixPreviewRenderer;
 import com.extendedae_plus.client.event.CtrlQPatternKeyHandler;
 import com.extendedae_plus.client.event.EmiCtrlQHandler;
 import com.extendedae_plus.client.model.MatrixFrameModel;
+import com.extendedae_plus.compat.ftbteams.FTBTeamsCompat;
 import com.extendedae_plus.config.ModConfig;
 import com.extendedae_plus.content.ae2.MirrorPatternProviderBlockEntity;
 import com.extendedae_plus.content.matrix.CrafterCorePlusBlockEntity;
@@ -111,6 +114,9 @@ public class ExtendedAEPlus {
      * 通用初始化设置
      */
     private void commonSetup(final FMLCommonSetupEvent event) {
+        if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_FTB_TEAMS)) {
+            FTBTeamsCompat.registerWirelessListeners();
+        }
         StorageCells.addCellHandler(InfinityBigIntegerCellHandler.INSTANCE);
         StorageCellModels.registerModel(
                 ModItems.INFINITY_BIGINTEGER_CELL.get(),
@@ -227,6 +233,8 @@ public class ExtendedAEPlus {
 
     private static void onServerStopping(ServerStoppingEvent event) {
         serverStopping = true;
+        LabelNetworkRegistry.get(event.getServer()).shutdownAllVirtualNodes();
+        WirelessMasterRegistry.clear();
     }
 
     private static void onServerStopped(ServerStoppedEvent event) {
@@ -314,6 +322,9 @@ public class ExtendedAEPlus {
     public static void worldTick(TickEvent.LevelTickEvent event) {
         if (event.phase == TickEvent.Phase.END && event.side.isServer()
                 && event.level instanceof ServerLevel serverLevel) {
+            if (serverLevel.dimension() == ServerLevel.OVERWORLD && !serverStopping) {
+                WirelessMasterRegistry.refreshIfRequested();
+            }
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
         }
     }

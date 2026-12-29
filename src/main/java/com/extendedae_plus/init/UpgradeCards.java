@@ -57,6 +57,9 @@ public final class UpgradeCards {
             Upgrades.add(ModItems.CHANNEL_CARD.get(), AEParts.IMPORT_BUS, 1, ioBusGroup);
             Upgrades.add(ModItems.CHANNEL_CARD.get(), AEParts.EXPORT_BUS, 1, ioBusGroup);
             Upgrades.add(ModItems.CHANNEL_CARD.get(), AEParts.STORAGE_BUS, 1, storageGroup);
+            Upgrades.add(ModItems.CHANNEL_CARD.get(), TAG_STORAGE_BUS, 1, storageGroup);
+            Upgrades.add(ModItems.CHANNEL_CARD.get(), MOD_STORAGE_BUS, 1, storageGroup);
+            Upgrades.add(ModItems.CHANNEL_CARD.get(), PRECISE_STORAGE_BUS, 1, storageGroup);
 
             String storageCellGroup = GuiText.StorageCells.getTranslationKey();
             Upgrades.add(AEItems.FUZZY_CARD, ModItems.INFINITY_BIGINTEGER_CELL.get(), 1, storageCellGroup);

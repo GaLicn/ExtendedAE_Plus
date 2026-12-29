@@ -7,7 +7,6 @@ import appeng.api.config.YesNo;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
-import appeng.api.networking.IGridNodeListener;
 import appeng.api.networking.energy.IEnergyService;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.ticking.IGridTickable;
@@ -219,16 +218,6 @@ public class EntitySpeedTickerPart extends UpgradeablePart implements IGridTicka
         if (menu != null) {
             menu.broadcastChanges();
         }
-
-        this.eap$getChannelCardController().onUpgradesChanged();
-    }
-
-    @Override
-    protected void onMainNodeStateChanged(IGridNodeListener.State reason) {
-        super.onMainNodeStateChanged(reason);
-        if (reason == IGridNodeListener.State.GRID_BOOT) {
-            this.eap$getChannelCardController().onNodeChanged();
-        }
     }
 
     /**
@@ -240,8 +229,6 @@ public class EntitySpeedTickerPart extends UpgradeablePart implements IGridTicka
      */
     @Override
     public TickRateModulation tickingRequest(IGridNode iGridNode, int ticksSinceLastCall) {
-        this.eap$getChannelCardController().tick();
-
         if (!getAccelerateEnabled()) {
             return TickRateModulation.IDLE;
         }
@@ -510,7 +497,6 @@ public class EntitySpeedTickerPart extends UpgradeablePart implements IGridTicka
         super.removeFromWorld();
         cachedTarget = null;
         cachedTargetPos = null;
-        this.eap$getChannelCardController().onUnloaded();
     }
 
     // 获取红石信号状态
@@ -547,17 +533,7 @@ public class EntitySpeedTickerPart extends UpgradeablePart implements IGridTicka
                             () -> this.getHost().getBlockEntity(),
                             this::getActionableNode),
                     this::markPartForUpdate,
-                    () -> {
-                        var node = this.getActionableNode();
-                        if (node != null && node.getGrid() != null) {
-                            node.getGrid().getTickManager().wakeDevice(node);
-                        }
-                    },
                     this::isClientSide);
-            if (this.getHost().getBlockEntity() != null) {
-                ChannelCardConnectionController.register(
-                        this.getHost().getBlockEntity(), this.channelCardController);
-            }
         }
         return this.channelCardController;
     }

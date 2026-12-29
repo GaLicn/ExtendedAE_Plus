@@ -480,11 +480,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
         return this.eap$compatUpgrades != null ? this.eap$compatUpgrades : UpgradeInventories.empty();
     }
 
-    @Inject(method = "onMainNodeStateChanged", at = @At("TAIL"))
-    private void eap$compatOnMainNodeStateChangedTail(CallbackInfo ci) {
-        this.eap$getChannelCardController().onNodeChanged();
-    }
-
     @Override
     public ChannelCardConnectionController eap$getChannelCardController() {
         if (this.eap$channelController == null) {
@@ -493,7 +488,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
                     this::eap$getFallbackOwner,
                     () -> new GenericNodeEndpointImpl(this.host::getBlockEntity, this.mainNode::getNode),
                     this::eap$compatNotifyHostChanged,
-                    this::eap$wakeNode,
                     this::eap$isClientSide);
             if (this.host.getBlockEntity() != null) {
                 ChannelCardConnectionController.register(this.host.getBlockEntity(), this.eap$channelController);
@@ -506,11 +500,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     private boolean eap$isClientSide() {
         var blockEntity = this.host.getBlockEntity();
         return blockEntity != null && blockEntity.getLevel() != null && blockEntity.getLevel().isClientSide;
-    }
-
-    @Unique
-    private void eap$wakeNode() {
-        this.mainNode.ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node));
     }
 
     @Unique

@@ -8,8 +8,10 @@ import appeng.api.networking.IInWorldGridNodeHost;
 import appeng.api.networking.IManagedGridNode;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.config.ModConfig;
+import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceKey;
@@ -23,13 +25,12 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
-import java.util.Comparator;
 
 /**
  * 标签无线网络注册中心（SavedData）。
  * - 负责标签到频道（频率）的分配与复用；
  * - 创建/销毁虚拟节点，所有收发器连接到同一虚拟节点；
- * - 记录在线端点集合，端点卸载后需调用 unregister。
+ * - 持久化端点位置，在对应方块被移除或改绑时注销端点。
  */
 public class LabelNetworkRegistry extends SavedData {
     public static final String SAVE_ID = ExtendedAEPlus.MODID + "_label_networks";
@@ -97,8 +98,13 @@ public class LabelNetworkRegistry extends SavedData {
             network.ensureVirtualNode(beLevel);
         }
 
-        network.endpoints.add(new EndpointRef(dimKey, endpoint.getBlockPos()));
-        setDirty();
+        if (network.endpoints.add(new EndpointRef(beLevel.dimension(), endpoint.getBlockPos()))) {
+            // 旧版跨维网络的端点缺少实际维度，加载端点时补齐。
+            if (dimKey == null) {
+                network.endpoints.remove(new EndpointRef(null, endpoint.getBlockPos()));
+            }
+            setDirty();
+        }
         return network;
     }
 
@@ -108,12 +114,19 @@ public class LabelNetworkRegistry extends SavedData {
     public synchronized void unregister(IWirelessEndpoint endpoint) {
         ServerLevel level = endpoint.getServerLevel();
         if (level == null) return;
-        ResourceKey<Level> dimKey = ModConfig.INSTANCE.wirelessCrossDimEnable ? null : level.dimension();
         BlockPos pos = endpoint.getBlockPos();
         for (LabelNetwork net : networks.values()) {
-            net.endpoints.removeIf(ref -> ref.matches(dimKey, pos));
+            if (net.endpoints.removeIf(ref -> ref.matches(level.dimension(), pos))) {
+                net.releaseIfIdle();
+                setDirty();
+            }
         }
-        setDirty();
+    }
+
+    public synchronized void shutdownAllVirtualNodes() {
+        for (LabelNetwork net : networks.values()) {
+            net.destroyVirtualNode();
+        }
     }
 
     public synchronized LabelNetwork getNetwork(ServerLevel level, String rawLabel, @Nullable UUID placerId) {
@@ -260,7 +273,7 @@ public class LabelNetworkRegistry extends SavedData {
             this.managedNode.setFlags(GridFlags.DENSE_CAPACITY);
             this.managedNode.setIdlePowerUsage(0.0);
             this.managedNode.setInWorldNode(false);
-            this.managedNode.setVisualRepresentation(com.extendedae_plus.init.ModItems.LABELED_WIRELESS_TRANSCEIVER.get().getDefaultInstance());
+            this.managedNode.setVisualRepresentation(ModItems.LABELED_WIRELESS_TRANSCEIVER.get().getDefaultInstance());
             this.managedNode.setTagName("label_net_" + label);
             this.managedNode.create(hostLevel, null);
             return true;
@@ -272,6 +285,13 @@ public class LabelNetworkRegistry extends SavedData {
             }
             managedNode = null;
             virtualHost = null;
+        }
+
+        void releaseIfIdle() {
+            var node = node();
+            if (node != null && node.getConnections().isEmpty()) {
+                destroyVirtualNode();
+            }
         }
 
         public ListTag saveEndpoints() {
@@ -289,14 +309,15 @@ public class LabelNetworkRegistry extends SavedData {
             }
         }
 
-        public int endpointCount() {
-            return endpoints.size();
+        public int connectedEndpointCount() {
+            var node = node();
+            return node == null ? 0 : node.getConnections().size();
         }
     }
 
     public record EndpointRef(@Nullable ResourceKey<Level> dim, BlockPos pos) {
         public boolean matches(@Nullable ResourceKey<Level> currentDim, BlockPos currentPos) {
-            if (!Objects.equals(dim, currentDim)) return false;
+            if (dim != null && !dim.equals(currentDim)) return false;
             return pos.equals(currentPos);
         }
 
@@ -348,7 +369,7 @@ public class LabelNetworkRegistry extends SavedData {
         }
 
         @Override
-        public @Nullable IGridNode getGridNode(@Nullable net.minecraft.core.Direction dir) {
+        public @Nullable IGridNode getGridNode(@Nullable Direction dir) {
             return managedNode == null ? null : managedNode.getNode();
         }
     }

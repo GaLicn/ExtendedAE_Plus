@@ -46,7 +46,7 @@ public class LabelNetworkListC2SPacket {
             if (currentLabel != null && !currentLabel.isEmpty()) {
                 var network = LabelNetworkRegistry.get(level).getNetwork(level, currentLabel, te.getPlacerId());
                 if (network != null) {
-                    onlineCount = network.endpointCount();
+                    onlineCount = network.connectedEndpointCount();
                 }
             }
 
