@@ -20,11 +20,24 @@ import java.util.function.Supplier;
  * C2S: 请求当前终端可见的样板供应器列表（用于弹窗选择）。
  */
 public class RequestProvidersListC2SPacket {
-    public RequestProvidersListC2SPacket() {}
+    /** 静默模式：只回填客户端缓存用于本地唯一匹配判定，不打开弹窗。 */
+    private final boolean silent;
 
-    public static void encode(RequestProvidersListC2SPacket msg, FriendlyByteBuf buf) {}
+    public RequestProvidersListC2SPacket() {
+        this(false);
+    }
 
-    public static RequestProvidersListC2SPacket decode(FriendlyByteBuf buf) { return new RequestProvidersListC2SPacket(); }
+    public RequestProvidersListC2SPacket(boolean silent) {
+        this.silent = silent;
+    }
+
+    public static void encode(RequestProvidersListC2SPacket msg, FriendlyByteBuf buf) {
+        buf.writeBoolean(msg.silent);
+    }
+
+    public static RequestProvidersListC2SPacket decode(FriendlyByteBuf buf) {
+        return new RequestProvidersListC2SPacket(buf.readBoolean());
+    }
 
     public static void handle(RequestProvidersListC2SPacket msg, Supplier<NetworkEvent.Context> ctxSupplier) {
         var ctx = ctxSupplier.get();
@@ -34,21 +47,7 @@ public class RequestProvidersListC2SPacket {
 
             // Ctrl+Q pending 模式：不依赖编码终端，直接基于玩家网络给出列表（负数索引 ID）
             if (ProviderUploadUtil.hasPendingCtrlQPattern(player)) {
-                List<PatternContainer> containers = ProviderUploadUtil.listAvailableProvidersFromPlayerNetwork(player);
-                List<Long> idxIds = new ArrayList<>();
-                List<String> names = new ArrayList<>();
-                List<Integer> slots = new ArrayList<>();
-                for (int i = 0; i < containers.size(); i++) {
-                    var c = containers.get(i);
-                    if (c == null) continue;
-                    int empty = ProviderUploadUtil.getAvailableSlots(c);
-                    if (empty <= 0) continue;
-                    long encodedId = -1L - i;
-                    idxIds.add(encodedId);
-                    names.add(PatternProviderDataUtil.getProviderDisplayName(c));
-                    slots.add(empty);
-                }
-                ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(idxIds, names, slots), player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
+                sendPendingProviders(player, msg.silent);
                 return;
             }
 
@@ -67,13 +66,14 @@ public class RequestProvidersListC2SPacket {
                     if (!PatternProviderDataUtil.isProviderAvailable(id, accessMenu)) continue;
                     PatternContainer container = PatternTerminalUtil.getPatternContainerById(accessMenu, id);
                     int empty = ProviderUploadUtil.getAvailableSlots(container);
-                    if (empty <= 0) continue; // 只列出有空位的
+                    // 只列出有空位的；槽满但还能装扩容卡的也列出，上传时会自动取卡扩容
+                    if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(id, accessMenu)) continue;
                     filteredIds.add(id);
                     names.add(PatternProviderDataUtil.getProviderDisplayName(id, accessMenu));
                     slots.add(empty);
                 }
 
-                ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(filteredIds, names, slots), player.connection.connection, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT);
+                ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(filteredIds, names, slots, msg.silent), player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
                 return;
             }
 
@@ -86,14 +86,33 @@ public class RequestProvidersListC2SPacket {
                 var c = containers.get(i);
                 if (c == null) continue;
                 int empty = ProviderUploadUtil.getAvailableSlots(c);
-                if (empty <= 0) continue;
+                // 槽满但还能装扩容卡的供应器也列出：上传时会自动取卡扩容
+                if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(c)) continue;
                 long encodedId = -1L - i; // 约定：负数代表按索引
                 idxIds.add(encodedId);
                 names.add(PatternProviderDataUtil.getProviderDisplayName(c));
                 slots.add(empty);
             }
-            ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(idxIds, names, slots), player.connection.connection, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT);
+            ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(idxIds, names, slots, msg.silent), player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         });
         ctx.setPacketHandled(true);
+    }
+
+    public static void sendPendingProviders(ServerPlayer player, boolean silent) {
+        List<PatternContainer> containers = ProviderUploadUtil.listAvailableProvidersFromPlayerNetwork(player);
+        List<Long> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < containers.size(); i++) {
+            PatternContainer container = containers.get(i);
+            if (container == null) continue;
+            int empty = ProviderUploadUtil.getAvailableSlots(container);
+            if (empty <= 0 && !ProviderUploadUtil.canInstallExpansionCard(container)) continue;
+            ids.add(-1L - i);
+            names.add(PatternProviderDataUtil.getProviderDisplayName(container));
+            slots.add(empty);
+        }
+        ModNetwork.CHANNEL.sendTo(new ProvidersListS2CPacket(ids, names, slots, silent),
+                player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
     }
 }

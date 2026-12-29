@@ -1,0 +1,70 @@
+package com.extendedae_plus.mixin.ae2.autopattern;
+
+import appeng.api.crafting.IPatternDetails;
+import appeng.api.stacks.AEItemKey;
+import appeng.crafting.execution.ExecutingCraftingJob;
+import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor;
+import com.extendedae_plus.util.smartDoubling.CraftingTaskPatternNbt;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Map;
+
+/** 让 AE2 合成任务存读档时保留样板的缩放倍率与 Strict 包装。 */
+@Mixin(value = ExecutingCraftingJob.class, remap = false)
+public abstract class ExecutingCraftingJobPatternNbtMixin {
+
+    @Shadow
+    @Final
+    Map<IPatternDetails, ExecutingCraftingJobTaskProgressAccessor> tasks;
+
+    /** 读档循环中当前的任务条目：由 fromTag 记下，紧随其后的 decodePattern 消费。 */
+    @Unique
+    private @Nullable CompoundTag eap$pendingTask;
+
+    @Inject(method = {
+            "<init>(Lappeng/api/networking/crafting/ICraftingPlan;Lappeng/crafting/execution/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/CraftingLink;Ljava/lang/Integer;)V",
+            "<init>(Lnet/minecraft/nbt/CompoundTag;Lappeng/crafting/execution/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/execution/CraftingCpuLogic;)V"
+    }, at = @At("RETURN"), require = 2)
+    private void eap$restoreRecipeCounts(CallbackInfo ci) {
+        CraftingTaskPatternNbt.expandProcessingBatches(this.tasks,
+                ExecutingCraftingJobTaskProgressAccessor::extendedae_plus$getValue, ExecutingCraftingJobTaskProgressAccessor::extendedae_plus$setValue);
+    }
+
+    @WrapOperation(method = "writeToNBT", at = @At(value = "INVOKE",
+            target = "Lappeng/api/stacks/AEItemKey;toTag()Lnet/minecraft/nbt/CompoundTag;"))
+    private CompoundTag eap$writeTaskPattern(AEItemKey definition,
+            Operation<CompoundTag> original, @Local Map.Entry<IPatternDetails, ?> task) {
+        var tag = original.call(definition);
+        CraftingTaskPatternNbt.writePatternMetadata(tag, task.getKey());
+        return tag;
+    }
+
+    @WrapOperation(method = "<init>(Lnet/minecraft/nbt/CompoundTag;Lappeng/crafting/execution/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/execution/CraftingCpuLogic;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lappeng/api/stacks/AEItemKey;fromTag(Lnet/minecraft/nbt/CompoundTag;)Lappeng/api/stacks/AEItemKey;"))
+    private AEItemKey eap$captureTask(CompoundTag item, Operation<AEItemKey> original) {
+        this.eap$pendingTask = item;
+        return original.call(item);
+    }
+
+    @WrapOperation(method = "<init>(Lnet/minecraft/nbt/CompoundTag;Lappeng/crafting/execution/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/execution/CraftingCpuLogic;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lappeng/api/crafting/PatternDetailsHelper;decodePattern(Lappeng/api/stacks/AEItemKey;Lnet/minecraft/world/level/Level;)Lappeng/api/crafting/IPatternDetails;"))
+    private IPatternDetails eap$restoreTaskPattern(AEItemKey what, Level level, Operation<IPatternDetails> original) {
+        var item = this.eap$pendingTask;
+        this.eap$pendingTask = null;
+        return CraftingTaskPatternNbt.restore(original.call(what, level), item);
+    }
+}

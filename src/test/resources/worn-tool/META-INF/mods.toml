@@ -1,0 +1,8 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-3.0-or-later"
+
+[[mods]]
+modId="worn_tool_test"
+version="1"
+displayName="超级装配矩阵磨损工具回归测试"

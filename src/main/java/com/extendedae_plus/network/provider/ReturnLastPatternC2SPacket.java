@@ -4,6 +4,7 @@ import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.inventories.InternalInventory;
 import appeng.helpers.patternprovider.PatternContainer;
 import com.extendedae_plus.content.matrix.PatternCorePlusBlockEntity;
+import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixBlockEntity;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixPattern;
 import net.minecraft.core.BlockPos;
@@ -43,11 +44,14 @@ public class ReturnLastPatternC2SPacket {
             if (record.isMatrix()) {
                 InternalInventory inv = findMatrixInventory(player, record);
                 if (inv != null) {
-                    returnPatternFromSlot(player, inv, record.slot());
+                    returnPatternFromSlot(player, inv, record.slot(), ItemStack.EMPTY);
                 }
                 return;
             }
 
+            if (record.pattern().isEmpty()) {
+                return;
+            }
             PatternContainer targetContainer = ProviderUploadUtil.findProviderContainer(player, record);
             if (targetContainer == null
                     || !targetContainer.isVisibleInTerminal()
@@ -56,8 +60,8 @@ public class ReturnLastPatternC2SPacket {
             }
 
             InternalInventory inv = targetContainer.getTerminalPatternInventory();
-            if (inv != null) {
-                returnPatternFromSlot(player, inv, record.slot());
+            if (inv != null && returnPatternFromSlot(player, inv, record.slot(), record.pattern())) {
+                ProviderUploadUtil.clearLastUploadRecord(player);
             }
         });
         ctx.setPacketHandled(true);
@@ -80,6 +84,9 @@ public class ReturnLastPatternC2SPacket {
             if (blockEntity instanceof PatternCorePlusBlockEntity plus && plus.isFormed() && plus.getMainNode().isActive()) {
                 return plus.getTerminalPatternInventory();
             }
+            if (blockEntity instanceof SuperAssemblerMatrixBlockEntity superMatrix && superMatrix.isVisibleInTerminal()) {
+                return superMatrix.getTerminalPatternInventory();
+            }
             return null;
         }
 
@@ -89,13 +96,14 @@ public class ReturnLastPatternC2SPacket {
         return null;
     }
 
-    private static boolean returnPatternFromSlot(ServerPlayer player, InternalInventory inv, int slot) {
+    private static boolean returnPatternFromSlot(ServerPlayer player, InternalInventory inv, int slot, ItemStack expectedPattern) {
         if (slot < 0 || slot >= inv.size()) {
             return false;
         }
 
         ItemStack stack = inv.getStackInSlot(slot);
-        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)) {
+        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)
+                || (!expectedPattern.isEmpty() && !ItemStack.isSameItemSameTags(stack, expectedPattern))) {
             return false;
         }
 

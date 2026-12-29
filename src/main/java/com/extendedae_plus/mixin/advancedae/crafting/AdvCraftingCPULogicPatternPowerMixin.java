@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public abstract class AdvCraftingCPULogicPatternPowerMixin {
 
     /**
-     * 当前正在派发的样板。
+     * 当前实例正在派发的样板。
      *
      * <p>该字段替代 MixinExtras 的 {@code @Local} 取值。{@code @Local} 由 MixinExtras 在注入点
      * 现场解析目标方法的局部变量槽位，并额外生成一层桥接方法承载处理器方法体；当目标方法
@@ -23,24 +23,31 @@ public abstract class AdvCraftingCPULogicPatternPowerMixin {
      * 使 JVM 在类校验阶段抛出 {@code VerifyError: Bad local variable type} 并中断合成 CPU 构造。
      * 显式捕获不依赖槽位推断，也不再生成桥接方法。
      *
-     * <p>{@code executeCrafting} 由服务端主线程的合成 CPU tick 串行驱动，静态字段在两次访问
-     * 之间不会被其它线程改写；若后续引入并行调度，应改为 {@code ThreadLocal}。
+     * <p>字段必须为实例级：处理器方法与目标方法 {@code executeCrafting} 同为实例方法，且
+     * 同一 tick 内多台合成 CPU 会各自调用一次 {@code executeCrafting}，静态字段将在两次访问
+     * 之间被其它合成 CPU 覆盖。
      */
     @Unique
-    private static IPatternDetails eap$currentDetails;
+    private IPatternDetails eap$currentDetails;
 
-    /** 在样板写入局部变量时留存引用，供能量表达式注入点读取。 */
+    /**
+     * 在样板写入局部变量时留存引用，供能量表达式注入点读取。
+     *
+     * <p>处理器方法不得声明为 {@code static}：{@code @ModifyVariable} 由 Mixin 核心校验处理器
+     * 与目标方法的 {@code static} 修饰符一致性，而 {@code executeCrafting} 为实例方法，声明为
+     * static 将抛出 {@code InvalidInjectionException} 并使目标类注入整体失败。
+     */
     @ModifyVariable(method = "executeCrafting", at = @At("STORE"), ordinal = 0, remap = false)
-    private static IPatternDetails eap$captureDetails(IPatternDetails details) {
-        eap$currentDetails = details;
+    private IPatternDetails eap$captureDetails(IPatternDetails details) {
+        this.eap$currentDetails = details;
         return details;
     }
 
     @ModifyExpressionValue(method = "executeCrafting",
             at = @At(value = "INVOKE",
                     target = "Lappeng/crafting/execution/CraftingCpuHelper;calculatePatternPower([Lappeng/api/stacks/KeyCounter;)D"))
-    private static double eap$useSingleCraftPower(double original) {
-        IPatternDetails details = eap$currentDetails;
+    private double eap$useSingleCraftPower(double original) {
+        IPatternDetails details = this.eap$currentDetails;
         if (details instanceof ScaledMolecularAssemblerPattern scaled
                 && scaled.getOriginal() instanceof StrictMolecularAssemblerPattern
                 && scaled.getMultiplier() > 1) {

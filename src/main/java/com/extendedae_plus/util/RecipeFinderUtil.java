@@ -3,6 +3,7 @@ package com.extendedae_plus.util;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.integration.jei.JeiRuntimeProxy;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
@@ -18,10 +19,12 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.ModList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +39,33 @@ import java.util.Optional;
  */
 public class RecipeFinderUtil {
     private static final Logger LOGGER = LoggerFactory.getLogger("ExtendedAE Plus - RecipeFinder");
+
+    /** 根据新版配方书签的准确分类和配方创建布局，保留其实际槽位与数量。 */
+    public static <R> RecipeInfo getRecipeInfo(IRecipeCategory<R> category, R recipe) {
+        IJeiRuntime runtime = JeiRuntimeProxy.get();
+        if (runtime == null) return null;
+        try {
+            return runtime.getRecipeManager()
+                    .createRecipeLayoutDrawable(category, recipe, runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup())
+                    .map(RecipeFinderUtil::getRecipeInfo)
+                    .orElse(null);
+        } catch (RuntimeException error) {
+            LOGGER.warn("读取 JEI 书签配方布局失败：{}", category.getRecipeType().getUid(), error);
+            return null;
+        }
+    }
+
+    public static RecipeInfo getRecipeInfo(IRecipeLayoutDrawable<?> layout) {
+        Recipe<?> recipe = layout.getRecipe() instanceof Recipe<?> direct ? direct : null;
+        if (recipe == null) {
+            var level = Minecraft.getInstance().level;
+            var sourceIds = layout.getSourceRecipeIds();
+            if (level == null || sourceIds.size() != 1) return null;
+            recipe = level.getRecipeManager().byKey(sourceIds.get(0)).orElse(null);
+            if (recipe == null) return null;
+        }
+        return extractRecipeInfo(recipe, layout, RecipeTypes.CRAFTING.equals(layout.getRecipeCategory().getRecipeType()));
+    }
 
     /**
      * 根据JEI物品或流体查找相关配方（仅搜索以该物品/流体为输出的配方）
@@ -124,7 +154,7 @@ public class RecipeFinderUtil {
                             }
                         });
                 } catch (Exception e) {
-                    // 某些配方类型可能不支持，静默忽略
+                    LOGGER.debug("读取 JEI 配方分类失败：{}", recipeType.getUid(), e);
                 }
             });
         } catch (Exception e) {
@@ -231,6 +261,9 @@ public class RecipeFinderUtil {
             }
         }
         
+        if (ModList.get().isLoaded("appmek") && ModList.get().isLoaded("mekanism")) {
+            return AppliedMekanisticsCompat.fromJeiIngredient(typedIngredient.getIngredient());
+        }
         return null;
     }
 

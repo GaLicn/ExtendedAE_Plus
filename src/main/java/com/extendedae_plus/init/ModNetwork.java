@@ -21,7 +21,8 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "1";
+    // 库存包增加连接状态，拒绝按旧格式解码的客户端或服务端。
+    private static final String PROTOCOL_VERSION = "4";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(ExtendedAEPlus.MODID, "main"))
             .networkProtocolVersion(() -> PROTOCOL_VERSION)
@@ -152,6 +153,12 @@ public final class ModNetwork {
                 .consumerNetworkThread(SetGlobalScalingLimitC2SPacket::handle)
                 .add();
 
+        CHANNEL.messageBuilder(ToggleEntityTickerC2SPacket.class, nextId(), NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ToggleEntityTickerC2SPacket::encode)
+                .decoder(ToggleEntityTickerC2SPacket::decode)
+                .consumerNetworkThread(ToggleEntityTickerC2SPacket::handle)
+                .add();
+
         CHANNEL.messageBuilder(InterfaceAdjustConfigAmountC2SPacket.class, nextId(), NetworkDirection.PLAY_TO_SERVER)
                 .encoder(InterfaceAdjustConfigAmountC2SPacket::encode)
                 .decoder(InterfaceAdjustConfigAmountC2SPacket::decode)
@@ -252,6 +259,12 @@ public final class ModNetwork {
                 .encoder(SyncNetworkInventoryS2CPacket::encode)
                 .decoder(SyncNetworkInventoryS2CPacket::decode)
                 .consumerNetworkThread(SyncNetworkInventoryS2CPacket::handle)
+                .add();
+
+        CHANNEL.messageBuilder(MemoryCardAreaC2SPacket.class, nextId(), NetworkDirection.PLAY_TO_SERVER)
+                .encoder(MemoryCardAreaC2SPacket::encode)
+                .decoder(MemoryCardAreaC2SPacket::decode)
+                .consumerNetworkThread(MemoryCardAreaC2SPacket::handle)
                 .add();
     }
 

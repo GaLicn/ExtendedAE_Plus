@@ -4,7 +4,6 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IManagedGridNode;
-import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.upgrades.IUpgradeInventory;
@@ -16,7 +15,9 @@ import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.util.inv.AppEngInternalInventory;
 import com.extendedae_plus.ae.wireless.endpoint.GenericNodeEndpointImpl;
+import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.api.bridge.IInterfaceWirelessLinkBridge;
+import com.extendedae_plus.api.bridge.PatternProviderLogicUpgradeCompatBridge;
 import com.extendedae_plus.api.bridge.PatternProviderPageUnlockBridge;
 import com.extendedae_plus.compat.PatternProviderLogicVirtualCompatBridge;
 import com.extendedae_plus.compat.DynamicSizeInternalInventory;
@@ -24,6 +25,8 @@ import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.mixin.ae2.accessor.CraftingCpuLogicAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobAccessor;
+import com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor;
+import com.extendedae_plus.util.VirtualCraftingHelper;
 import com.extendedae_plus.util.Logger;
 import com.extendedae_plus.util.wireless.ChannelCardConnectionController;
 import net.minecraft.nbt.CompoundTag;
@@ -39,7 +42,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,7 +52,8 @@ import java.util.List;
  */
 @Mixin(value = PatternProviderLogic.class, priority = 500, remap = false)
 public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObject, IInterfaceWirelessLinkBridge,
-        PatternProviderLogicVirtualCompatBridge, PatternProviderPageUnlockBridge {
+        PatternProviderLogicVirtualCompatBridge, PatternProviderPageUnlockBridge, CompatUpgradeProvider,
+        PatternProviderLogicUpgradeCompatBridge {
 
     @Unique
     private static final String EAP$LEGACY_PATTERN_MIGRATION_TAG = "eap_legacy_pattern_migration";
@@ -85,9 +88,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     @Final
     @Shadow
     private AppEngInternalInventory patternInventory;
-
-    @Unique
-    private boolean eap$compatVirtualCraftingEnabled = false;
 
     // 旧倍率页升级后，保留前四页的可用状态，并将超额样板安全暂存到独立 NBT。
     @Unique
@@ -127,7 +127,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     private void eap$compatOnUpgradesChanged() {
         try {
             this.eap$compatNotifyHostChanged();
-            eap$compatSyncVirtualCraftingState();
             this.updatePatterns();
             this.eap$getChannelCardController().onUpgradesChanged();
         } catch (Exception e) {
@@ -136,70 +135,46 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     }
 
     @Unique
-    private void eap$compatSyncVirtualCraftingState() {
-        boolean hasCard = false;
+    private boolean eap$compatHasVirtualCraftingCard() {
+        // 实时读取升级槽：NBT 加载顺序可能使 appflux 的升级槽晚于本回调恢复，
+        // 缓存布尔值会导致重进世界后虚拟合成卡不生效（只能破坏重放才恢复）。
         var inventory = eap$compatGetEffectiveUpgradeInventory();
-        if (inventory != null) {
-            for (ItemStack stack : inventory) {
-                if (!stack.isEmpty() && stack.getItem() == ModItems.VIRTUAL_CRAFTING_CARD.get()) {
-                    hasCard = true;
-                    break;
-                }
+        if (inventory == null) {
+            return false;
+        }
+        for (ItemStack stack : inventory) {
+            if (!stack.isEmpty() && stack.getItem() == ModItems.VIRTUAL_CRAFTING_CARD.get()) {
+                return true;
             }
         }
-        eap$compatVirtualCraftingEnabled = hasCard;
+        return false;
     }
 
     @Unique
     private void eap$compatTryVirtualCompletion(IPatternDetails patternDetails) {
-        if (!eap$compatVirtualCraftingEnabled) {
+        if (!eap$compatHasVirtualCraftingCard()) {
             return;
         }
 
-        var be = this.host.getBlockEntity();
-        if (be == null || be.getLevel() == null || be.getLevel().isClientSide) {
-            return;
-        }
+        VirtualCraftingHelper.completeAfterDispatch(this.mainNode, cpu -> {
+            if (!(cpu instanceof CraftingCPUCluster cluster)
+                    || !(cluster.craftingLogic instanceof CraftingCpuLogicAccessor logic)) return null;
+            var job = logic.extendedae_plus$getJob();
+            if (!(job instanceof ExecutingCraftingJobAccessor accessor)
+                    || !VirtualCraftingHelper.isFinalDispatch(accessor.extendedae_plus$getTasks(), patternDetails,
+                            ExecutingCraftingJobTaskProgressAccessor::extendedae_plus$getValue)) return null;
 
-        var grid = getGrid();
-        if (grid == null) {
-            return;
-        }
-
-        var craftingService = grid.getCraftingService();
-        if (craftingService == null) {
-            return;
-        }
-
-        for (ICraftingCPU cpu : craftingService.getCpus()) {
-            if (!cpu.isBusy()) {
-                continue;
-            }
-            if (cpu instanceof CraftingCPUCluster cluster) {
-                if (cluster.craftingLogic instanceof CraftingCpuLogicAccessor logicAccessor) {
-                    var job = logicAccessor.extendedae_plus$getJob();
-                    if (job instanceof ExecutingCraftingJobAccessor accessor) {
-                        var tasks = accessor.extendedae_plus$getTasks();
-                        var progress = tasks.get(patternDetails);
-                        if (eap$compatShouldFinishWholeJob(tasks, progress)) {
-                            cluster.updateOutput(null);
-                            try {
-                                logicAccessor.extendedae_plus$invokeFinishJob(true);
-                            } catch (Throwable ignored) {
-                                cluster.cancelJob();
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+            return () -> {
+                if (logic.extendedae_plus$getJob() != job) return;
+                cluster.updateOutput(null);
+                logic.extendedae_plus$invokeFinishJob(true);
+            };
+        });
     }
     
     @Unique
     private void eap$compatOnExternalUpgradesChanged() {
         try {
-            eap$compatSyncVirtualCraftingState();
             this.updatePatterns();
             this.eap$getChannelCardController().onUpgradesChanged();
         } catch (Exception e) {
@@ -272,7 +247,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             }
 
             this.eap$getChannelCardController().onLoaded();
-            eap$compatSyncVirtualCraftingState();
         } catch (Exception e) {
             Logger.EAP$LOGGER.error("兼容性升级加载失败", e);
         }
@@ -306,9 +280,6 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             }
             this.eap$legacyPatternOverflow.clear();
             this.eap$legacyUnlockedPatternSlots = 0;
-            if (UpgradeSlotCompat.shouldEnableChannelCard()) {
-                eap$compatVirtualCraftingEnabled = false;
-            }
             this.eap$getChannelCardController().onUnloaded();
         } catch (Exception e) {
             Logger.EAP$LOGGER.error("兼容性升级清理失败", e);
@@ -324,9 +295,30 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
         }
     }
 
+    /**
+     * 当前实际生效的升级槽：未装 Applied Flux 用本模组槽位，装了则用其注入的槽位。
+     */
+    @Override
+    public IUpgradeInventory eap$getCompatUpgrades() {
+        return this.eap$compatUpgrades != null ? this.eap$compatUpgrades : UpgradeInventories.empty();
+    }
+
+    @Override
+    public IUpgradeInventory eap$getEffectiveUpgrades() {
+        return this.eap$compatGetEffectiveUpgradeInventory();
+    }
+
+    /**
+     * 供外部（自动装卡）在改动升级槽后显式触发一次统一回调。
+     */
+    @Override
+    public void eap$onCompatUpgradesChangedHook() {
+        this.eap$compatOnUpgradesChanged();
+    }
+
     @Override
     public boolean eap$compatIsVirtualCraftingEnabled() {
-        return this.eap$compatVirtualCraftingEnabled;
+        return eap$compatHasVirtualCraftingCard();
     }
 
     @Override
@@ -450,36 +442,10 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     private record LegacyPatternStack(int originalSlot, ItemStack stack) {
     }
 
-    @Unique
-    private boolean eap$compatShouldFinishWholeJob(
-            Map<IPatternDetails, com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor> tasks,
-            com.extendedae_plus.mixin.ae2.accessor.ExecutingCraftingJobTaskProgressAccessor matchedProgress) {
-        if (matchedProgress == null || matchedProgress.extendedae_plus$getValue() > 1) {
-            return false;
-        }
-
-        for (var entry : tasks.entrySet()) {
-            var taskProgress = entry.getValue();
-            if (taskProgress == null) {
-                continue;
-            }
-
-            long remaining = taskProgress.extendedae_plus$getValue();
-            if (taskProgress == matchedProgress) {
-                remaining -= 1;
-            }
-
-            if (remaining > 0) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    @Inject(method = "pushPattern", at = @At("HEAD"))
-    private void eap$compatOnPushPattern(IPatternDetails patternDetails, KeyCounter[] inputHolder, CallbackInfoReturnable<Boolean> cir) {
-        eap$compatTryVirtualCompletion(patternDetails);
+    @Inject(method = "pushPattern", at = @At("RETURN"))
+    private void eap$compatOnPushPattern(IPatternDetails patternDetails, KeyCounter[] inputHolder,
+            CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ()) eap$compatTryVirtualCompletion(patternDetails);
     }
 
     @Unique

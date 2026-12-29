@@ -1,6 +1,8 @@
 package com.extendedae_plus.config;
 
 import com.extendedae_plus.ExtendedAEPlus;
+import com.extendedae_plus.util.entitySpeed.ConfigParsingUtils;
+import com.extendedae_plus.util.entitySpeed.PowerUtils;
 import dev.toma.configuration.Configuration;
 import dev.toma.configuration.config.Config;
 import dev.toma.configuration.config.ConfigHolder;
@@ -8,7 +10,6 @@ import dev.toma.configuration.config.Configurable;
 import dev.toma.configuration.config.format.ConfigFormats;
 import dev.toma.configuration.config.io.ConfigIO;
 import dev.toma.configuration.config.value.ConfigValue;
-
 
 @Config(id = ExtendedAEPlus.MODID)
 public final class ModConfig {
@@ -22,6 +23,9 @@ public final class ModConfig {
             if (INSTANCE == null) {
                 configHolder = Configuration.registerConfig(ModConfig.class, ConfigFormats.yaml());
                 INSTANCE = configHolder.getConfigInstance();
+                // 配置文件加载完成后建立与当前参数一致的实体加速缓存。
+                ConfigParsingUtils.reload();
+                PowerUtils.initializeCaches();
             }
         }
     }
@@ -33,9 +37,14 @@ public final class ModConfig {
             if (INSTANCE == null || configHolder == null) {
                 return;
             }
+            // 立即反映到内存实例，避免反射失败时字段与 UI 状态不一致。
+            INSTANCE.extendedPatternProviderShowScalingControls = visible;
+
             ConfigValue<Boolean> value = (ConfigValue<Boolean>) configHolder.getValueMap()
                     .get("extendedPatternProviderShowScalingControls");
-            value.set(visible);
+            if (value != null) {
+                value.setValue(visible);
+            }
             ConfigIO.saveClientValues(configHolder);
         }
     }
@@ -95,6 +104,15 @@ public final class ModConfig {
 
     @Configurable
     @Configurable.Comment(value = {
+            "是否启用循环配方的 CPU 库存动态批量派发",
+            "关闭后循环样板仍保留原始任务次数，并由 CPU 逐次派发",
+            "默认: true"
+    })
+    @Configurable.Synchronized
+    public boolean smartScalingCycleBatchingEnable = true;
+
+    @Configurable
+    @Configurable.Comment(value = {
             "是否显示样板编码玩家",
             "开启后将在样板 HoverText 上添加样板的编码玩家"
     })
@@ -116,8 +134,8 @@ public final class ModConfig {
 
     @Configurable
     @Configurable.Comment(value = {
-            "JEI 中是否显示 AE2 网络库存与可合成状态",
-            "可通过 JEI 左下角按钮即时切换"
+            "JEI / EMI 中是否显示 AE2 网络库存与可合成状态",
+            "可通过 JEI / EMI 左下角按钮即时切换"
     })
     public boolean jeiNetworkOverlayEnabled = true;
 
@@ -128,4 +146,43 @@ public final class ModConfig {
     })
     public boolean extendedPatternProviderShowScalingControls = true;
 
-    }
+    @Configurable
+    @Configurable.Comment(value = {
+            "编码后若供应器按搜索词唯一匹配，是否直接上传到该供应器",
+            "优先于装配矩阵自动上传；处理样板只可能走供应器直传",
+            "客户端偏好：在客户端判定，多人游戏中每个玩家各自生效"
+    })
+    public boolean uniqueProviderAutoUploadEnable = true;
+
+    @Configurable
+    @Configurable.Comment(value = {
+            "实体加速器能量消耗基础值"
+    })
+    @Configurable.Range(min = 0, max = Integer.MAX_VALUE)
+    @Configurable.Synchronized
+    public int entityTickerCost = 512;
+
+    @Configurable
+    @Configurable.Comment(value = {
+            "是否优先从磁盘提取FE能量（仅当Applied Flux模组存在时生效）",
+            "开启后，将优先尝试从磁盘提取FE能量；反之优先消耗AE网络中的能量"
+    })
+    @Configurable.Synchronized
+    public boolean prioritizeDiskEnergy = true;
+
+    @Configurable
+    @Configurable.Comment(value = {
+            "实体加速器黑名单：匹配的方块将不会被加速。支持通配符/正则（例如：minecraft:*）",
+            "格式：全名或通配符/正则字符串，例如 'minecraft:chest'、'minecraft:*'、'modid:.*_fluid'"
+    })
+    @Configurable.Synchronized
+    public String[] entityTickerBlackList = {};
+
+    @Configurable
+    @Configurable.Comment(value = {
+            "额外消耗倍率配置：为某些方块设置额外能量倍率，格式 'modid:blockid multiplier'，例如 'minecraft:chest 2x'",
+            "支持通配符/正则匹配（例如 'minecraft:* 2x' 会对整个命名空间生效）。"
+    })
+    @Configurable.Synchronized
+    public String[] entityTickerMultipliers = {};
+}

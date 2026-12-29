@@ -17,6 +17,11 @@ sourceSets {
             srcDir 'src/generated/resources'
         }
     }
+    test {
+        // GameTest 使用专用源集编译，以隔离各组测试的可选模组依赖。
+        java.exclude 'com/extendedae_plus/gametest/**'
+        resources.exclude 'machine-batch/**', 'worn-tool/**'
+    }
 }
 
 loom {
@@ -56,6 +61,12 @@ repositories {
         content {
             includeGroup "curse.maven"
         }
+    }
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://api.modrinth.com/maven' }
+        }
+        filter { includeGroup 'maven.modrinth' }
     }
     maven {
         url = "https://maven.blamejared.com/"
@@ -99,7 +110,7 @@ dependencies {
     //extendedae
     modImplementation "curse.maven:glodium-957920:${glodium_version}"
     //extendedAE
-    modImplementation "curse.maven:ex-pattern-provider-892005:7005572"
+    modImplementation "curse.maven:ex-pattern-provider-892005:8615273"
 
     //ae2
     modImplementation "appeng:appliedenergistics2-forge:${ae2_version}"
@@ -120,7 +131,10 @@ dependencies {
     modRuntimeOnly "curse.maven:advancedae-1084104:6939473"
 
     // JEI 是可选兼容：仅在开发编译和运行测试环境提供，不作为硬依赖打入模组
-    modCompileOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
+    // 完整包已包含内部模块，禁止将传递的注解库作为模组重映射，避免 Forge 扫描 Multi-Release JAR 崩溃。
+    modCompileOnly("mezz.jei:jei-${minecraft_version}-forge:${jei_version}") {
+        transitive = false
+    }
     // EMI 同为可选兼容：编译期 API + 运行期按 use_Xei 开关注入
     modCompileOnly "dev.emi:emi-forge:${emi_version}"
 
@@ -130,12 +144,25 @@ dependencies {
             modRuntimeOnly "dev.emi:emi-forge:${emi_version}"
             break
         case 'jei':
-            modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
+            modRuntimeOnly("mezz.jei:jei-${minecraft_version}-forge:${jei_version}") {
+                transitive = false
+            }
+            // Loom 会移除 JEI 的嵌套 JAR，开发运行时显式加载其配置模组。
+            modRuntimeOnly("net.mezzdev.config:mezz_config-${minecraft_version}-forge:0.6.6") {
+                transitive = false
+            }
+            forgeRuntimeLibrary "net.mezzdev:deduplicating-runner:0.1.0"
             break
         case 'emi_jei':
             // EMI + JEI
             modRuntimeOnly "dev.emi:emi-forge:${emi_version}"
-            modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
+            modRuntimeOnly("mezz.jei:jei-${minecraft_version}-forge:${jei_version}") {
+                transitive = false
+            }
+            modRuntimeOnly("net.mezzdev.config:mezz_config-${minecraft_version}-forge:0.6.6") {
+                transitive = false
+            }
+            forgeRuntimeLibrary "net.mezzdev:deduplicating-runner:0.1.0"
             break
     }
     modImplementation "curse.maven:jade-324717:${jade_version}"
@@ -151,8 +178,12 @@ dependencies {
     modRuntimeOnly "dev.architectury:architectury-forge:9.2.14"
     modRuntimeOnly "curse.maven:cloth-config-348521:5729105"
 
-    //jec
-    modCompileClasspath "curse.maven:just-enough-characters-250702:6680042"
+    // 神秘农业 7.0.24 及其运行时前置 Cucumber 7.0.16。
+    modRuntimeOnly "maven.modrinth:mystical-agriculture:EEilTecF"
+    modRuntimeOnly "maven.modrinth:cucumber:xnLznSfT"
+
+    //jec：编译期仅需 API，运行期可选加载（代码侧以 ModList 守卫 + compat 层直连）
+    modCompileOnly "curse.maven:just-enough-characters-250702:6680042"
     modRuntimeOnly "curse.maven:just-enough-characters-250702:6680042"
 
     //geckolib
@@ -161,8 +192,8 @@ dependencies {
     forgeRuntimeLibrary "com.eliotlash.mclib:mclib:20"
 
     // compileOnly 供代码编译
-    include "curse.maven:configuration-444699:4710266"
-    modImplementation "curse.maven:configuration-444699:4710266"
+    include "curse.maven:configuration-444699:5840405"
+    modImplementation "curse.maven:configuration-444699:5840405"
 
     //ftbteams
     modCompileOnly "curse.maven:ftb-teams-forge-404468:6130786"
@@ -238,4 +269,22 @@ publishing {
         // The repositories here will be used for publishing your artifact, not for
         // retrieving dependencies.
     }
+}
+
+tasks.register('adaptiveBatchReservationBenchmark', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.extendedae_plus.util.smartDoubling.AdaptiveBatchInventoryCacheBenchmark'
+}
+
+tasks.named('test') {
+    dependsOn tasks.named('adaptiveBatchReservationBenchmark')
+}
+
+if (providers.gradleProperty('wornToolGameTest').isPresent()) {
+    apply from: 'src/test/worn-tool-gametest.gradle'
+}
+
+if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
+    apply from: 'src/test/machine-batch-gametest.gradle'
 }

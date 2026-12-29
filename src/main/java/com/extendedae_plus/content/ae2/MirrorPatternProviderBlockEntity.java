@@ -14,6 +14,7 @@ import appeng.parts.AEBasePart;
 import appeng.util.SettingsFrom;
 import appeng.util.CustomNameUtil;
 import appeng.util.inv.AppEngInternalInventory;
+import com.extendedae_plus.api.advancedBlocking.IAdvancedBlocking;
 import com.extendedae_plus.api.bridge.MirrorPatternProviderMasterBridge;
 import com.extendedae_plus.api.bridge.PatternProviderPageUnlockBridge;
 import com.extendedae_plus.api.bridge.PatternProviderLogicSyncBridge;
@@ -398,6 +399,14 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
 
         changed |= syncSharedConfigSettings(master.eap$getMirrorConfigManager(), this.getLogic().getConfigManager());
 
+        if (this.getLogic() instanceof IAdvancedBlocking mirrorAdvanced) {
+            boolean masterAdvancedBlocking = master.eap$getMirrorAdvancedBlocking();
+            if (mirrorAdvanced.eap$getAdvancedBlocking() != masterAdvancedBlocking) {
+                mirrorAdvanced.eap$setAdvancedBlocking(masterAdvancedBlocking);
+                changed = true;
+            }
+        }
+
         if (this.getLogic().getPriority() != master.eap$getMirrorPriority()) {
             this.getLogic().setPriority(master.eap$getMirrorPriority());
             changed = true;
@@ -430,7 +439,9 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
                 || mirrorLogic.getPriority() != master.eap$getMirrorPriority()
                 || !haveSameSharedConfigSettings(mirrorLogic.getConfigManager(), master.eap$getMirrorConfigManager())
                 || master.eap$supportsMirrorPushDirection()
-                && this.getBlockState().getValue(PatternProviderBlock.PUSH_DIRECTION) != master.eap$getMirrorPushDirection();
+                && this.getBlockState().getValue(PatternProviderBlock.PUSH_DIRECTION) != master.eap$getMirrorPushDirection()
+                || mirrorLogic instanceof IAdvancedBlocking mirrorAdvanced
+                && mirrorAdvanced.eap$getAdvancedBlocking() != master.eap$getMirrorAdvancedBlocking();
     }
 
     private boolean syncMirroredPatterns(MirrorPatternProviderMasterBridge master, boolean forceSync) {
@@ -703,6 +714,12 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         @Override
         public IConfigManager eap$getMirrorConfigManager() {
             return host.getConfigManager();
+        }
+
+        @Override
+        public boolean eap$getMirrorAdvancedBlocking() {
+            return host.getLogic() instanceof IAdvancedBlocking advanced
+                    && advanced.eap$getAdvancedBlocking();
         }
 
         @Override

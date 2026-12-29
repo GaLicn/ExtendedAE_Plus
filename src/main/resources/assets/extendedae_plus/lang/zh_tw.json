@@ -8,6 +8,10 @@
   "gui.extendedae_plus.global.toggle_smart_doubling": "切換智慧翻倍",
   "gui.extendedae_plus.global.all_on": "全部開啟",
   "gui.extendedae_plus.global.all_off": "全部關閉",
+  "gui.extendedae_plus.terminal.freeze_updates": "凍結排序",
+  "gui.extendedae_plus.terminal.freeze_updates.tooltip": "保持物品順序，庫存數量仍即時更新",
+  "gui.extendedae_plus.terminal.resume_updates": "恢復排序",
+  "gui.extendedae_plus.terminal.resume_updates.tooltip": "恢復物品順序隨網路庫存變化而更新",
   "gui.extendedae.pattern_page": "第%s頁/%s頁",
 
   "itemGroup.extendedae_plus.main": "擴充套件AE Plus",
@@ -22,6 +26,12 @@
   "item.extendedae_plus.fish_dan_": "Fish_Dan_ 玩偶",
   "item.extendedae_plus._leng": "麦淇淋 玩偶",
   "item.extendedae_plus.xbai": "Xbai 玩偶",
+  "item.extendedae_plus.entity_speed_card": "實體加速卡",
+  "item.extendedae_plus.entity_speed_card.x1": "§k§l?#@§r§8不§k§l1§r限§k§l0§r存於§k§l%§r現實的§c實§k&0%§r體加§k§l*§r速卡§k§l...§r",
+  "item.extendedae_plus.entity_speed_card.x2": "實體加速卡 (x2)",
+  "item.extendedae_plus.entity_speed_card.x4": "實體加速卡 (x4)",
+  "item.extendedae_plus.entity_speed_card.x8": "實體加速卡 (x8)",
+  "item.extendedae_plus.entity_speed_card.x16": "實體加速卡 (x16)",
   "item.extendedae_plus.basic_core": "基礎核心",
   "item.extendedae_plus.storage_core": "儲存核心",
   "item.extendedae_plus.energy_storage_core": "能源儲存核心",
@@ -47,7 +57,12 @@
   "tooltip.extendedae_plus.basic_core.progress": "構建進度：",
   "tooltip.extendedae_plus.basic_core.ready_to_craft": "核心構建完成，等待最終合成",
   "tooltip.extendedae_plus.infinity_biginteger_cell": "§7——§b絕對儲存的現實投影，§e\"有限\"§6已被定義為§c非法\n§b其存在本身，即是對§d熵增§b的終極否定",
-  
+  "tooltip.extendedae_plus.entity_speed_card.multiplier": "乘數: %s",
+  "tooltip.extendedae_plus.entity_speed_card.max": "最大生效: %s 倍",
+  "tooltip.extendedae_plus.infinity_biginteger_cell.line.1": "§7——§b絕對儲存的現實投影，§e\"有限\"§6已被定義為§c非法",
+  "tooltip.extendedae_plus.infinity_biginteger_cell.line.2": "§b其存在本身，即是對§d熵增§b的終極否定",
+  "tooltip.extendedae_plus.infinity_core.description": "§d「絕對儲存的雛形。在它面前，時間與空間不過是可以隨意揉捏的玩具。」§r",
+
   "extendedae_plus.tooltip.swap_processing_outputs": "主副切換",
   "extendedae_plus.tooltip.restore_processing_ratio": "恢復比例",
 
@@ -84,6 +99,11 @@
   "extendedae_plus.upload_to_matrix.fail_no_matrix": "未在當前網路中找到已成型的裝配矩陣",
   "extendedae_plus.upload_to_matrix.fail_full": "裝配矩陣的樣板倉已滿或無法插入",
   "extendedae_plus.upload_to_matrix.repetition": "裝配矩陣已存在相同樣板，已跳過上傳並返還空白樣板",
+  "extendedae_plus.message.provider.duplicate": "樣板供應器「%s」已存在相同樣板，已跳過上傳並返還空白樣板",
+  "extendedae_plus.message.provider.expansion.no_upgrade_slot": "樣板供應器「%s」沒有空的升級槽，無法裝入擴容卡。",
+  "extendedae_plus.message.provider.expansion.no_network": "無法存取 AE 網路，樣板供應器「%s」的擴容卡無法自動裝入。",
+  "extendedae_plus.message.provider.expansion.no_card": "ME 網路中沒有可用的超級擴充樣板供應器擴容卡（或網路能量不足），樣板供應器「%s」無法擴容。",
+  "extendedae_plus.message.provider.expansion.failed": "樣板供應器「%s」的擴容卡安裝失敗，樣板未能寫入。",
 
   "chat.extendedae_plus.terminal.pos": "合成計劃對應供應器現在突出顯示在：%s，維度：%s (%s個方塊外)",
 
@@ -157,6 +177,18 @@
   "extendedae_plus.button.return_last_pattern": "取回上一個上傳樣板",
   "extendedae_plus.pattern.hovertext.player": "由 %s 編碼",
 
+  "item.extendedae_plus.entity_speed_ticker": "實體加速器",
+  "screen.extendedae_plus.entity_speed_ticker.enable": "§c§l機器已被停用",
+  "screen.extendedae_plus.entity_speed_ticker.energy": "能耗: %s FE/t",
+  "screen.extendedae_plus.entity_speed_ticker.power_ratio": "功耗比例: %s",
+  "screen.extendedae_plus.entity_speed_ticker.speed": "當前加速倍率: %d",
+  "screen.extendedae_plus.entity_speed_ticker.multiplier": "額外消耗倍率: %s",
+  "screen.extendedae_plus.entity_speed_ticker.warning_network_energy_insufficient": "§c§l網路能量不足",
+
+  "item.extendedae_plus.entity_speed_ticker.tip.requirement": "需要放入實體加速卡以啟用加速",
+  "item.extendedae_plus.entity_speed_ticker.tip.max": "最高可達 1024x 加速",
+  "item.extendedae_plus.entity_speed_ticker.tip.energy": "加速將消耗 AE 網路能量，網路能量不足時無法加速",
+
   "config.screen.extendedae_plus": "ExtendedAE Plus 配置",
   "config.extendedae_plus.option.wirelessMaxRange": "無線最大距離",
   "config.extendedae_plus.option.wirelessMaxRange_with_range": "無線最大距離",
@@ -169,6 +201,10 @@
   "config.extendedae_plus.option.smartScalingMaxMultiplier": "智慧倍增最大倍數",
   "config.extendedae_plus.option.smartScalingMaxMultiplier_with_range": "智慧倍增最大倍數",
   "config.extendedae_plus.option.smartScalingMinBenefitFactor": "智慧倍增最小收益因子",
+  "config.extendedae_plus.option.entityTickerCost": "實體加速器能量消耗基礎值",
+  "config.extendedae_plus.option.entityTickerBlackList": "實體加速器黑名單",
+  "config.extendedae_plus.option.entityTickerMultipliers": "實體加速器額外消耗倍率",
+  "config.extendedae_plus.option.prioritizeDiskEnergy": "優先從磁碟提取FE能量（僅當Applied Flux模組存在時生效）",
   "config.extendedae_plus.option.craftingPauseThreshold": "AE合成計算暫停檢查閾值",
   "config.extendedae_plus.option.wirelessTransceiverIdlePower": "無線收發器能耗",
 
@@ -192,7 +228,7 @@
   "extendedae_plus.screen.frequency_input.confirm": "確認",
 
   "group.pattern_provider.name": "樣板供應器",
-  
+  "group.entity_ticker.name": "實體加速器",
   "group.storage.name": "儲存匯流排",
 
   "extendedae_plus.chat.wireless_transceiver.locked": "收發器已鎖定，無法修改",
@@ -249,5 +285,9 @@
   "message.extendedae_plus.force_craft.not_craftable": "該方塊沒有可用的合成樣板",
   "tooltip.extendedae_plus.jei_network_overlay.enabled": "AE2 網路庫存顯示：開啟",
   "tooltip.extendedae_plus.jei_network_overlay.disabled": "AE2 網路庫存顯示：關閉",
-  "tooltip.extendedae_plus.jei_network_overlay.description": "當身上有可用的 AE2 無線終端時，會在書籤中顯示目前 AE2 中該物品庫存"
+  "tooltip.extendedae_plus.jei_network_overlay.description": "當身上有可用的 AE2 無線終端時，會在書籤中顯示目前 AE2 中該物品庫存",
+  "advancements.extendedae_plus.devouring_core.title": "吞噬核心",
+  "advancements.extendedae_plus.devouring_core.description": "時間與空間，第一次承認了自己的可塑性。",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.title": "吞噬萬籟的寂靜",
+  "advancements.extendedae_plus.devourer_of_cosmic_silence.description": "一切有限，歸於寂靜。"
 }

@@ -1,7 +1,9 @@
 package com.extendedae_plus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.client.KeyMapping;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
 import org.lwjgl.glfw.GLFW;
@@ -39,6 +41,16 @@ public final class ModKeybindings {
         InputConstants.Type.KEYSYM,                 // 键盘按键类型
         GLFW.GLFW_KEY_F,                            // F 键（默认）
         "key.categories.extendedae_plus"            // 分类
+    );
+
+    public static final KeyMapping JEI_PULL_KEY = new KeyMapping(
+        "key.extendedae_plus.jei_pull", KeyConflictContext.GUI, KeyModifier.SHIFT,
+        InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_LEFT, "key.categories.extendedae_plus"
+    );
+
+    public static final KeyMapping JEI_CRAFT_KEY = new KeyMapping(
+        "key.extendedae_plus.jei_craft", KeyConflictContext.GUI,
+        InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, "key.categories.extendedae_plus"
     );
 
     /**
@@ -112,9 +124,13 @@ public final class ModKeybindings {
      *
      * @param event Forge 快捷键注册事件
      */
-    public static void register(net.minecraftforge.client.event.RegisterKeyMappingsEvent event) {
+    public static void register(RegisterKeyMappingsEvent event) {
         event.register(CREATE_PATTERN_KEY);
         event.register(FILL_SEARCH_KEY);
         event.register(FORCE_CRAFT_KEY);
+        if (ModCheckUtils.isJeiIntegrationEnabled()) {
+            event.register(JEI_PULL_KEY);
+            event.register(JEI_CRAFT_KEY);
+        }
     }
 }
