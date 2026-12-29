@@ -1,0 +1,41 @@
+def profile = providers.gradleProperty('neoEcoUploadGameTest').get()
+if (!(profile in ['api', 'disk', 'old', 'absent'])) {
+    throw new GradleException("未知的 NeoECOAE 测试配置：${profile}")
+}
+def ecoTests = sourceSets.create('neoEcoUploadGameTest') {
+    java.setSrcDirs(['src/neoeco-test/java'])
+    java.include '**/NeoEcoPresenceGameTests.java'
+    if (profile in ['api', 'disk']) java.include '**/NeoEcoUploadGameTests.java'
+    if (profile == 'disk') java.include '**/NeoEcoDiskGameTests.java'
+    resources.setSrcDirs(['src/test/resources/machine-batch'])
+    resources.include 'data/extendedae_plus/structure/machine_batch_test.nbt'
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+}
+
+if (profile == 'disk') {
+    dependencies.add(ecoTests.runtimeOnlyConfigurationName, 'maven.modrinth:ae2-pattern-disk:0.9.23')
+}
+
+configurations.named(ecoTests.runtimeClasspathConfigurationName) {
+    extendsFrom configurations.runtimeClasspath
+    if (profile == 'absent') exclude group: 'maven.modrinth', module: 'neoecoae'
+    def ecoVersion = providers.gradleProperty('neoEcoRuntimeVersion').getOrNull()
+    if (ecoVersion != null) resolutionStrategy.force "maven.modrinth:neoecoae:${ecoVersion}"
+    exclude group: 'curse.maven', module: 'jade-324717'
+    exclude group: 'curse.maven', module: 'mekanism-268560'
+    exclude group: 'curse.maven', module: 'applied-mekanistics-574300'
+    exclude group: 'curse.maven', module: 'applied-flux-965012'
+}
+
+neoForge.mods[mod_id].sourceSet(ecoTests)
+neoForge.runs.gameTestServer {
+    sourceSet = ecoTests
+    gameDirectory = layout.buildDirectory.dir("neoeco-upload-${profile}-" +
+            providers.gradleProperty('neoEcoRuntimeVersion').getOrElse('default'))
+    systemProperty 'neoforge.enabledGameTestNamespaces', 'extendedae_plus'
+    systemProperty 'extendedaeplus.test.ecoProfile', profile
+    systemProperty 'extendedaeplus.test.ecoLegacyMixin',
+            providers.gradleProperty('neoEcoLegacyMixin').getOrElse('false')
+    jvmArguments.addAll '-Xms128m', '-Xmx1536m'
+    logLevel = org.slf4j.event.Level.INFO
+}

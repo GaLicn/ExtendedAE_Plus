@@ -899,6 +899,10 @@ public final class ProviderUploadUtil {
         if (player == null || menu == null) {
             return false;
         }
+        if (NeoECOAECompat.isUploadPending(menu)) {
+            notifyEcoUncertain(player);
+            return false;
+        }
         UploadPreferences p = prefs != null ? prefs : UploadPreferences.defaults();
 
         boolean ecoEnabled = p.ecoAutoUploadEnabled() && NeoECOAECompat.isAvailable();
@@ -907,6 +911,10 @@ public final class ProviderUploadUtil {
             if (NeoECOAECompat.isAccepted(ecoOutcome)) {
                 notifyEcoUpload(player, ecoOutcome);
                 return true;
+            }
+            if (ecoOutcome == NeoECOAECompat.UploadOutcome.UNCERTAIN) {
+                notifyEcoUncertain(player);
+                return false;
             }
             if (MatrixUploadUtil.uploadFromEncodingMenuToMatrix(player, menu)) {
                 notifyMatrixUpload(player);
@@ -924,6 +932,9 @@ public final class ProviderUploadUtil {
             if (NeoECOAECompat.isAccepted(ecoOutcome)) {
                 notifyEcoUpload(player, ecoOutcome);
                 return true;
+            }
+            if (ecoOutcome == NeoECOAECompat.UploadOutcome.UNCERTAIN) {
+                notifyEcoUncertain(player);
             }
         }
         return false;
@@ -952,6 +963,10 @@ public final class ProviderUploadUtil {
                 ? "extendedae_plus.upload_to_eco.duplicate"
                 : "extendedae_plus.upload_to_eco.success";
         player.sendSystemMessage(Component.translatable(key));
+    }
+
+    private static void notifyEcoUncertain(ServerPlayer player) {
+        player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_eco.uncertain"));
     }
 
     /**

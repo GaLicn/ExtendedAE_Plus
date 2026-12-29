@@ -175,6 +175,7 @@
   "extendedae_plus.upload_to_matrix.fail_full": "装配矩阵的样板仓已满或无法插入",
   "extendedae_plus.upload_to_eco.success": "样板已上传到 ECO 合成系统",
   "extendedae_plus.upload_to_eco.duplicate": "ECO 合成系统中已存在该样板",
+  "extendedae_plus.upload_to_eco.uncertain": "ECO 上传结果无法确认，请检查 ECO 存储与编码槽，确认后重新打开终端",
   "extendedae_plus.upload_to_provider.success": "样板已上传到供应器：%s",
   "extendedae_plus.screen.reload_mapping": "重载映射",
   "extendedae_plus.screen.add_mapping": "增加映射",

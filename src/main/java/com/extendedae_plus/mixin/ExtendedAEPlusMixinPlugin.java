@@ -1,9 +1,14 @@
 package com.extendedae_plus.mixin;
 
 import com.extendedae_plus.util.ModCheckUtils;
+import net.neoforged.fml.loading.LoadingModList;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.service.MixinService;
 
 import java.util.List;
 import java.util.Map;
@@ -11,7 +16,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
+	private static final Logger LOGGER = LoggerFactory.getLogger("extendedae_plus/mixin");
 	private static final String MIXIN_PACKAGE = "com.extendedae_plus.mixin.";
+	private static final String ECO_API = "cn.dancingsnow.neoecoae.api.me.";
+	private static final Set<String> LEGACY_ECO_VERSIONS = Set.of("21.2.0-beta1", "21.2.0-beta2", "21.2.0-beta3");
 
 	private static final String CRAFT_CONFIRM_MENU_GO_BACK_MIXIN =
 			MIXIN_PACKAGE + "ae2.menu.CraftConfirmMenuGoBackMixin";
@@ -61,8 +69,51 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 		return isClassPresent("com.glodblock.github.appflux.AppFlux");
 	}
 
-	private static boolean isNeoECOAEPresent() {
-		return isClassPresent("cn.dancingsnow.neoecoae.NeoECOAE");
+	private static final class LegacyEcoMixinSupport {
+		private static final boolean AVAILABLE = check();
+
+		private static boolean check() {
+			var modList = LoadingModList.get();
+			if (modList == null) return false;
+			String version = modList.getMods().stream()
+					.filter(mod -> ModCheckUtils.MODID_ECO.equals(mod.getModId()))
+					.map(mod -> mod.getVersion().toString())
+					.findFirst().orElse("");
+			if (!LEGACY_ECO_VERSIONS.contains(version)) return false;
+			try {
+				var provider = MixinService.getService().getBytecodeProvider();
+				ClassNode cpu = provider.getClassNode(ECO_API + "ECOCraftingCPU");
+				ClassNode logic = provider.getClassNode(ECO_API + "ECOCraftingCPULogic");
+				ClassNode job = provider.getClassNode(ECO_API + "ExecutingCraftingJob");
+				ClassNode progress = provider.getClassNode(ECO_API + "ExecutingCraftingJob$TaskProgress");
+				boolean compatible = isConcrete(cpu) && isConcrete(logic) && isConcrete(job)
+						&& hasMethod(cpu, "getLogic", "()Lcn/dancingsnow/neoecoae/api/me/ECOCraftingCPULogic;", true)
+						&& hasField(logic, "job", "Lcn/dancingsnow/neoecoae/api/me/ExecutingCraftingJob;")
+						&& hasMethod(logic, "finishJob", "(Z)V", false)
+						&& hasField(job, "tasks", "Ljava/util/Map;")
+						&& hasField(progress, "value", "J");
+				if (!compatible) LOGGER.warn("NeoECOAE {} 的旧版虚拟合成结构不兼容，已停用相关 Mixin", version);
+				return compatible;
+			} catch (Exception | LinkageError failure) {
+				LOGGER.warn("无法检查 NeoECOAE {} 的旧版虚拟合成结构，已停用相关 Mixin", version, failure);
+				return false;
+			}
+		}
+
+		private static boolean isConcrete(ClassNode node) {
+			return (node.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE)) == 0;
+		}
+
+		private static boolean hasField(ClassNode node, String name, String descriptor) {
+			return node.fields.stream().anyMatch(field -> field.name.equals(name) && field.desc.equals(descriptor)
+					&& (field.access & Opcodes.ACC_STATIC) == 0);
+		}
+
+		private static boolean hasMethod(ClassNode node, String name, String descriptor, boolean requirePublic) {
+			return node.methods.stream().anyMatch(method -> method.name.equals(name) && method.desc.equals(descriptor)
+					&& (method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == 0
+					&& (!requirePublic || (method.access & Opcodes.ACC_PUBLIC) != 0));
+		}
 	}
 
 	private static boolean isAe2WtLibPresent() {
@@ -97,13 +148,8 @@ public class ExtendedAEPlusMixinPlugin implements IMixinConfigPlugin {
 			return false;
 		}
 		if (mixinClassName.startsWith(MIXIN_PACKAGE + "neoecoae.")) {
-			// 新版 ECO 在自己的投料事务中处理虚拟卡记账，旧 api.me 实现类和 getLogic 已迁移。
-			// 检测到新版兼容入口时停用旧访问器和完成回调；旧版 ECO 继续使用原兼容逻辑。
-			if (!isNeoECOAEPresent() || isClassPresent(
-					"cn.dancingsnow.neoecoae.compat.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")
-					|| isClassPresent("cn.dancingsnow.neoecoae.integration.extendedaeplus.ECOExtendedAEPlusVirtualCrafting")) {
-				return false;
-			}
+			// 旧兼容逻辑仅适用于已核实的具体实现，并须检查全部访问器目标的字节码结构。
+			return LegacyEcoMixinSupport.AVAILABLE;
 		}
 		if (mixinClassName.equals(CRAFTING_CPU_CLUSTER_MIXIN) && (isUfoPresent() || isBiggerAePresent())) {
 			return false;

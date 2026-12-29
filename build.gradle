@@ -318,3 +318,7 @@ if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
 if (providers.gradleProperty('infinityListingGameTest').isPresent()) {
     apply from: 'src/test/infinity-listing-gametest.gradle'
 }
+
+if (providers.gradleProperty('neoEcoUploadGameTest').isPresent()) {
+    apply from: 'src/neoeco-test/neoeco-upload-gametest.gradle'
+}

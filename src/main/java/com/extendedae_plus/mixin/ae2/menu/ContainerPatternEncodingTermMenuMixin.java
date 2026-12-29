@@ -8,6 +8,7 @@ import appeng.parts.encoding.EncodingMode;
 import com.extendedae_plus.api.upload.IPatternEncodeRequestSync;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.api.upload.UploadPreferences;
+import com.extendedae_plus.compat.NeoECOAECompat;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil.UploadOutcome;
 import com.glodblock.github.glodium.network.packet.sync.ActionMap;
@@ -125,6 +126,10 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
             // 为避免与 AE2 后续同步竞争，切到下一 tick 执行
             sp.server.execute(() -> {
                 try {
+                    if (NeoECOAECompat.isUploadPending(menu)) {
+                        sp.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_eco.uncertain"));
+                        return;
+                    }
                     if (provider != null) {
                         UploadOutcome outcome = ProviderUploadUtil
                                 .uploadFromEncodingMenuToNamedProvider(sp, this, provider);
