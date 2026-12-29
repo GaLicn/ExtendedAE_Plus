@@ -81,7 +81,12 @@ public final class NeoECOAECompat {
         }
     }
 
-    /** 阻止未确认结果的源样板再次进入自动上传流程。 */
+    /**
+     * 阻止未确认结果的源样板再次进入自动上传流程。
+     *
+     * <p>上传异常可能导致接口停用，但对应样板仍处于结果不确定状态；
+     * 此查询不依赖 NeoECOAE 类型或接口可用性。</p>
+     */
     public static boolean isUploadPending(PatternEncodingTermMenu menu) {
         synchronized (PENDING_UPLOADS) {
             ItemStack pending = PENDING_UPLOADS.get(menu);
