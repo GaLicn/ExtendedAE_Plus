@@ -31,6 +31,11 @@ public class AppfluxPatternProviderLogicMixin {
                 return;
             }
 
+            var machine = UpgradeSlotCompat.getMachineItem(host);
+            if (!UpgradeSlotCompat.supportsChannelCard(machine)) {
+                return;
+            }
+
             IUpgradeInventory currentUpgrades = UpgradeSlotCompat.getPatternProviderAppfluxUpgrades(this);
             if (currentUpgrades == null) {
                 Logger.EAP$LOGGER.debug("未找到appflux升级槽字段，跳过升级槽兼容调整");
@@ -43,7 +48,7 @@ public class AppfluxPatternProviderLogicMixin {
             }
 
             IUpgradeInventory newUpgrades = UpgradeInventories.forMachine(
-                    host.getTerminalIcon().getItem(),
+                    machine,
                     targetSlots,
                     () -> {
                         try {

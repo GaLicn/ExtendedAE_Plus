@@ -2,11 +2,11 @@ package com.extendedae_plus.mixin.ae2.compat;
 
 import appeng.api.inventories.InternalInventory;
 import appeng.api.upgrades.IUpgradeInventory;
-import appeng.api.upgrades.IUpgradeableObject;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.implementations.PatternProviderMenu;
+import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.compat.DynamicSizeInternalInventory;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.glodblock.github.extendedae.container.ContainerExPatternProvider;
@@ -47,8 +47,8 @@ public abstract class PatternProviderCompatMixin extends AEBaseMenu {
     private void eap$initCompatUpgrades(MenuType<?> menuType, int id, Inventory playerInventory, PatternProviderLogicHost host, CallbackInfo ci) {
         try {
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
-                if (host.getLogic() instanceof IUpgradeableObject upgradeableLogic) {
-                    IUpgradeInventory upgrades = upgradeableLogic.getUpgrades();
+                if (host.getLogic() instanceof CompatUpgradeProvider provider) {
+                    IUpgradeInventory upgrades = provider.eap$getCompatUpgrades();
                     this.setupUpgrades(upgrades);
                 }
             }

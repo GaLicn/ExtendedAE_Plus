@@ -13,6 +13,7 @@ import com.extendedae_plus.util.wireless.ChannelCardConnectionController;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.world.item.ItemStack;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogic;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogicHost;
@@ -33,15 +34,19 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
     @Shadow @Final private IManagedGridNode mainNode;
 
     @Unique private IUpgradeInventory eap$channelCardUpgrades = UpgradeInventories.empty();
+    @Unique private ListTag eap$overflowUpgrades = new ListTag();
     @Unique private ChannelCardConnectionController eap$channelController;
 
     @Inject(method = "<init>(Lappeng/api/networking/IManagedGridNode;Lnet/pedroksl/advanced_ae/common/logic/AdvPatternProviderLogicHost;I)V", at = @At("TAIL"))
     private void eap$initChannelUpgrades(IManagedGridNode node, AdvPatternProviderLogicHost providerHost,
                                          int patternInventorySize, CallbackInfo ci) {
-        if (!UpgradeSlotCompat.usesAppfluxUpgradeSlots()) {
-            // 未安装 Applied Flux 时使用本模组自己的一个频道卡槽。
+        if (!UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
+            return;
+        }
+        var machine = UpgradeSlotCompat.getMachineItem(providerHost);
+        if (UpgradeSlotCompat.supportsChannelCard(machine)) {
             this.eap$channelCardUpgrades = UpgradeInventories.forMachine(
-                    providerHost.getTerminalIcon().getItem(), 1, this::eap$onUpgradesChanged);
+                    machine, 1, this::eap$onUpgradesChanged);
         }
     }
 
@@ -50,6 +55,8 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
             this.eap$channelCardUpgrades.writeToNBT(tag, "eap_channel_card_upgrades");
         }
+        UpgradeSlotCompat.writeOverflowUpgrades(tag, "eap_channel_card_upgrades",
+                this.eap$channelCardUpgrades.size(), this.eap$overflowUpgrades);
     }
 
     @Inject(method = "readFromNBT", at = @At("TAIL"))
@@ -57,6 +64,8 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
             this.eap$channelCardUpgrades.readFromNBT(tag, "eap_channel_card_upgrades");
         }
+        this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(
+                tag, "eap_channel_card_upgrades", this.eap$channelCardUpgrades.size());
         this.eap$getChannelCardController().onLoaded();
     }
 
@@ -67,6 +76,9 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
                 if (!stack.isEmpty()) drops.add(stack.copy());
             }
         }
+        if (!this.eap$overflowUpgrades.isEmpty()) {
+            UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops);
+        }
     }
 
     @Inject(method = "clearContent", at = @At("TAIL"))
@@ -74,6 +86,7 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
             this.eap$channelCardUpgrades.clear();
         }
+        this.eap$overflowUpgrades.clear();
         this.eap$getChannelCardController().onUnloaded();
     }
 

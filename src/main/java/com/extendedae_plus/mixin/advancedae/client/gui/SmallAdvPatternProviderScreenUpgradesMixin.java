@@ -32,8 +32,15 @@ public abstract class SmallAdvPatternProviderScreenUpgradesMixin extends AEBaseS
     @Inject(method = "<init>", at = @At("TAIL"))
     private void eap$addUpgradePanel(SmallAdvPatternProviderMenu menu, Inventory inventory, Component title,
                                      ScreenStyle style, CallbackInfo ci) {
-        if (!UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) return;
-        this.widgets.add("upgrades", new UpgradesPanel(menu.getSlots(SlotSemantics.UPGRADE), this::eap$getTooltip));
+        if (!UpgradeSlotCompat.shouldAddUpgradePanelToScreen()
+                || !UpgradeSlotCompat.supportsChannelCard(UpgradeSlotCompat.getMachineItem(menu.getTarget()))) {
+            return;
+        }
+
+        var slots = menu.getSlots(SlotSemantics.UPGRADE);
+        if (!slots.isEmpty()) {
+            this.widgets.add("upgrades", new UpgradesPanel(slots, this::eap$getTooltip));
+        }
     }
 
     @Unique

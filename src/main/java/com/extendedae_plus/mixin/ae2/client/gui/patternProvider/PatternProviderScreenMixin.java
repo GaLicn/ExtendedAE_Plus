@@ -22,6 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.extendedae_plus.util.Logger.EAP$LOGGER;
+
 @Mixin(PatternProviderScreen.class)
 public abstract class PatternProviderScreenMixin<C extends PatternProviderMenu> extends AEBaseScreen<C> {
     public PatternProviderScreenMixin(C menu, Inventory playerInventory, Component title, ScreenStyle style) {
@@ -30,16 +32,20 @@ public abstract class PatternProviderScreenMixin<C extends PatternProviderMenu> 
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void eap$initCompatUpgrades(PatternProviderMenu menu, Inventory playerInventory, Component title, ScreenStyle style, CallbackInfo ci) {
-        if (!UpgradeSlotCompat.shouldAddUpgradePanelToScreen()) {
+        if (!UpgradeSlotCompat.shouldAddUpgradePanelToScreen()
+                || !UpgradeSlotCompat.supportsChannelCard(UpgradeSlotCompat.getMachineItem(menu.getTarget()))) {
+            return;
+        }
+
+        var slots = menu.getSlots(SlotSemantics.UPGRADE);
+        if (slots.isEmpty()) {
             return;
         }
 
         try {
-            this.widgets.add("upgrades", new UpgradesPanel(
-                    menu.getSlots(SlotSemantics.UPGRADE),
-                    this::eap$getCompatibleUpgrades));
+            this.widgets.add("upgrades", new UpgradesPanel(slots, this::eap$getCompatibleUpgrades));
         } catch (Exception e) {
-            com.extendedae_plus.util.Logger.EAP$LOGGER.error("PatternProviderScreen兼容性升级面板初始化失败", e);
+            EAP$LOGGER.error("PatternProviderScreen兼容性升级面板初始化失败", e);
         }
     }
 
@@ -67,7 +73,7 @@ public abstract class PatternProviderScreenMixin<C extends PatternProviderMenu> 
                 }
             }
         } catch (Exception e) {
-            com.extendedae_plus.util.Logger.EAP$LOGGER.error("获取兼容升级列表失败", e);
+            EAP$LOGGER.error("获取兼容升级列表失败", e);
         }
 
         return list;

@@ -5,15 +5,22 @@ import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.UpgradeInventories;
 import appeng.helpers.InterfaceLogic;
 import appeng.helpers.InterfaceLogicHost;
+import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.util.ModCheckUtils;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
 
 /**
  * 为ME接口增加升级槽数量的Mixin
@@ -26,6 +33,9 @@ public class InterfaceLogicUpgradesMixin {
     @Mutable
     @Shadow
     private IUpgradeInventory upgrades;
+
+    @Unique
+    private ListTag eap$overflowUpgrades = new ListTag();
 
     @Shadow
     private void onUpgradesChanged() {}
@@ -40,6 +50,9 @@ public class InterfaceLogicUpgradesMixin {
             require = 0  // 设置为可选注入，避免在某些情况下导致崩溃
     )
     private void expandInterfaceUpgrades(IManagedGridNode gridNode, InterfaceLogicHost host, Item is, int slots, CallbackInfo ci) {
+        if (!UpgradeSlotCompat.supportsChannelCard(is)) {
+            return;
+        }
         int currentSlots = this.upgrades.size();
 
         // 默认 1 个，有 Applied Flux 时希望至少 3 个，否则至少 2 个
@@ -49,5 +62,27 @@ public class InterfaceLogicUpgradesMixin {
         if (currentSlots < desiredSlots) {
             this.upgrades = UpgradeInventories.forMachine(is, desiredSlots, this::onUpgradesChanged);
         }
+    }
+
+    @Inject(method = "readFromNBT", at = @At("TAIL"))
+    private void eap$readOverflowUpgrades(CompoundTag tag, CallbackInfo ci) {
+        this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(tag, "upgrades", this.upgrades.size());
+    }
+
+    @Inject(method = "writeToNBT", at = @At("TAIL"))
+    private void eap$writeOverflowUpgrades(CompoundTag tag, CallbackInfo ci) {
+        UpgradeSlotCompat.writeOverflowUpgrades(tag, "upgrades", this.upgrades.size(), this.eap$overflowUpgrades);
+    }
+
+    @Inject(method = "addDrops", at = @At("TAIL"))
+    private void eap$dropOverflowUpgrades(List<ItemStack> drops, CallbackInfo ci) {
+        if (!this.eap$overflowUpgrades.isEmpty()) {
+            UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops);
+        }
+    }
+
+    @Inject(method = "clearContent", at = @At("TAIL"))
+    private void eap$clearOverflowUpgrades(CallbackInfo ci) {
+        this.eap$overflowUpgrades.clear();
     }
 }

@@ -68,6 +68,8 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     
     @Unique
     private IUpgradeInventory eap$compatUpgrades = UpgradeInventories.empty();
+    @Unique
+    private ListTag eap$overflowUpgrades = new ListTag();
 
     /** 频道卡连接状态统一由控制器持有。 */
     @Unique
@@ -203,8 +205,12 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             boolean channelCard = UpgradeSlotCompat.shouldEnableChannelCard();
 
             if (upgradeSlots) {
+                var machine = UpgradeSlotCompat.getMachineItem(host);
+                if (!UpgradeSlotCompat.supportsChannelCard(machine)) {
+                    return;
+                }
                 this.eap$compatUpgrades = UpgradeInventories.forMachine(
-                        host.getTerminalIcon().getItem(),
+                        machine,
                         UpgradeSlotCompat.getPatternProviderLocalUpgradeSlots(host),
                         this::eap$compatOnUpgradesChanged
                 );
@@ -222,6 +228,8 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.writeToNBT(tag, "compat_upgrades");
             }
+            UpgradeSlotCompat.writeOverflowUpgrades(tag, "compat_upgrades",
+                    this.eap$compatUpgrades.size(), this.eap$overflowUpgrades);
             this.eap$writeLegacyPatternMigration(tag);
         } catch (Exception e) {
             Logger.EAP$LOGGER.error("兼容性升级保存失败", e);
@@ -245,6 +253,8 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.readFromNBT(tag, "compat_upgrades");
             }
+            this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(
+                    tag, "compat_upgrades", this.eap$compatUpgrades.size());
 
             this.eap$getChannelCardController().onLoaded();
         } catch (Exception e) {
@@ -262,6 +272,9 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
                     }
                 }
             }
+            if (!this.eap$overflowUpgrades.isEmpty()) {
+                UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops);
+            }
             for (var legacyPattern : this.eap$legacyPatternOverflow) {
                 if (!legacyPattern.stack().isEmpty()) {
                     drops.add(legacyPattern.stack().copy());
@@ -278,6 +291,7 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.clear();
             }
+            this.eap$overflowUpgrades.clear();
             this.eap$legacyPatternOverflow.clear();
             this.eap$legacyUnlockedPatternSlots = 0;
             this.eap$getChannelCardController().onUnloaded();
