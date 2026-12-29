@@ -32,16 +32,18 @@ public abstract class PatternProviderScreenUpgradesMixin<C extends PatternProvid
 
     @Inject(method = "<init>", at = @At("TAIL"), remap = false)
     private void eap$initUpgrades(PatternProviderMenu menu, Inventory playerInventory, Component title, ScreenStyle style, CallbackInfo ci) {
-        if (!UpgradeSlotCompat.shouldAddUpgradePanelToScreen()) {
+        if (!UpgradeSlotCompat.shouldAddUpgradePanelToScreen()
+                || !UpgradeSlotCompat.supportsChannelCard(UpgradeSlotCompat.getMachineItem(menu.getTarget()))) {
             return;
         }
 
-        if (!UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
+        var slots = menu.getSlots(SlotSemantics.UPGRADE);
+        if (slots.isEmpty()) {
             return;
         }
 
         try {
-            this.widgets.add("upgrades", new UpgradesPanel(menu.getSlots(SlotSemantics.UPGRADE), this::eap$getCompatibleUpgrades));
+            this.widgets.add("upgrades", new UpgradesPanel(slots, this::eap$getCompatibleUpgrades));
         } catch (IllegalStateException e) {
             ExtendedAELogger.LOGGER.warn("[样板供应器][界面] 升级面板已存在，跳过添加: {}", e.getMessage());
             return;

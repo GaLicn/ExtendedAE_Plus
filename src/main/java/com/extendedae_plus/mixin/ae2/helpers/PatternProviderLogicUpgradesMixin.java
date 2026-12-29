@@ -78,6 +78,10 @@ public abstract class PatternProviderLogicUpgradesMixin implements PatternProvid
         try {
             PatternProviderLogicAppfluxAccessor accessor = (PatternProviderLogicAppfluxAccessor) (Object) this;
             IUpgradeInventory existingUpgrades = currentUpgrades != null ? currentUpgrades : accessor.eap$getAppfluxUpgrades();
+            var machine = UpgradeSlotCompat.getMachineItem(this.host);
+            if (!UpgradeSlotCompat.supportsChannelCard(machine)) {
+                return existingUpgrades;
+            }
             int targetSlots = UpgradeSlotCompat.getPatternProviderAppfluxUpgradeSlots(this.host);
 
             if (existingUpgrades != null && existingUpgrades.size() >= targetSlots) {
@@ -86,7 +90,7 @@ public abstract class PatternProviderLogicUpgradesMixin implements PatternProvid
             }
 
             this.eap$upgrades = UpgradeInventories.forMachine(
-                    host.getTerminalIcon().getItem(),
+                    machine,
                     targetSlots,
                     this::eap$onUpgradesChanged
             );

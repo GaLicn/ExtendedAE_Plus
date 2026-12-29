@@ -65,6 +65,8 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
 
     @Unique
     private IUpgradeInventory eap$compatUpgrades = UpgradeInventories.empty();
+    @Unique
+    private ListTag eap$overflowUpgrades = new ListTag();
 
     /** 频道卡连接统一由控制器管理。 */
     @Unique
@@ -122,8 +124,12 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
     private void eap$compatInit(IManagedGridNode mainNode, PatternProviderLogicHost host, int size, CallbackInfo ci) {
         try {
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
+                var machine = UpgradeSlotCompat.getMachineItem(host);
+                if (!UpgradeSlotCompat.supportsChannelCard(machine)) {
+                    return;
+                }
                 this.eap$compatUpgrades = UpgradeInventories.forMachine(
-                        host.getTerminalIcon().getItem(),
+                        machine,
                         UpgradeSlotCompat.getPatternProviderLocalUpgradeSlots(host),
                         this::eap$compatOnUpgradesChanged);
             } else if (!UpgradeSlotCompat.shouldEnableChannelCard()) {
@@ -159,6 +165,8 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.writeToNBT(tag, "compat_upgrades", registries);
             }
+            UpgradeSlotCompat.writeOverflowUpgrades(tag, "compat_upgrades",
+                    this.eap$compatUpgrades.size(), this.eap$overflowUpgrades);
             this.eap$writeLegacyPatternMigration(tag, registries);
         } catch (Throwable t) {
             ExtendedAELogger.LOGGER.error("[样板供应器] 保存兼容升级失败", t);
@@ -182,6 +190,8 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.readFromNBT(tag, "compat_upgrades", registries);
             }
+            this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(
+                    tag, "compat_upgrades", this.eap$compatUpgrades.size());
             // 先注册控制器，由宿主节点就绪回调恢复频道订阅。
             this.eap$getChannelCardController().onLoaded();
         } catch (Throwable t) {
@@ -196,6 +206,10 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
                 for (var s : this.eap$compatUpgrades) {
                     if (!s.isEmpty()) drops.add(s);
                 }
+            }
+            if (!this.eap$overflowUpgrades.isEmpty()) {
+                UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops,
+                        this.host.getBlockEntity().getLevel().registryAccess());
             }
             for (var legacyPattern : this.eap$legacyPatternOverflow) {
                 if (!legacyPattern.stack().isEmpty()) {
@@ -213,6 +227,7 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.clear();
             }
+            this.eap$overflowUpgrades.clear();
             this.eap$legacyPatternOverflow.clear();
             this.eap$legacyUnlockedPatternSlots = 0;
             this.eap$getChannelCardController().onUnloaded();

@@ -8,12 +8,18 @@ import appeng.helpers.InterfaceLogicHost;
 import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.mixin.ae2.accessor.InterfaceLogicInvoker;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
 
 /**
  * 为ME接口增加升级槽数量
@@ -28,6 +34,12 @@ public abstract class InterfaceLogicUpgradesMixin implements CompatUpgradeProvid
     @Mutable
     private IUpgradeInventory upgrades;
 
+    @Shadow
+    protected InterfaceLogicHost host;
+
+    @Unique
+    private ListTag eap$overflowUpgrades = new ListTag();
+
     @Unique
     private IUpgradeInventory eap$compatUpgrades;
 
@@ -39,6 +51,9 @@ public abstract class InterfaceLogicUpgradesMixin implements CompatUpgradeProvid
     @Inject(method = "<init>(Lappeng/api/networking/IManagedGridNode;Lappeng/helpers/InterfaceLogicHost;Lnet/minecraft/world/item/Item;I)V",
             at = @At("TAIL"), remap = false)
     private void eap$expandUpgradesAfterAppliedFlux(IManagedGridNode gridNode, InterfaceLogicHost host, Item is, int slots, CallbackInfo ci) {
+        if (!UpgradeSlotCompat.supportsChannelCard(is)) {
+            return;
+        }
         boolean hasAppliedFlux = ModList.get().isLoaded("appflux");
         int currentSlots = this.upgrades.size();
         int targetSlots;
@@ -61,6 +76,29 @@ public abstract class InterfaceLogicUpgradesMixin implements CompatUpgradeProvid
                 this.eap$compatUpgrades = this.upgrades;
             }
         }
+    }
+
+    @Inject(method = "readFromNBT", at = @At("TAIL"))
+    private void eap$readOverflowUpgrades(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
+        this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(tag, "upgrades", this.upgrades.size());
+    }
+
+    @Inject(method = "writeToNBT", at = @At("TAIL"))
+    private void eap$writeOverflowUpgrades(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
+        UpgradeSlotCompat.writeOverflowUpgrades(tag, "upgrades", this.upgrades.size(), this.eap$overflowUpgrades);
+    }
+
+    @Inject(method = "addDrops", at = @At("TAIL"))
+    private void eap$dropOverflowUpgrades(List<ItemStack> drops, CallbackInfo ci) {
+        if (!this.eap$overflowUpgrades.isEmpty()) {
+            UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops,
+                    this.host.getBlockEntity().getLevel().registryAccess());
+        }
+    }
+
+    @Inject(method = "clearContent", at = @At("TAIL"))
+    private void eap$clearOverflowUpgrades(CallbackInfo ci) {
+        this.eap$overflowUpgrades.clear();
     }
 
     @Override
