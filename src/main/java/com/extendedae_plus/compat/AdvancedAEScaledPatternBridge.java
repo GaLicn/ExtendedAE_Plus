@@ -1,13 +1,17 @@
 package com.extendedae_plus.compat;
 
 import appeng.api.crafting.IPatternDetails;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.api.crafting.ScaledProcessingPattern;
 import com.extendedae_plus.api.crafting.ScaledProcessingPatternAdv;
+import net.minecraft.core.Direction;
 import net.pedroksl.advanced_ae.common.patterns.AdvProcessingPattern;
+import net.pedroksl.advanced_ae.common.patterns.IAdvPatternDetails;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 
 import static com.extendedae_plus.util.ExtendedAELogger.LOGGER;
 
@@ -69,6 +73,21 @@ public final class AdvancedAEScaledPatternBridge {
             if (side != null) return true;
         }
         return false;
+    }
+
+    public static void copyInputFaces(IPatternDetails pattern, Map<AEKey, Direction> faces) {
+        if (pattern instanceof ScaledProcessingPattern scaled) {
+            pattern = scaled.getOriginal();
+        }
+        if (pattern instanceof IAdvPatternDetails advanced && advanced.directionalInputsSet()) {
+            var directions = advanced.getDirectionMap();
+            if (directions != null) {
+                directions.forEach((key, face) -> {
+                    // "Auto" is the face touching the provider, not a fixed direction.
+                    if (face != null) faces.put(key, face);
+                });
+            }
+        }
     }
 
     private AdvancedAEScaledPatternBridge() {}
