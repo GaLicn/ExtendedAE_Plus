@@ -97,8 +97,13 @@ public class LabelNetworkRegistry extends SavedData {
             network.ensureVirtualNode(beLevel);
         }
 
-        network.endpoints.add(new EndpointRef(dimKey, endpoint.getBlockPos()));
-        setDirty();
+        if (network.endpoints.add(new EndpointRef(beLevel.dimension(), endpoint.getBlockPos()))) {
+            // 旧版跨维网络的端点缺少实际维度，加载端点时补齐。
+            if (dimKey == null) {
+                network.endpoints.remove(new EndpointRef(null, endpoint.getBlockPos()));
+            }
+            setDirty();
+        }
         return network;
     }
 
@@ -108,15 +113,13 @@ public class LabelNetworkRegistry extends SavedData {
     public synchronized void unregister(IWirelessEndpoint endpoint) {
         ServerLevel level = endpoint.getServerLevel();
         if (level == null) return;
-        ResourceKey<Level> dimKey = ModConfigs.WIRELESS_CROSS_DIM_ENABLE.get() ? null : level.dimension();
         BlockPos pos = endpoint.getBlockPos();
         for (LabelNetwork net : networks.values()) {
-            net.endpoints.removeIf(ref -> ref.matches(dimKey, pos));
-            if (net.endpoints.isEmpty()) {
-                net.destroyVirtualNode();
+            if (net.endpoints.removeIf(ref -> ref.matches(level.dimension(), pos))) {
+                net.releaseIfIdle();
+                setDirty();
             }
         }
-        setDirty();
     }
 
     public synchronized void shutdownAllVirtualNodes() {
@@ -278,6 +281,13 @@ public class LabelNetworkRegistry extends SavedData {
             virtualHost = null;
         }
 
+        void releaseIfIdle() {
+            var node = node();
+            if (node != null && node.getConnections().isEmpty()) {
+                destroyVirtualNode();
+            }
+        }
+
         public ListTag saveEndpoints() {
             ListTag list = new ListTag();
             for (EndpointRef ref : endpoints) {
@@ -293,14 +303,15 @@ public class LabelNetworkRegistry extends SavedData {
             }
         }
 
-        public int endpointCount() {
-            return endpoints.size();
+        public int connectedEndpointCount() {
+            var node = node();
+            return node == null ? 0 : node.getConnections().size();
         }
     }
 
     public record EndpointRef(@Nullable ResourceKey<Level> dim, BlockPos pos) {
         public boolean matches(@Nullable ResourceKey<Level> currentDim, BlockPos currentPos) {
-            if (!Objects.equals(dim, currentDim)) return false;
+            if (dim != null && !dim.equals(currentDim)) return false;
             return pos.equals(currentPos);
         }
 

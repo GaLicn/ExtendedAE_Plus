@@ -1,0 +1,25 @@
+def wirelessTests = sourceSets.create('wirelessGameTest') {
+    java.setSrcDirs(['src/wireless-test/java'])
+    java.include '**/WirelessGameTests.java'
+    resources.setSrcDirs(['src/test/resources/machine-batch'])
+    resources.include 'data/extendedae_plus/structure/machine_batch_test.nbt'
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+}
+
+def withAppFlux = providers.gradleProperty('wirelessGameTest').get() != 'noAppFlux'
+configurations.named(wirelessTests.runtimeClasspathConfigurationName) {
+    extendsFrom configurations.runtimeClasspath
+    if (!withAppFlux) {
+        exclude group: 'curse.maven', module: 'applied-flux-965012'
+    }
+    exclude group: 'curse.maven', module: 'jade-324717'
+    exclude group: 'curse.maven', module: 'mekanism-268560'
+    exclude group: 'curse.maven', module: 'applied-mekanistics-574300'
+}
+
+neoForge.mods[mod_id].sourceSet(wirelessTests)
+neoForge.runs.gameTestServer {
+    sourceSet = wirelessTests
+    gameDirectory = layout.buildDirectory.dir(withAppFlux ? 'wireless-gametest' : 'wireless-no-appflux-gametest')
+    logLevel = org.slf4j.event.Level.INFO
+}

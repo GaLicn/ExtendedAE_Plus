@@ -47,7 +47,7 @@ public record LabelNetworkListC2SPacket(BlockPos pos) implements CustomPacketPay
             if (currentLabel != null && !currentLabel.isEmpty()) {
                 var network = LabelNetworkRegistry.get(level).getNetwork(level, currentLabel, te.getPlacerId());
                 if (network != null) {
-                    onlineCount = network.endpointCount();
+                    onlineCount = network.connectedEndpointCount();
                 }
             }
 

@@ -3,6 +3,7 @@ package com.extendedae_plus.mixin.ae2;
 import appeng.blockentity.AEBaseBlockEntity;
 import com.extendedae_plus.api.bridge.InterfaceChannelCardOwner;
 import com.extendedae_plus.util.wireless.ChannelCardConnectionController;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
@@ -24,9 +25,9 @@ public abstract class BlockEntityChannelCardOwnerMixin implements InterfaceChann
     private Set<ChannelCardConnectionController> eap$channelCardControllers;
 
     @Override
-    public Set<ChannelCardConnectionController> eap$getChannelCardControllers() {
+    public @Nullable Set<ChannelCardConnectionController> eap$getChannelCardControllers(boolean create) {
         var controllers = this.eap$channelCardControllers;
-        if (controllers == null) {
+        if (controllers == null && create) {
             // 单个方块实体上的控制器数量极少，身份集足够且避免 equals/hashCode 开销。
             controllers = Collections.newSetFromMap(new IdentityHashMap<>());
             this.eap$channelCardControllers = controllers;

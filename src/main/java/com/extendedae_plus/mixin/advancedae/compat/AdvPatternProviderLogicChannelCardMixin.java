@@ -19,6 +19,7 @@ import net.minecraft.world.item.ItemStack;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogic;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogicHost;
 import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Dynamic;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,7 +29,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** AdvancedAE 供应器仅保留升级槽来源，频道连接交给统一控制器。 */
-@Mixin(value = AdvPatternProviderLogic.class, remap = false)
+@Mixin(value = AdvPatternProviderLogic.class, priority = 900, remap = false)
 public abstract class AdvPatternProviderLogicChannelCardMixin
         implements CompatUpgradeProvider, InterfaceWirelessLinkBridge {
     @Shadow @Final private AdvPatternProviderLogicHost host;
@@ -79,9 +80,10 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         this.eap$getChannelCardController().onUnloaded();
     }
 
-    @Inject(method = "onMainNodeStateChanged", at = @At("TAIL"))
-    private void eap$resetChannelLinkOnNodeChange(CallbackInfo ci) {
-        this.eap$getChannelCardController().onNodeChanged();
+    @Dynamic("AdvancedAE 的 Applied Flux 升级槽回调")
+    @Inject(method = "af_onUpgradesChanged", at = @At("TAIL"), require = 0)
+    private void eap$onAppfluxChannelCardChanged(CallbackInfo ci) {
+        this.eap$getChannelCardController().onUpgradesChanged();
     }
 
     @Override
@@ -97,20 +99,12 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
                     this::eap$getFallbackOwner,
                     () -> new GenericNodeEndpointImpl(this.host::getBlockEntity, this.mainNode::getNode),
                     this::eap$notifyHostChanged,
-                    this::eap$wakeNode,
                     this::eap$isClientSide);
             if (this.host.getBlockEntity() != null) {
                 ChannelCardConnectionController.register(this.host.getBlockEntity(), this.eap$channelController);
             }
         }
         return this.eap$channelController;
-    }
-
-    /** Applied Flux 的升级槽无法通过变更回调唤醒 AdvancedAE，因此保留低频 ticker。 */
-    @Override
-    public boolean eap$shouldKeepTicking() {
-        return UpgradeSlotCompat.usesAppfluxUpgradeSlots()
-                || InterfaceWirelessLinkBridge.super.eap$shouldKeepTicking();
     }
 
     @Override
@@ -148,8 +142,4 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
         }
     }
 
-    @Unique
-    private void eap$wakeNode() {
-        this.mainNode.ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node));
-    }
 }

@@ -29,6 +29,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import appeng.util.inv.AppEngInternalInventory;
+import org.spongepowered.asm.mixin.Dynamic;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -181,7 +182,7 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
                 this.eap$compatUpgrades.readFromNBT(tag, "compat_upgrades", registries);
             }
-            // NBT 加载后由统一控制器恢复连接
+            // 先注册控制器，由宿主节点就绪回调恢复频道订阅。
             this.eap$getChannelCardController().onLoaded();
         } catch (Throwable t) {
             ExtendedAELogger.LOGGER.error("[样板供应器] 读取兼容升级失败", t);
@@ -220,60 +221,10 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
         }
     }
 
-    @Inject(method = "onMainNodeStateChanged()V", at = @At("TAIL"))
-    private void eap$compatOnNodeChange(CallbackInfo ci) {
-        try {
-            this.eap$getChannelCardController().onNodeChanged();
-        } catch (Throwable t) {
-            ExtendedAELogger.LOGGER.error("[样板供应器] 主节点状态变更处理失败", t);
-        }
-    }
-
-    @Override
-    public void eap$updateWirelessLink() {
-        this.eap$getChannelCardController().updateWirelessLink();
-    }
-
-    @Override
-    public boolean eap$isWirelessConnected() {
-        return this.eap$getChannelCardController().isConnected();
-    }
-
-    @Override
-    public void eap$setClientWirelessState(boolean connected) {
-        this.eap$getChannelCardController().setClientConnected(connected);
-    }
-
-    @Override
-    public boolean eap$hasTickInitialized() {
-        return this.eap$getChannelCardController().isInitialized();
-    }
-
-    @Override
-    public void eap$setTickInitialized(boolean initialized) {
-        this.eap$getChannelCardController().setInitialized(initialized);
-    }
-
-    @Override
-    public void eap$handleDelayedInit() {
-        this.eap$getChannelCardController().tick();
-    }
-
-    /**
-     * 指示 PatternProviderLogic 的 Ticker 是否需要保持慢速 tick 以维持无线连接。
-     * 不再用于轮询升级槽变更（现在由回调处理）
-     */
-    @Override
-    public boolean eap$shouldKeepTicking() {
-        try {
-            // 仅在服务端保持tick
-            if (this.host.getBlockEntity() == null || this.host.getBlockEntity().getLevel() == null || this.host.getBlockEntity().getLevel().isClientSide) {
-                return false;
-            }
-            return this.eap$getChannelCardController().shouldKeepTicking();
-        } catch (Throwable ignored) {
-        }
-        return false;
+    @Dynamic("Applied Flux 升级槽回调")
+    @Inject(method = "af_onUpgradesChanged", at = @At("TAIL"), require = 0)
+    private void eap$onAppfluxChannelCardChanged(CallbackInfo ci) {
+        this.eap$getChannelCardController().onUpgradesChanged();
     }
 
     @Unique
@@ -294,7 +245,6 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
                             () -> this.host.getBlockEntity(),
                             () -> this.mainNode.getNode()),
                     this::eap$compatNotifyHostChanged,
-                    () -> this.mainNode.ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node)),
                     () -> {
                         var blockEntity = this.host.getBlockEntity();
                         return blockEntity != null && blockEntity.getLevel() != null && blockEntity.getLevel().isClientSide;

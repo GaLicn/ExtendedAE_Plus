@@ -1,8 +1,11 @@
 package com.extendedae_plus.compat.ftbteams;
 
+import com.extendedae_plus.ae.wireless.WirelessMasterRegistry;
 import dev.ftb.mods.ftbteams.api.FTBTeamsAPI;
 import dev.ftb.mods.ftbteams.api.Team;
 import dev.ftb.mods.ftbteams.api.TeamManager;
+import dev.ftb.mods.ftbteams.api.event.TeamEvent;
+import dev.ftb.mods.ftbteams.api.event.TeamManagerEvent;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,6 +20,12 @@ import java.util.UUID;
  */
 public final class FTBTeamsCompat {
     private FTBTeamsCompat() {
+    }
+
+    public static void registerWirelessListeners() {
+        TeamManagerEvent.LOADED.register(event -> WirelessMasterRegistry.requestRefresh());
+        TeamEvent.PLAYER_CHANGED.register(event -> WirelessMasterRegistry.requestRefresh());
+        TeamEvent.PLAYER_LOGGED_IN.register(event -> WirelessMasterRegistry.requestRefresh());
     }
 
     /**

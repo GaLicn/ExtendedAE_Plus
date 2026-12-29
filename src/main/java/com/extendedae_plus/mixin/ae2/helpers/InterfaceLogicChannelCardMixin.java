@@ -34,11 +34,6 @@ public abstract class InterfaceLogicChannelCardMixin implements InterfaceWireles
         this.eap$getChannelCardController().onUpgradesChanged();
     }
 
-    @Inject(method = "gridChanged", at = @At("TAIL"), remap = false)
-    private void eap$onGridChanged(CallbackInfo ci) {
-        this.eap$getChannelCardController().onNodeChanged();
-    }
-
     @Inject(method = "readFromNBT", at = @At("TAIL"), remap = false)
     private void eap$onLoaded(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
         this.eap$getChannelCardController().onLoaded();
@@ -57,7 +52,6 @@ public abstract class InterfaceLogicChannelCardMixin implements InterfaceWireles
                     this::eap$getFallbackOwner,
                     () -> new InterfaceNodeEndpointImpl(this.host, this.mainNode::getNode),
                     this::eap$notifyHostChanged,
-                    this::eap$wakeNode,
                     this::eap$isClientSide);
             if (this.host.getBlockEntity() != null) {
                 ChannelCardConnectionController.register(this.host.getBlockEntity(), this.eap$channelController);
@@ -86,10 +80,4 @@ public abstract class InterfaceLogicChannelCardMixin implements InterfaceWireles
         }
     }
 
-    @Unique
-    private void eap$wakeNode() {
-        if (this.mainNode != null) {
-            this.mainNode.ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node));
-        }
-    }
 }

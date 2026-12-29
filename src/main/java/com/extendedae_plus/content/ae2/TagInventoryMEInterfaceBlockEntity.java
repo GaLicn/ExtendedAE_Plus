@@ -1,8 +1,8 @@
 package com.extendedae_plus.content.ae2;
-
 import appeng.api.config.Actionable;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.GridHelper;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IGridNodeListener;
 import appeng.api.networking.IInWorldGridNodeHost;
@@ -23,6 +23,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -51,6 +52,8 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
     private String blackListExpression = "";
     @Nullable
     private IPartitionList filter;
+    @Nullable
+    private InventorySnapshot snapshot;
 
     public TagInventoryMEInterfaceBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.TAG_INVENTORY_ME_INTERFACE_BE.get(), pos, state);
@@ -100,18 +103,21 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
         this.whiteListExpression = tag.getString(TAG_WHITE);
         this.blackListExpression = tag.getString(TAG_BLACK);
         this.filter = null;
+        this.snapshot = null;
         this.managedNode.loadFromNBT(tag);
     }
 
     @Override
     public void onChunkUnloaded() {
         super.onChunkUnloaded();
+        this.snapshot = null;
         this.managedNode.destroy();
     }
 
     @Override
     public void setRemoved() {
         super.setRemoved();
+        this.snapshot = null;
         this.managedNode.destroy();
     }
 
@@ -133,6 +139,7 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
         this.whiteListExpression = nextWhite;
         this.blackListExpression = nextBlack;
         this.filter = null;
+        this.snapshot = null;
         this.setChanged();
     }
 
@@ -163,13 +170,25 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
         if (node == null || !node.isActive()) {
             return List.of();
         }
+        IGrid grid = node.getGrid();
+        if (!(this.level instanceof ServerLevel serverLevel) || !serverLevel.getServer().isSameThread()) {
+            return scanInventory(grid);
+        }
+        int tick = serverLevel.getServer().getTickCount();
+        if (this.snapshot == null || this.snapshot.tick() != tick || this.snapshot.grid() != grid) {
+            this.snapshot = new InventorySnapshot(tick, grid, scanInventory(grid));
+        }
+        return this.snapshot.items();
+    }
+
+    private List<NetworkItem> scanInventory(IGrid grid) {
 
         IPartitionList currentFilter = this.getFilter();
         if (currentFilter.isEmpty()) {
             return List.of();
         }
 
-        var storage = node.getGrid().getStorageService().getCachedInventory();
+        var storage = grid.getStorageService().getCachedInventory();
         var result = new ArrayList<NetworkItem>();
         for (Object2LongMap.Entry<AEKey> entry : storage) {
             AEKey key = entry.getKey();
@@ -187,7 +206,17 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
         return value.length() > MAX_FILTER_LENGTH ? value.substring(0, MAX_FILTER_LENGTH) : value;
     }
 
-    private record NetworkItem(AEItemKey key, long amount) {
+    private record InventorySnapshot(int tick, IGrid grid, List<NetworkItem> items) {
+    }
+
+    private static final class NetworkItem {
+        private final AEItemKey key;
+        private long amount;
+
+        private NetworkItem(AEItemKey key, long amount) {
+            this.key = key;
+            this.amount = amount;
+        }
     }
 
     enum NodeListener implements IGridNodeListener<TagInventoryMEInterfaceBlockEntity> {
@@ -196,6 +225,11 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
         @Override
         public void onSaveChanges(TagInventoryMEInterfaceBlockEntity host, IGridNode node) {
             host.setChanged();
+        }
+
+        @Override
+        public void onGridChanged(TagInventoryMEInterfaceBlockEntity host, IGridNode node) {
+            host.snapshot = null;
         }
     }
 
@@ -213,8 +247,8 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
                 return ItemStack.EMPTY;
             }
 
-            int displayAmount = (int) Math.min(item.amount(), item.key().getMaxStackSize());
-            return item.key().toStack(displayAmount);
+            int displayAmount = (int) Math.min(item.amount, item.key.getMaxStackSize());
+            return item.key.toStack(displayAmount);
         }
 
         @Override
@@ -230,23 +264,30 @@ public class TagInventoryMEInterfaceBlockEntity extends BlockEntity
 
             NetworkItem item = this.getNetworkItem(slot);
             IGridNode node = managedNode.getNode();
-            if (item == null || node == null || !node.isActive()) {
+            if (item == null || item.amount == 0 || node == null || !node.isActive()) {
                 return ItemStack.EMPTY;
             }
 
-            long requested = Math.min(amount, item.key().getMaxStackSize());
+            long requested = Math.min(amount, item.key.getMaxStackSize());
             long extracted = node.getGrid().getStorageService().getInventory().extract(
-                    item.key(),
+                    item.key,
                     requested,
                     simulate ? Actionable.SIMULATE : Actionable.MODULATE,
                     IActionSource.ofMachine(TagInventoryMEInterfaceBlockEntity.this));
-            return extracted > 0 ? item.key().toStack((int) extracted) : ItemStack.EMPTY;
+            if (extracted <= 0) {
+                return ItemStack.EMPTY;
+            }
+            if (!simulate) {
+                // 保留耗尽槽位的索引，防止同一 tick 内后续物品发生槽位偏移。
+                item.amount = Math.max(0, item.amount - extracted);
+            }
+            return item.key.toStack((int) extracted);
         }
 
         @Override
         public int getSlotLimit(int slot) {
             NetworkItem item = this.getNetworkItem(slot);
-            return item == null ? 64 : item.key().getMaxStackSize();
+            return item == null ? 64 : item.key.getMaxStackSize();
         }
 
         @Override

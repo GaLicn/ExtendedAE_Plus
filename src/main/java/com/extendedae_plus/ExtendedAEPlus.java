@@ -8,6 +8,7 @@ import appeng.blockentity.crafting.CraftingBlockEntity;
 import appeng.menu.locator.MenuLocators;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
 import com.extendedae_plus.ae.wireless.WirelessMasterRegistry;
+import com.extendedae_plus.compat.ftbteams.FTBTeamsCompat;
 import com.extendedae_plus.api.ids.EAPComponents;
 import com.extendedae_plus.api.storage.InfinityBigIntegerCellHandler;
 import com.extendedae_plus.config.ModConfigs;
@@ -32,6 +33,7 @@ import com.extendedae_plus.init.ModNetwork;
 import com.extendedae_plus.init.UpgradeCards;
 import com.extendedae_plus.menu.locator.CuriosItemLocator;
 import com.extendedae_plus.server.JeiSyncManager;
+import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.storage.InfinityStorageManager;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
@@ -42,6 +44,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.ChunkEvent;
@@ -67,6 +70,7 @@ public class ExtendedAEPlus {
 
     public ExtendedAEPlus(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(this::commonSetup);
+        modEventBus.addListener(ExtendedAEPlus::onConfigReload);
         // 注册网络负载处理器（NeoForge 1.21 新式 Payload API）
         modEventBus.addListener(ModNetwork::registerPayloadHandlers);
         // 注册能力：让 AE2 电缆识别我们的 In-World Grid Node Host
@@ -148,7 +152,16 @@ public class ExtendedAEPlus {
 
     private static void onLevelTick(LevelTickEvent.Post event) {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
+            if (serverLevel.dimension() == ServerLevel.OVERWORLD && !serverStopping) {
+                WirelessMasterRegistry.refreshIfRequested();
+            }
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
+        }
+    }
+
+    private static void onConfigReload(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == ModConfigs.SERVER_SPEC) {
+            WirelessMasterRegistry.requestRefresh();
         }
     }
 
@@ -162,6 +175,9 @@ public class ExtendedAEPlus {
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
+        if (ModCheckUtils.isLoaded(ModCheckUtils.MODID_FTB_TEAMS)) {
+            FTBTeamsCompat.registerWirelessListeners();
+        }
         StorageCells.addCellHandler(InfinityBigIntegerCellHandler.INSTANCE);
         StorageCellModels.registerModel(
                 ModItems.INFINITY_BIGINTEGER_CELL_ITEM.get(),

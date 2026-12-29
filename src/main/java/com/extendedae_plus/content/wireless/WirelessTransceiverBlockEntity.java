@@ -32,6 +32,8 @@ import java.util.UUID;
 public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements IWirelessEndpoint, IInWorldGridNodeHost {
 
     private IManagedGridNode managedNode;
+    @Nullable
+    private CompoundTag unloadedNodeData;
 
     private long frequency = 1L;
     private boolean masterMode = false;
@@ -44,40 +46,30 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
 
     private boolean beingRemoved = false;
 
-    private WirelessMasterLink masterLink;
-    private WirelessSlaveLink slaveLink;
+    private final WirelessMasterLink masterLink = new WirelessMasterLink(this);
+    private final WirelessSlaveLink slaveLink = new WirelessSlaveLink(this, () -> {});
 
     public WirelessTransceiverBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.WIRELESS_TRANSCEIVER_BE.get(), pos, state);
-        // 创建 AE2 管理节点
-        this.managedNode = GridHelper.createManagedNode(this, NodeListener.INSTANCE)
-                .setFlags(GridFlags.DENSE_CAPACITY);
-        this.managedNode.setIdlePowerUsage(ModConfigs.WIRELESS_IDLE_POWER.get()); // 可配置基础待机功耗
-        this.managedNode.setTagName("wireless_node");
-        this.managedNode.setInWorldNode(true);
-        this.managedNode.setExposedOnSides(EnumSet.allOf(Direction.class));
-        // 可见表示，方便在 AE2 界面中识别（可选）
-        this.managedNode.setVisualRepresentation(ModItems.WIRELESS_TRANSCEIVER.get().getDefaultInstance());
-        // 初始化无线逻辑
-        this.masterLink = new WirelessMasterLink(this);
-        this.slaveLink = new WirelessSlaveLink(this);
+        this.managedNode = createManagedNode();
     }
 
     /* ===================== Tick ===================== */
     static void serverTick(Level level, BlockPos pos, BlockState state, WirelessTransceiverBlockEntity be) {
-        if (!(level instanceof ServerLevel)) return;
-        if (be.masterMode) {
-            // 主端周期重试冲突后失败的注册，并同步团队所有者键。
-            be.masterLink.updateStatus();
-        } else {
-            // 从端需要周期检查与维护连接
-            be.slaveLink.updateStatus();
-        }
+        if (level instanceof ServerLevel serverLevel && !be.isEndpointRemoved()) {
+            // 周期重试主端注册冲突，并重新解析团队归属和跨维设置。
+            if (be.masterMode && serverLevel.getServer().getTickCount() % 20 == 0) {
+                be.refreshWirelessLink();
+            }
             be.updateStates();
+        }
     }
 
     public void updateStates() {
-        if(this.level== null||this.level.isClientSide) return;
+        if (this.level == null || this.level.isClientSide || this.isEndpointRemoved()
+                || !(this.getBlockState().getBlock() instanceof WirelessTransceiverBlock)) {
+            return;
+        }
         IGridNode node = this.getGridNode();
         int states=5;
 
@@ -108,6 +100,27 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
 
 
     /* ===================== IInWorldGridNodeHost ===================== */
+    private IManagedGridNode createManagedNode() {
+        return GridHelper.createManagedNode(this, NodeListener.INSTANCE)
+                .setFlags(GridFlags.DENSE_CAPACITY)
+                .setIdlePowerUsage(ModConfigs.WIRELESS_IDLE_POWER.get())
+                .setTagName("wireless_node")
+                .setInWorldNode(true)
+                .setExposedOnSides(EnumSet.allOf(Direction.class))
+                .setVisualRepresentation(ModItems.WIRELESS_TRANSCEIVER.get().getDefaultInstance());
+    }
+
+    private void destroyManagedNode() {
+        if (this.managedNode.isReady()) {
+            // 管理节点只允许初始化一次，重载时以保存的数据创建新节点。
+            this.unloadedNodeData = new CompoundTag();
+            this.managedNode.saveToNBT(this.unloadedNodeData);
+            this.managedNode.destroy();
+            this.managedNode = createManagedNode();
+            this.managedNode.loadFromNBT(this.unloadedNodeData);
+        }
+    }
+
     @Override
     public @Nullable IGridNode getGridNode(Direction dir) {
         return this.getGridNode();
@@ -136,12 +149,12 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
 
     @Override
     public IGridNode getGridNode() {
-        return this.managedNode == null ? null : this.managedNode.getNode();
+        return this.managedNode.getNode();
     }
 
     @Override
     public boolean isEndpointRemoved() {
-        return super.isRemoved();
+        return this.beingRemoved || super.isRemoved();
     }
 
     /* ===================== 公共方法（交互调用） ===================== */
@@ -155,22 +168,9 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
      * 设置放置者UUID和名称（在方块放置时调用）
      */
     void setPlacerId(@Nullable UUID placerId, @Nullable String placerName) {
-        if (this.placerId != null && !this.placerId.equals(placerId)) {
-            // 如果所有者改变，需要重新注册
-            if (this.masterMode) {
-                this.masterLink.onUnloadOrRemove();
-            } else {
-                this.slaveLink.onUnloadOrRemove();
-            }
-        }
         this.placerId = placerId;
         this.placerName = placerName;
-        this.masterLink.setPlacerId(placerId);
-        this.slaveLink.setPlacerId(placerId);
-        if (this.masterMode && this.frequency != 0L) {
-            // 所有者变化后用新键重新注册主端。
-            this.masterLink.setFrequency(this.frequency);
-        }
+        refreshWirelessLink();
         this.setChanged();
     }
     
@@ -199,11 +199,7 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
         if (this.locked) return;
         if (this.frequency == frequency) return;
         this.frequency = frequency;
-        if (this.isMasterMode()) {
-            this.masterLink.setFrequency(frequency);
-        } else {
-            this.slaveLink.setFrequency(frequency);
-        }
+        refreshWirelessLink();
         this.setChanged();
     }
 
@@ -214,11 +210,7 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
     public void setFrequencyForced(long frequency) {
         if (this.frequency == frequency) return;
         this.frequency = frequency;
-        if (this.isMasterMode()) {
-            this.masterLink.setFrequency(frequency);
-        } else {
-            this.slaveLink.setFrequency(frequency);
-        }
+        refreshWirelessLink();
         this.setChanged();
     }
 
@@ -229,19 +221,8 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
     void setMasterMode(boolean masterMode) {
         if (this.locked) return;
         if (this.masterMode == masterMode) return;
-        // 切换前清理原模式状态
-        if (this.masterMode) {
-            this.masterLink.onUnloadOrRemove();
-        } else {
-            this.slaveLink.onUnloadOrRemove();
-        }
         this.masterMode = masterMode;
-        // 切换后应用频率
-        if (this.masterMode) {
-            this.masterLink.setFrequency(this.frequency);
-        } else {
-            this.slaveLink.setFrequency(this.frequency);
-        }
+        refreshWirelessLink();
         this.setChanged();
     }
 
@@ -255,50 +236,54 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
         this.setChanged();
     }
 
+    private void refreshWirelessLink() {
+        if (this.masterMode) {
+            this.slaveLink.onUnloadOrRemove();
+            this.masterLink.updateStatus(this.frequency, this.placerId);
+        } else {
+            this.masterLink.onUnloadOrRemove();
+            this.slaveLink.setTarget(this.frequency, this.placerId);
+        }
+    }
+
     void onRemoved() {
         cleanupForRemoval();
     }
 
     @Override
-    public void setRemoved() {
-        super.setRemoved();
+    public void onChunkUnloaded() {
         cleanupForRemoval();
+        super.onChunkUnloaded();
+    }
+
+    @Override
+    public void setRemoved() {
+        cleanupForRemoval();
+        super.setRemoved();
     }
 
     private void cleanupForRemoval() {
-        if (!this.beingRemoved) {
-            this.beingRemoved = true;
-            if (this.masterMode) {
-                this.masterLink.onUnloadOrRemove();
-            } else {
-                this.slaveLink.onUnloadOrRemove();
-            }
+        if (this.beingRemoved) {
+            return;
         }
-
-        // AE2 节点只能创建一次，因此仅在实体永久移除时销毁。
-        if (this.isRemoved() && this.managedNode != null) {
-            this.managedNode.destroy();
-            this.managedNode = null;
-        }
+        this.beingRemoved = true;
+        this.masterLink.onUnloadOrRemove();
+        this.slaveLink.onUnloadOrRemove();
+        destroyManagedNode();
     }
 
     @Override
     public void onLoad() {
         this.beingRemoved = false;
         super.onLoad();
-        // 仅服务端创建节点
-        ServerLevel sl = this.getServerLevel();
-        if (sl == null) return;
-        // 在首个 tick 创建，以保证区块已就绪
+        if (this.getServerLevel() == null) {
+            return;
+        }
         GridHelper.onFirstTick(this, be -> {
-            be.managedNode.create(be.getLevel(), be.getBlockPos());
-            // 节点创建后，重新应用当前模式与频率，确保：
-            // - 主端在重载后完成注册；
-            // - 从端在重载后开始维护连接。
-            if (be.masterMode) {
-                be.masterLink.setFrequency(be.frequency);
-            } else {
-                be.slaveLink.setFrequency(be.frequency);
+            if (!be.isEndpointRemoved() && !be.managedNode.isReady()) {
+                be.managedNode.create(be.getLevel(), be.getBlockPos());
+                be.unloadedNodeData = null;
+                be.refreshWirelessLink();
             }
         });
     }
@@ -310,24 +295,15 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
         this.masterMode = tag.getBoolean("master");
         this.locked = tag.getBoolean("locked");
 
-        if (tag.hasUUID("placerId")) {
-            this.placerId = tag.getUUID("placerId");
-            this.masterLink.setPlacerId(this.placerId);
-            this.slaveLink.setPlacerId(this.placerId);
-        }
-
-        if (tag.contains("placerName")) {
-            this.placerName = tag.getString("placerName");
-        }
-
-        if (this.managedNode != null) {
-            this.managedNode.loadFromNBT(tag);
-        }
-        // 应用到链接器
-        if (this.masterMode) {
-            this.masterLink.setFrequency(this.frequency);
-        } else {
-            this.slaveLink.setFrequency(this.frequency);
+        this.placerId = tag.hasUUID("placerId") ? tag.getUUID("placerId") : null;
+        this.placerName = tag.contains("placerName") ? tag.getString("placerName") : null;
+        this.unloadedNodeData = null;
+        this.managedNode.loadFromNBT(tag);
+        if (this.managedNode.isReady()) {
+            refreshWirelessLink();
+            if (this.masterMode) {
+                this.masterLink.refreshSubscribers();
+            }
         }
     }
 
@@ -344,7 +320,9 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
         if (this.placerName != null) {
             tag.putString("placerName", this.placerName);
         }
-        if (this.managedNode != null) {
+        if (this.unloadedNodeData != null) {
+            tag.merge(this.unloadedNodeData);
+        } else {
             this.managedNode.saveToNBT(tag);
         }
     }
