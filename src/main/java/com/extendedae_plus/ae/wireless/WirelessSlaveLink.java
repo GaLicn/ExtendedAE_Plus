@@ -1,5 +1,6 @@
 package com.extendedae_plus.ae.wireless;
 
+import appeng.api.networking.IGridNode;
 import com.extendedae_plus.config.ModConfigs;
 import org.jetbrains.annotations.Nullable;
 
@@ -57,6 +58,14 @@ public class WirelessSlaveLink {
             connected = live;
             stateChanged.run();
         }
+    }
+
+    boolean releaseForPhysicalConnection(IGridNode first, IGridNode second) {
+        if (!connection.connects(first, second)) {
+            return false;
+        }
+        connection.disconnect();
+        return true;
     }
 
     private boolean withinRange(IWirelessEndpoint master) {

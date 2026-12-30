@@ -1,5 +1,6 @@
 package com.extendedae_plus.ae.wireless;
 
+import appeng.api.networking.IGridNode;
 import com.extendedae_plus.config.ModConfigs;
 import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.resources.ResourceKey;
@@ -76,6 +77,17 @@ public final class WirelessMasterRegistry {
             links.remove(link);
             if (links.isEmpty()) {
                 SUBSCRIBERS.remove(key);
+            }
+        }
+    }
+
+    static void releaseForPhysicalConnection(Key key, IGridNode first, IGridNode second) {
+        var links = SUBSCRIBERS.get(key);
+        if (links != null) {
+            for (var link : List.copyOf(links.keySet())) {
+                if (link.releaseForPhysicalConnection(first, second)) {
+                    return;
+                }
             }
         }
     }

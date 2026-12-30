@@ -9,6 +9,9 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.IUpgradeableObject;
 import appeng.api.util.AEColor;
+import appeng.block.crafting.PatternProviderBlock;
+import appeng.block.crafting.PushDirection;
+import appeng.blockentity.crafting.PatternProviderBlockEntity;
 import appeng.blockentity.grid.AENetworkedBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
@@ -121,6 +124,35 @@ public final class WirelessGameTests {
                 return;
             }
             helper.fail("清理失效的无线连接时不应为已销毁节点创建网格");
+        }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void channelCardSwitchesBetweenPhysicalAndWireless(GameTestHelper helper) {
+        long frequency = helper.absolutePos(MASTER).asLong();
+        var pos = MASTER.east();
+        placeMaster(helper, frequency);
+        var master = (WirelessTransceiverBlockEntity) helper.getBlockEntity(MASTER);
+        helper.setBlock(pos, AEBlocks.PATTERN_PROVIDER.block().defaultBlockState()
+                .setValue(PatternProviderBlock.PUSH_DIRECTION, PushDirection.ALL));
+        var provider = (PatternProviderBlockEntity) helper.getBlockEntity(pos);
+        var upgrades = ((CompatUpgradeProvider) provider.getLogic()).eap$getEffectiveUpgrades();
+        helper.startSequence().thenWaitUntil(() -> {
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+        }).thenExecute(() -> {
+            installCard(helper, upgrades, frequency);
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+            helper.setBlock(pos, provider.getBlockState().setValue(PatternProviderBlock.PUSH_DIRECTION,
+                    PushDirection.fromDirection(Direction.WEST)));
+        }).thenWaitUntil(() -> {
+            checkLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+        }).thenExecute(() -> {
+            helper.setBlock(pos, provider.getBlockState().setValue(PatternProviderBlock.PUSH_DIRECTION, PushDirection.ALL));
+        }).thenWaitUntil(() -> {
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+        }).thenExecute(() -> {
+            upgrades.clear();
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
         }).thenSucceed();
     }
 
@@ -302,6 +334,14 @@ public final class WirelessGameTests {
         long count = slave.getConnections().stream().filter(connection -> !connection.isInWorld()
                 && connection.getOtherSide(slave) == master && master.getConnections().contains(connection)).count();
         helper.assertTrue(count == 1, "从端应与主端建立且仅建立一条无线连接，实际数量 " + count);
+    }
+
+    private static void checkPhysicalLink(GameTestHelper helper, IGridNode slave, IGridNode master) {
+        helper.assertTrue(slave != null && master != null, "节点应就绪");
+        var connections = slave.getConnections().stream()
+                .filter(connection -> connection.getOtherSide(slave) == master).toList();
+        helper.assertTrue(connections.size() == 1 && connections.getFirst().isInWorld()
+                && master.getConnections().contains(connections.getFirst()), "主从节点间应只有一条实体连接");
     }
 
     private static AEBasePart addPart(IPartHost host, IPartItem<?> item, Direction side) {

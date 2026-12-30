@@ -45,6 +45,7 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
     private String placerName; // 放置者名称，用于显示
 
     private boolean beingRemoved = false;
+    private boolean physicalConnectionsChanged;
 
     private final WirelessMasterLink masterLink = new WirelessMasterLink(this);
     private final WirelessSlaveLink slaveLink = new WirelessSlaveLink(this, () -> {});
@@ -61,8 +62,16 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
             if (be.masterMode && serverLevel.getServer().getTickCount() % 20 == 0) {
                 be.refreshWirelessLink();
             }
+            if (be.physicalConnectionsChanged) {
+                be.physicalConnectionsChanged = false;
+                be.masterLink.refreshSubscribers();
+            }
             be.updateStates();
         }
+    }
+
+    public void releaseForPhysicalConnection(IGridNode first, IGridNode second) {
+        masterLink.releaseForPhysicalConnection(first, second);
     }
 
     public void updateStates() {
@@ -336,7 +345,10 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
         }
 
         @Override
-        public void onInWorldConnectionChanged(WirelessTransceiverBlockEntity host, IGridNode node) {}
+        public void onInWorldConnectionChanged(WirelessTransceiverBlockEntity host, IGridNode node) {
+            // AE2 在两端分别更新连接表，延迟到服务端刻处理以避免在拆网过程中重入。
+            host.physicalConnectionsChanged = host.masterMode;
+        }
 
         @Override
         public void onOwnerChanged(WirelessTransceiverBlockEntity host, IGridNode node) {}

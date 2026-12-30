@@ -15,8 +15,7 @@ final class WirelessConnection {
     }
 
     void connect(IGridNode host, IGridNode target) {
-        if (isLive(connection) && (connection.a() == host && connection.b() == target
-                || connection.a() == target && connection.b() == host)) {
+        if (connects(host, target) && isConnected()) {
             return;
         }
         disconnect();
@@ -25,15 +24,18 @@ final class WirelessConnection {
         }
         for (var existing : host.getConnections()) {
             if (existing.getOtherSide(host) == target) {
-                if (!existing.isInWorld() && isLive(existing)) {
-                    connection = existing;
-                }
+                // 其他模组建立的虚拟连接不归当前链路管理。
                 return;
             }
         }
         connection = GridHelper.createConnection(host, target);
         wake(host);
         wake(target);
+    }
+
+    boolean connects(IGridNode first, IGridNode second) {
+        return connection != null && (connection.a() == first && connection.b() == second
+                || connection.a() == second && connection.b() == first);
     }
 
     void disconnect() {

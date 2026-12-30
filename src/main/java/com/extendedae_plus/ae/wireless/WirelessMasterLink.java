@@ -1,5 +1,6 @@
 package com.extendedae_plus.ae.wireless;
 
+import appeng.api.networking.IGridNode;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
@@ -33,6 +34,12 @@ public class WirelessMasterLink {
     public void refreshSubscribers() {
         if (registeredKey != null) {
             WirelessMasterRegistry.notifySubscribers(registeredKey);
+        }
+    }
+
+    public void releaseForPhysicalConnection(IGridNode first, IGridNode second) {
+        if (registeredKey != null) {
+            WirelessMasterRegistry.releaseForPhysicalConnection(registeredKey, first, second);
         }
     }
 

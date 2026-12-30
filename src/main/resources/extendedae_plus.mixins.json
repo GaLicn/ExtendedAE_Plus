@@ -34,6 +34,7 @@
     "ae2.CraftingCalculationMixin",
     "ae2.CraftingCPUClusterMixin",
     "ae2.EncodedPatternItemMixin",
+    "ae2.GridConnectionMixin",
     "ae2.accessor.CraftingCPUClusterAccessor",
     "ae2.accessor.AENetworkedBlockEntityInvoker",
     "ae2.accessor.InterfaceLogicInvoker",
