@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -220,6 +221,8 @@ public final class UltimateSuperAssemblerMatrixStructure {
             var loaded = List.copyOf(definition);
             previewBlocks = loaded.stream()
                     .filter(expected -> !expected.air)
+                    // 保持 betweenClosed 的坐标遍历顺序，确保核心选取与旧存档一致。
+                    .sorted(Comparator.comparingInt(expected -> expected.x + SIZE_X * (expected.y + SIZE_Y * expected.z)))
                     .map(expected -> new StructureBlock(new BlockPos(expected.x, expected.y, expected.z), expected.block))
                     .toList();
             var materials = new LinkedHashMap<AEItemKey, Long>();

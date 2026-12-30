@@ -18,6 +18,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -138,7 +139,14 @@ public final class SuperAssemblerMatrixCalculator {
             return;
         }
 
-        form(level, parts, min, max, cluster);
+        var orderedParts = new LinkedHashSet<SuperAssemblerMatrixPart>();
+        for (var pos : BlockPos.betweenClosed(min, max)) {
+            var part = asPart(getLoadedBlockEntity(level, pos));
+            if (part != null) {
+                orderedParts.add(part);
+            }
+        }
+        form(orderedParts, cluster);
     }
 
     /** 供固定结构的一键搭建器在全部方块落位后立即完成成型。 */
@@ -152,22 +160,24 @@ public final class SuperAssemblerMatrixCalculator {
             return false;
         }
 
-        var parts = collectSuperParts(level, match.origin(), match.max());
+        // 判重、销毁和成型使用同一组蓝图部件，避免空气位中的独立结构参与重算。
+        var parts = new LinkedHashSet<SuperAssemblerMatrixPart>();
+        for (var block : UltimateSuperAssemblerMatrixStructure.getPreviewBlocks(level.getServer().getResourceManager())) {
+            var part = asPart(getLoadedBlockEntity(level, match.origin().offset(block.offset())));
+            if (part != null) {
+                parts.add(part);
+            }
+        }
         if (!isAlreadyFormed(parts)) {
-            form(level, parts, match.origin(), match.max(),
-                    SuperAssemblerMatrixCluster.ultimate(match.origin(), match.max()));
+            form(parts, SuperAssemblerMatrixCluster.ultimate(match.origin(), match.max()));
         }
         return true;
     }
 
-    private static void form(ServerLevel level, Set<SuperAssemblerMatrixPart> parts, BlockPos min, BlockPos max,
-            SuperAssemblerMatrixCluster cluster) {
+    private static void form(Set<SuperAssemblerMatrixPart> parts, SuperAssemblerMatrixCluster cluster) {
         destroyExisting(parts);
-        for (var pos : BlockPos.betweenClosed(min, max)) {
-            var part = asPart(getLoadedBlockEntity(level, pos));
-            if (part != null) {
-                cluster.addPart(part);
-            }
+        for (var part : parts) {
+            cluster.addPart(part);
         }
         cluster.done();
     }
@@ -210,17 +220,6 @@ public final class SuperAssemblerMatrixCalculator {
         return parts;
     }
 
-    private static Set<SuperAssemblerMatrixPart> collectSuperParts(ServerLevel level, BlockPos min, BlockPos max) {
-        var parts = new HashSet<SuperAssemblerMatrixPart>();
-        for (var pos : BlockPos.betweenClosed(min, max)) {
-            var part = asPart(getLoadedBlockEntity(level, pos));
-            if (part != null) {
-                parts.add(part);
-            }
-        }
-        return parts;
-    }
-
     private static boolean areChunksLoaded(ServerLevel level, BlockPos min, BlockPos max) {
         var chunkSource = level.getChunkSource();
         for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
@@ -233,7 +232,7 @@ public final class SuperAssemblerMatrixCalculator {
         return true;
     }
 
-    static @Nullable LevelChunk getLoadedChunk(ServerLevel level, BlockPos pos) {
+    public static @Nullable LevelChunk getLoadedChunk(ServerLevel level, BlockPos pos) {
         return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
     }
 
