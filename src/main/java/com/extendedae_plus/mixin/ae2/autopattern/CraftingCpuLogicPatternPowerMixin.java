@@ -14,6 +14,12 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(value = CraftingCpuLogic.class, remap = false)
 public abstract class CraftingCpuLogicPatternPowerMixin {
 
+    // 多目标选择器会跳过已由其他 Mixin 覆盖的方法；描述符限定为 AE2 的派发签名。
+    @Unique private static final String ORIGINAL_EXECUTE_CRAFTING =
+            "executeCrafting*(ILappeng/me/service/CraftingService;Lappeng/api/networking/energy/IEnergyService;"
+                    + "Lnet/minecraft/world/level/Level;)I";
+
+
     /**
      * 当前实例正在派发的样板。
      *
@@ -37,13 +43,13 @@ public abstract class CraftingCpuLogicPatternPowerMixin {
      * 与目标方法的 {@code static} 修饰符一致性，而 {@code executeCrafting} 为实例方法，声明为
      * static 将抛出 {@code InvalidInjectionException} 并使目标类注入整体失败。
      */
-    @ModifyVariable(method = "executeCrafting", at = @At("STORE"), remap = false, name = "details")
+    @ModifyVariable(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At("STORE"), remap = false, name = "details")
     private IPatternDetails eap$captureDetails(IPatternDetails details) {
         this.eap$currentDetails = details;
         return details;
     }
 
-    @ModifyExpressionValue(method = "executeCrafting",
+    @ModifyExpressionValue(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0,
             at = @At(value = "INVOKE",
                     target = "Lappeng/crafting/execution/CraftingCpuHelper;calculatePatternPower([Lappeng/api/stacks/KeyCounter;)D"))
     private double eap$useSingleCraftPower(double original) {

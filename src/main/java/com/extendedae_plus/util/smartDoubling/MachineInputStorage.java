@@ -26,6 +26,10 @@ interface MachineInputStorage {
 
     Dispatch plan(long copies, BooleanSupplier targetPresent);
 
+    default Dispatch partialPlan(BooleanSupplier targetPresent) {
+        return plan(1, targetPresent);
+    }
+
     MachineInputStorage UNAVAILABLE = new MachineInputStorage() {
         @Override
         public long maxCopies(long requested, boolean retainLayout) {
@@ -124,6 +128,18 @@ interface MachineInputStorage {
             var firstPlan = first.plan(copies, targetPresent);
             if (firstPlan == Dispatch.REJECTED) return Dispatch.REJECTED;
             var secondPlan = second.plan(copies, targetPresent);
+            if (secondPlan == Dispatch.REJECTED) return Dispatch.REJECTED;
+            return remainder -> {
+                firstPlan.commit(remainder);
+                secondPlan.commit(remainder);
+            };
+        }
+
+        @Override
+        public Dispatch partialPlan(BooleanSupplier targetPresent) {
+            var firstPlan = first.partialPlan(targetPresent);
+            if (firstPlan == Dispatch.REJECTED) return Dispatch.REJECTED;
+            var secondPlan = second.partialPlan(targetPresent);
             if (secondPlan == Dispatch.REJECTED) return Dispatch.REJECTED;
             return remainder -> {
                 firstPlan.commit(remainder);
