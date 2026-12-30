@@ -5,6 +5,7 @@ import appeng.api.util.IConfigManager;
 import appeng.block.crafting.PushDirection;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.ItemLike;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumSet;
@@ -33,5 +34,9 @@ public interface MirrorPatternProviderMasterBridge {
     long eap$getMirrorPatternSyncVersion();
 
     int eap$getMirrorUnlockedPatternSlots();
+
+    default boolean eap$hasMirrorUpgrade(ItemLike upgrade) {
+        return false;
+    }
 
 }
