@@ -14,6 +14,8 @@ import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.util.inv.AppEngInternalInventory;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.extendedae_plus.ae.wireless.endpoint.GenericNodeEndpointImpl;
 import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.api.bridge.IInterfaceWirelessLinkBridge;
@@ -63,6 +65,10 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     private static final String EAP$LEGACY_PATTERN_UNLOCKED_SLOTS_TAG = "unlocked_slots";
     @Unique
     private static final String EAP$LEGACY_PATTERN_ORIGINAL_SLOT_TAG = "OriginalSlot";
+    @Unique
+    private static final String EAP$LOCAL_UPGRADES_TAG = "compat_upgrades";
+    @Unique
+    private static final String EAP$APPFLUX_UPGRADES_TAG = "upgrades";
     @Unique
     private static final int EAP$SLOTS_PER_PAGE = 36;
     
@@ -226,10 +232,17 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
     private void eap$compatSaveUpgrades(CompoundTag tag, CallbackInfo ci) {
         try {
             if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
-                this.eap$compatUpgrades.writeToNBT(tag, "compat_upgrades");
+                this.eap$compatUpgrades.writeToNBT(tag, EAP$LOCAL_UPGRADES_TAG);
+                if (this.eap$compatUpgrades.size() == 0) {
+                    tag.remove(EAP$LOCAL_UPGRADES_TAG);
+                }
+                if (this.eap$ownsUpgradeData(this.eap$compatUpgrades)) {
+                    tag.remove(EAP$APPFLUX_UPGRADES_TAG);
+                }
+            } else {
+                tag.remove(EAP$LOCAL_UPGRADES_TAG);
             }
-            UpgradeSlotCompat.writeOverflowUpgrades(tag, "compat_upgrades",
-                    this.eap$compatUpgrades.size(), this.eap$overflowUpgrades);
+            UpgradeSlotCompat.writeOverflowUpgrades(tag, this.eap$overflowUpgrades);
             this.eap$writeLegacyPatternMigration(tag);
         } catch (Exception e) {
             Logger.EAP$LOGGER.error("兼容性升级保存失败", e);
@@ -247,19 +260,55 @@ public abstract class PatternProviderLogicCompatMixin implements IUpgradeableObj
         }
     }
 
-    @Inject(method = "readFromNBT", at = @At("TAIL"))
-    private void eap$compatLoadUpgrades(CompoundTag tag, CallbackInfo ci) {
+    @WrapMethod(method = "readFromNBT")
+    private void eap$compatLoadUpgrades(CompoundTag tag, Operation<Void> original) {
+        CompoundTag migrated = tag;
         try {
-            if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
-                this.eap$compatUpgrades.readFromNBT(tag, "compat_upgrades");
-            }
-            this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(
-                    tag, "compat_upgrades", this.eap$compatUpgrades.size());
-
-            this.eap$getChannelCardController().onLoaded();
+            migrated = this.eap$restoreUpgrades(tag);
         } catch (Exception e) {
             Logger.EAP$LOGGER.error("兼容性升级加载失败", e);
         }
+
+        original.call(migrated);
+        try {
+            this.eap$getChannelCardController().onLoaded();
+        } catch (Exception e) {
+            Logger.EAP$LOGGER.error("样板供应器频道卡加载失败", e);
+        }
+    }
+
+    @Unique
+    private CompoundTag eap$restoreUpgrades(CompoundTag tag) {
+        boolean usesAppflux = UpgradeSlotCompat.usesAppfluxUpgradeSlots();
+        var appfluxUpgrades = usesAppflux ? UpgradeSlotCompat.getPatternProviderAppfluxUpgrades(this) : null;
+        if (appfluxUpgrades != null && this.eap$ownsUpgradeData(appfluxUpgrades)) {
+            var migration = UpgradeSlotCompat.migrateUpgrades(
+                    tag, EAP$APPFLUX_UPGRADES_TAG, appfluxUpgrades, EAP$LOCAL_UPGRADES_TAG);
+            this.eap$overflowUpgrades = migration.overflow();
+            return migration.data();
+        }
+
+        boolean ownsLegacyAppfluxData = !usesAppflux && this.eap$ownsUpgradeData(this.eap$compatUpgrades);
+        var migration = UpgradeSlotCompat.migrateUpgrades(tag, EAP$LOCAL_UPGRADES_TAG, this.eap$compatUpgrades,
+                ownsLegacyAppfluxData ? EAP$APPFLUX_UPGRADES_TAG : null);
+        this.eap$overflowUpgrades = migration.overflow();
+        this.eap$compatUpgrades.readFromNBT(migration.data(), EAP$LOCAL_UPGRADES_TAG);
+        if (appfluxUpgrades != null) {
+            // 独立宿主库存与 Applied Flux 使用相同的键。仅向供应器逻辑传递剔除该字段的副本。
+            var logicTag = tag.copy();
+            logicTag.remove(EAP$APPFLUX_UPGRADES_TAG);
+            return logicTag;
+        }
+        return tag;
+    }
+
+    @Unique
+    private boolean eap$ownsUpgradeData(IUpgradeInventory inventory) {
+        if (this.host instanceof IUpgradeableObject upgradeable) {
+            var hostUpgrades = upgradeable.getUpgrades();
+            return hostUpgrades == null || hostUpgrades == inventory || hostUpgrades.size() == 0;
+        }
+        return true;
     }
 
     @Inject(method = "addDrops", at = @At("TAIL"))

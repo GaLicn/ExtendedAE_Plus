@@ -10,6 +10,8 @@ import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.api.bridge.IInterfaceWirelessLinkBridge;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.util.wireless.ChannelCardConnectionController;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
@@ -31,6 +33,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = AdvPatternProviderLogic.class, priority = 900, remap = false)
 public abstract class AdvPatternProviderLogicChannelCardMixin
         implements CompatUpgradeProvider, IInterfaceWirelessLinkBridge {
+    @Unique private static final String EAP$UPGRADES_TAG = "eap_channel_card_upgrades";
+    @Unique private static final String EAP$APPFLUX_UPGRADES_TAG = "upgrades";
     @Shadow @Final private AdvPatternProviderLogicHost host;
     @Shadow @Final private IManagedGridNode mainNode;
 
@@ -53,20 +57,29 @@ public abstract class AdvPatternProviderLogicChannelCardMixin
 
     @Inject(method = "writeToNBT", at = @At("TAIL"))
     private void eap$saveChannelUpgrades(CompoundTag tag, CallbackInfo ci) {
-        if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
-            this.eap$channelCardUpgrades.writeToNBT(tag, "eap_channel_card_upgrades");
+        if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory() && this.eap$channelCardUpgrades.size() > 0) {
+            this.eap$channelCardUpgrades.writeToNBT(tag, EAP$UPGRADES_TAG);
+        } else {
+            tag.remove(EAP$UPGRADES_TAG);
         }
-        UpgradeSlotCompat.writeOverflowUpgrades(tag, "eap_channel_card_upgrades",
-                this.eap$channelCardUpgrades.size(), this.eap$overflowUpgrades);
+        if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
+            tag.remove(EAP$APPFLUX_UPGRADES_TAG);
+        }
+        UpgradeSlotCompat.writeOverflowUpgrades(tag, this.eap$overflowUpgrades);
     }
 
-    @Inject(method = "readFromNBT", at = @At("TAIL"))
-    private void eap$loadChannelUpgrades(CompoundTag tag, CallbackInfo ci) {
-        if (UpgradeSlotCompat.shouldManageLocalUpgradeInventory()) {
-            this.eap$channelCardUpgrades.readFromNBT(tag, "eap_channel_card_upgrades");
+    @WrapMethod(method = "readFromNBT")
+    private void eap$loadChannelUpgrades(CompoundTag tag, Operation<Void> original) {
+        var inventory = this.eap$getEffectiveUpgrades();
+        boolean usesAppflux = inventory != this.eap$channelCardUpgrades;
+        var migration = UpgradeSlotCompat.migrateUpgrades(tag,
+                usesAppflux ? EAP$APPFLUX_UPGRADES_TAG : EAP$UPGRADES_TAG, inventory,
+                usesAppflux ? EAP$UPGRADES_TAG : EAP$APPFLUX_UPGRADES_TAG);
+        this.eap$overflowUpgrades = migration.overflow();
+        if (!usesAppflux) {
+            this.eap$channelCardUpgrades.readFromNBT(migration.data(), EAP$UPGRADES_TAG);
         }
-        this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(
-                tag, "eap_channel_card_upgrades", this.eap$channelCardUpgrades.size());
+        original.call(migration.data());
         this.eap$getChannelCardController().onLoaded();
     }
 

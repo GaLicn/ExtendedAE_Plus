@@ -5,10 +5,12 @@ import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.UpgradeInventories;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
+import com.extendedae_plus.api.bridge.PatternProviderLogicUpgradeCompatBridge;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.content.ae2.MirrorPatternProviderBlockEntity;
 import com.extendedae_plus.util.Logger;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -42,21 +44,15 @@ public class AppfluxPatternProviderLogicMixin {
                 return;
             }
 
-            int targetSlots = UpgradeSlotCompat.getPatternProviderAppfluxUpgradeSlots(host);
-            if (currentUpgrades.size() == targetSlots) {
+            int targetSlots = Math.max(currentUpgrades.size(), UpgradeSlotCompat.getPatternProviderAppfluxUpgradeSlots(host));
+            if (currentUpgrades.size() == targetSlots && currentUpgrades.getUpgradableItem().asItem() == machine) {
                 return;
             }
 
             IUpgradeInventory newUpgrades = UpgradeInventories.forMachine(
                     machine,
                     targetSlots,
-                    () -> {
-                        try {
-                            UpgradeSlotCompat.invokePatternProviderAppfluxUpgradesChanged(this);
-                        } catch (Exception e) {
-                            Logger.EAP$LOGGER.error("调用appflux升级变更方法失败", e);
-                        }
-                    }
+                    this::eap$notifyUpgradeChanges
             );
 
             for (int i = 0; i < Math.min(currentUpgrades.size(), newUpgrades.size()); i++) {
@@ -71,5 +67,17 @@ public class AppfluxPatternProviderLogicMixin {
         } catch (Exception e) {
             Logger.EAP$LOGGER.error("AppfluxPatternProviderLogicMixin执行失败", e);
         }
+    }
+
+    @Unique
+    private void eap$notifyUpgradeChanges() {
+        try {
+            if (UpgradeSlotCompat.invokePatternProviderAppfluxUpgradesChanged(this)) {
+                return;
+            }
+        } catch (ReflectiveOperationException e) {
+            Logger.EAP$LOGGER.error("调用 Applied Flux 升级变更方法失败", e);
+        }
+        ((PatternProviderLogicUpgradeCompatBridge) this).eap$onCompatUpgradesChangedHook();
     }
 }

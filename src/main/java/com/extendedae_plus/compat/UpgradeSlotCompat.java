@@ -2,18 +2,22 @@ package com.extendedae_plus.compat;
 
 import appeng.api.parts.IPart;
 import appeng.api.upgrades.IUpgradeInventory;
+import appeng.api.upgrades.UpgradeInventories;
 import appeng.api.upgrades.Upgrades;
 import com.extendedae_plus.init.ModItems;
 import com.glodblock.github.extendedae.common.parts.PartExPatternProvider;
 import com.glodblock.github.extendedae.common.tileentities.TileExPatternProvider;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.fml.ModList;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -24,6 +28,8 @@ import java.util.List;
  */
 public final class UpgradeSlotCompat {
     private static final String APPFLUX_MOD_ID = "appflux";
+    private static final String OVERFLOW_UPGRADES_TAG = "eap_overflow_upgrades";
+    private static final String SLOT_TAG = "Slot";
     private static final int BASE_PATTERN_PROVIDER_UPGRADE_SLOTS = 2;
     private static final int EXTENDED_PATTERN_PROVIDER_EXTRA_UPGRADE_SLOTS = 3;
     private static final int EXTENDED_PATTERN_PROVIDER_BASE_PAGES = 1;
@@ -31,10 +37,13 @@ public final class UpgradeSlotCompat {
     private static final String[] APPFLUX_UPGRADES_FIELD_NAMES = { "af_upgrades", "af_$upgrades" };
     private static final String[] APPFLUX_UPGRADES_CHANGED_METHOD_NAMES = { "af_onUpgradesChanged", "af_$onUpgradesChanged" };
 
-    private static Field patternProviderAppfluxUpgradesField;
-    private static boolean patternProviderAppfluxUpgradesFieldResolved;
-    private static Method patternProviderAppfluxUpgradesChangedMethod;
-    private static boolean patternProviderAppfluxUpgradesChangedMethodResolved;
+    private static final ClassValue<AppfluxUpgradeMembers> APPFLUX_UPGRADE_MEMBERS = new ClassValue<>() {
+        @Override
+        protected AppfluxUpgradeMembers computeValue(Class<?> type) {
+            return new AppfluxUpgradeMembers(findField(type, APPFLUX_UPGRADES_FIELD_NAMES),
+                    findMethod(type, APPFLUX_UPGRADES_CHANGED_METHOD_NAMES));
+        }
+    };
 
     private UpgradeSlotCompat() {
     }
@@ -87,29 +96,83 @@ public final class UpgradeSlotCompat {
         return Items.AIR;
     }
 
-    /** 保留旧版位于现有升级槽范围之外的物品数据，用于拆除机器时返还。 */
-    public static ListTag readOverflowUpgrades(CompoundTag data, String name, int activeSlots) {
-        var overflow = new ListTag();
-        for (var entry : data.getList(name, Tag.TAG_COMPOUND)) {
-            if (((CompoundTag) entry).getInt("Slot") >= activeSlots) {
-                overflow.add(entry.copy());
+    /** 保留已占用槽位，并按当前机器的安装规则恢复越界或旧库存中的升级卡。 */
+    public static UpgradeMigration migrateUpgrades(CompoundTag data, String name, IUpgradeInventory inventory,
+            @Nullable String legacyName) {
+        int activeSlots = inventory.size();
+        var currentItems = data.getList(name, Tag.TAG_COMPOUND);
+        var pending = new ListTag();
+        for (var entry : currentItems) {
+            var item = (CompoundTag) entry;
+            int slot = item.getInt(SLOT_TAG);
+            var itemId = ResourceLocation.tryParse(item.getString("id"));
+            // 依赖模组卸载后，仍处于有效槽位的升级卡也需要保留原始数据。
+            boolean missingItem = item.getByte("Count") > 0 && itemId != null && !BuiltInRegistries.ITEM.containsKey(itemId);
+            if (slot < 0 || slot >= activeSlots || missingItem) {
+                pending.add(entry);
             }
         }
-        return overflow;
+        if (legacyName != null) {
+            pending.addAll(data.getList(legacyName, Tag.TAG_COMPOUND));
+        }
+        pending.addAll(data.getList(OVERFLOW_UPGRADES_TAG, Tag.TAG_COMPOUND));
+        if (activeSlots == 0 || (pending.isEmpty() && inventory.isEmpty())) {
+            return new UpgradeMigration(data, pending.copy());
+        }
+
+        // 使用无回调的临时库存，避免在宿主读取配置和网络状态前触发升级槽变更。
+        var restored = UpgradeInventories.forMachine(inventory.getUpgradableItem(), activeSlots, null);
+        var activeData = new CompoundTag();
+        activeData.put(name, currentItems.copy());
+        restored.readFromNBT(activeData, name);
+        var overflow = new ListTag();
+        boolean moved = false;
+        for (var entry : pending) {
+            var itemTag = ((CompoundTag) entry).copy();
+            var stack = ItemStack.of(itemTag);
+            if (stack.isEmpty()) {
+                // 保留当前无法解析的物品数据，以便依赖模组恢复后重新读取。
+                overflow.add(itemTag);
+                continue;
+            }
+
+            var remaining = restored.addItems(stack);
+            moved |= remaining.getCount() < stack.getCount();
+            if (!remaining.isEmpty()) {
+                overflow.add(remaining.save(itemTag));
+            }
+        }
+
+        // AE2 读取库存时只覆盖列出的槽位。重新读取时显式覆盖本次迁移后为空的旧槽位。
+        var clearedSlots = new ListTag();
+        for (int slot = 0; slot < activeSlots; slot++) {
+            if (restored.getStackInSlot(slot).isEmpty() && !inventory.getStackInSlot(slot).isEmpty()) {
+                var emptySlot = ItemStack.EMPTY.save(new CompoundTag());
+                emptySlot.putInt(SLOT_TAG, slot);
+                clearedSlots.add(emptySlot);
+            }
+        }
+        if (!moved && clearedSlots.isEmpty()) {
+            return new UpgradeMigration(data, overflow);
+        }
+
+        var migratedData = data.copy();
+        restored.writeToNBT(migratedData, name);
+        var restoredItems = migratedData.getList(name, Tag.TAG_COMPOUND);
+        restoredItems.addAll(clearedSlots);
+        migratedData.put(name, restoredItems);
+        return new UpgradeMigration(migratedData, overflow);
     }
 
-    public static void writeOverflowUpgrades(CompoundTag data, String name, int activeSlots, ListTag overflow) {
-        if (activeSlots == 0) {
-            data.remove(name);
-        }
+    public static void writeOverflowUpgrades(CompoundTag data, ListTag overflow) {
         if (overflow.isEmpty()) {
-            return;
+            data.remove(OVERFLOW_UPGRADES_TAG);
+        } else {
+            data.put(OVERFLOW_UPGRADES_TAG, overflow.copy());
         }
-
-        var upgrades = data.getList(name, Tag.TAG_COMPOUND);
-        upgrades.addAll(overflow.copy());
-        data.put(name, upgrades);
     }
+
+    public record UpgradeMigration(CompoundTag data, ListTag overflow) {}
 
     public static void addOverflowUpgradeDrops(ListTag overflow, List<ItemStack> drops) {
         for (var entry : overflow) {
@@ -179,7 +242,7 @@ public final class UpgradeSlotCompat {
     }
 
     public static IUpgradeInventory getPatternProviderAppfluxUpgrades(Object logicInstance) {
-        Field field = resolvePatternProviderAppfluxUpgradesField(logicInstance.getClass());
+        Field field = APPFLUX_UPGRADE_MEMBERS.get(logicInstance.getClass()).upgrades();
         if (field == null) {
             return null;
         }
@@ -193,7 +256,7 @@ public final class UpgradeSlotCompat {
     }
 
     public static boolean setPatternProviderAppfluxUpgrades(Object logicInstance, IUpgradeInventory inventory) {
-        Field field = resolvePatternProviderAppfluxUpgradesField(logicInstance.getClass());
+        Field field = APPFLUX_UPGRADE_MEMBERS.get(logicInstance.getClass()).upgrades();
         if (field == null) {
             return false;
         }
@@ -207,7 +270,7 @@ public final class UpgradeSlotCompat {
     }
 
     public static boolean invokePatternProviderAppfluxUpgradesChanged(Object logicInstance) throws ReflectiveOperationException {
-        Method method = resolvePatternProviderAppfluxUpgradesChangedMethod(logicInstance.getClass());
+        Method method = APPFLUX_UPGRADE_MEMBERS.get(logicInstance.getClass()).upgradesChanged();
         if (method == null) {
             return false;
         }
@@ -216,45 +279,33 @@ public final class UpgradeSlotCompat {
         return true;
     }
 
-    private static Field resolvePatternProviderAppfluxUpgradesField(Class<?> logicClass) {
-        if (!patternProviderAppfluxUpgradesFieldResolved) {
-            patternProviderAppfluxUpgradesField = findField(logicClass, APPFLUX_UPGRADES_FIELD_NAMES);
-            patternProviderAppfluxUpgradesFieldResolved = true;
-        }
-        return patternProviderAppfluxUpgradesField;
-    }
+    private record AppfluxUpgradeMembers(@Nullable Field upgrades, @Nullable Method upgradesChanged) {}
 
-    private static Method resolvePatternProviderAppfluxUpgradesChangedMethod(Class<?> logicClass) {
-        if (!patternProviderAppfluxUpgradesChangedMethodResolved) {
-            patternProviderAppfluxUpgradesChangedMethod = findMethod(logicClass, APPFLUX_UPGRADES_CHANGED_METHOD_NAMES);
-            patternProviderAppfluxUpgradesChangedMethodResolved = true;
-        }
-        return patternProviderAppfluxUpgradesChangedMethod;
-    }
-
+    @Nullable
     private static Field findField(Class<?> owner, String[] candidates) {
-        Class<?> clazz = owner;
-        while (clazz != null && clazz != Object.class) {
+        for (Class<?> type = owner; type != null && type != Object.class; type = type.getSuperclass()) {
             for (String candidate : candidates) {
                 try {
-                    Field field = clazz.getDeclaredField(candidate);
+                    Field field = type.getDeclaredField(candidate);
                     field.setAccessible(true);
                     return field;
                 } catch (NoSuchFieldException ignored) {
                 }
             }
-            clazz = clazz.getSuperclass();
         }
         return null;
     }
 
+    @Nullable
     private static Method findMethod(Class<?> owner, String[] candidates) {
-        for (String candidate : candidates) {
-            try {
-                Method method = owner.getDeclaredMethod(candidate);
-                method.setAccessible(true);
-                return method;
-            } catch (NoSuchMethodException ignored) {
+        for (Class<?> type = owner; type != null && type != Object.class; type = type.getSuperclass()) {
+            for (String candidate : candidates) {
+                try {
+                    Method method = type.getDeclaredMethod(candidate);
+                    method.setAccessible(true);
+                    return method;
+                } catch (NoSuchMethodException ignored) {
+                }
             }
         }
         return null;

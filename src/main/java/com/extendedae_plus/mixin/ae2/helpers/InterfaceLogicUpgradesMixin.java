@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
@@ -64,14 +65,18 @@ public class InterfaceLogicUpgradesMixin {
         }
     }
 
-    @Inject(method = "readFromNBT", at = @At("TAIL"))
-    private void eap$readOverflowUpgrades(CompoundTag tag, CallbackInfo ci) {
-        this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(tag, "upgrades", this.upgrades.size());
+    @ModifyArg(method = "readFromNBT", at = @At(value = "INVOKE",
+            target = "Lappeng/api/upgrades/IUpgradeInventory;readFromNBT(Lnet/minecraft/nbt/CompoundTag;Ljava/lang/String;)V"),
+            index = 0)
+    private CompoundTag eap$restoreUpgrades(CompoundTag tag) {
+        var migration = UpgradeSlotCompat.migrateUpgrades(tag, "upgrades", this.upgrades, null);
+        this.eap$overflowUpgrades = migration.overflow();
+        return migration.data();
     }
 
     @Inject(method = "writeToNBT", at = @At("TAIL"))
     private void eap$writeOverflowUpgrades(CompoundTag tag, CallbackInfo ci) {
-        UpgradeSlotCompat.writeOverflowUpgrades(tag, "upgrades", this.upgrades.size(), this.eap$overflowUpgrades);
+        UpgradeSlotCompat.writeOverflowUpgrades(tag, this.eap$overflowUpgrades);
     }
 
     @Inject(method = "addDrops", at = @At("TAIL"))
