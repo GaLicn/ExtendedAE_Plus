@@ -41,7 +41,8 @@ sourceSets {
         java.exclude '**/WornToolGameTests.java', '**/MatrixNetworkGameTests.java',
                 '**/StandardToolCpuGameTests.java'
         if (wireless) {
-            java.include '**/MachineBatchTestMod.java', '**/WirelessGameTests.java'
+            java.include '**/MachineBatchTestMod.java', '**/WirelessGameTests.java',
+                    '**/LabelWirelessRegressionGameTests.java'
         } else if (isolated) {
             java.include '**/MachineBatchTestMod.java', '**/BatchDispatchTestNetwork.java',
                     profile == 'lightning' ? '**/LightningTechBatchGameTests.java' :
@@ -52,7 +53,8 @@ sourceSets {
         } else {
             java.include 'com/extendedae_plus/gametest/**'
             java.exclude '**/LightningTechBatchGameTests.java', '**/NeoEcoBatchGameTests.java',
-                    '**/InfinityListingEcoGameTests.java', '**/WirelessGameTests.java'
+                    '**/InfinityListingEcoGameTests.java', '**/WirelessGameTests.java',
+                    '**/LabelWirelessRegressionGameTests.java'
             if (!production) {
                 java.exclude '**/BotaniaBatchGameTests.java', '**/GtceuBatchGameTests.java'
             }

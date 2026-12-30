@@ -3,8 +3,10 @@ package com.extendedae_plus.content.wireless;
 import com.extendedae_plus.init.ModBlockEntities;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.items.materials.ChannelCardItem;
+import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
@@ -58,9 +60,10 @@ public class WirelessTransceiverBlock extends Block implements EntityBlock {
 
     @Override
     public void attack(BlockState state, Level level, BlockPos pos, Player player) {
-        if (!level.isClientSide) {
+        if (level instanceof ServerLevel serverLevel) {
             BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof WirelessTransceiverBlockEntity te) {
+            if (be instanceof WirelessTransceiverBlockEntity te
+                    && WirelessTeamUtil.canConfigure(serverLevel, pos, player, te.getPlacerId())) {
                 ItemStack mainHand = player.getMainHandItem();
 
                 // 潜行左键频道卡：写入频道卡信息到收发器
@@ -119,7 +122,10 @@ public class WirelessTransceiverBlock extends Block implements EntityBlock {
             return InteractionResult.SUCCESS;
         }
         BlockEntity be = level.getBlockEntity(pos);
-        if (be instanceof WirelessTransceiverBlockEntity te) {
+        if (level instanceof ServerLevel serverLevel && be instanceof WirelessTransceiverBlockEntity te) {
+            if (!WirelessTeamUtil.canConfigure(serverLevel, pos, player, te.getPlacerId())) {
+                return InteractionResult.FAIL;
+            }
             boolean sneaking = player.isShiftKeyDown();
             if (sneaking) {
                 if (te.isLocked()) {
@@ -134,7 +140,7 @@ public class WirelessTransceiverBlock extends Block implements EntityBlock {
 
                 long f = te.getFrequency();
                 if (hand == InteractionHand.MAIN_HAND) {
-                    f += step;
+                    f = Math.min(f, Long.MAX_VALUE - step) + step;
                 } else {
                     f -= step;
                     if (f < 0) f = 0;

@@ -1,7 +1,10 @@
 package com.extendedae_plus.network;
 
+import appeng.api.networking.pathing.ChannelMode;
+import appeng.me.GridNode;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
-import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntity;
+import com.extendedae_plus.init.ModNetwork;
+import com.extendedae_plus.menu.LabeledWirelessTransceiverMenu;
 import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -32,19 +35,19 @@ public class LabelNetworkListC2SPacket {
     public static void handle(LabelNetworkListC2SPacket pkt, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
-            if (player == null) return;
+            if (player == null || !(player.containerMenu instanceof LabeledWirelessTransceiverMenu menu)) return;
+            var te = menu.getTarget(player, pkt.pos);
+            if (te == null) return;
             var level = player.serverLevel();
-            if (!level.hasChunkAt(pkt.pos)) return;
-            var be = level.getBlockEntity(pkt.pos);
-            if (!(be instanceof LabeledWirelessTransceiverBlockEntity te)) return;
 
-            var list = LabelNetworkRegistry.get(level).listNetworks(level, te.getPlacerId());
+            var registry = LabelNetworkRegistry.get(level);
+            var list = registry.listNetworks(level, te.getPlacerId());
             String currentLabel = te.getLabelForDisplay();
             String ownerName = te.getPlacerId() != null ? WirelessTeamUtil.getNetworkOwnerName(level, te.getPlacerId()).getString() : "";
 
             int onlineCount = 0;
             if (currentLabel != null && !currentLabel.isEmpty()) {
-                var network = LabelNetworkRegistry.get(level).getNetwork(level, currentLabel, te.getPlacerId());
+                var network = registry.getNetwork(level, currentLabel, te.getPlacerId());
                 if (network != null) {
                     onlineCount = network.connectedEndpointCount();
                 }
@@ -58,9 +61,9 @@ public class LabelNetworkListC2SPacket {
                 for (var connection : node.getConnections()) {
                     usedChannels = Math.max(connection.getUsedChannels(), usedChannels);
                 }
-                if (node instanceof appeng.me.GridNode gridNode) {
+                if (node instanceof GridNode gridNode) {
                     var channelMode = gridNode.getGrid().getPathingService().getChannelMode();
-                    if (channelMode == appeng.api.networking.pathing.ChannelMode.INFINITE) {
+                    if (channelMode == ChannelMode.INFINITE) {
                         maxChannels = -1;
                     } else {
                         maxChannels = gridNode.getMaxChannels();
@@ -69,7 +72,7 @@ public class LabelNetworkListC2SPacket {
             }
 
             LabelNetworkListS2CPacket rsp = new LabelNetworkListS2CPacket(pkt.pos, list, currentLabel, ownerName, usedChannels, maxChannels, onlineCount);
-            com.extendedae_plus.init.ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), rsp);
+            ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), rsp);
         });
         ctx.get().setPacketHandled(true);
     }

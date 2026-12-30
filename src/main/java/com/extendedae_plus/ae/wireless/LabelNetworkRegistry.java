@@ -8,10 +8,12 @@ import appeng.api.networking.IInWorldGridNodeHost;
 import appeng.api.networking.IManagedGridNode;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.config.ModConfig;
+import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntity;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceKey;
@@ -20,11 +22,20 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraft.core.registries.Registries;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 标签无线网络注册中心（SavedData）。
@@ -38,6 +49,10 @@ public class LabelNetworkRegistry extends SavedData {
     private static final long CHANNEL_START = 1_000_000L;
 
     private final Map<Key, LabelNetwork> networks = new HashMap<>();
+    private final Map<Long, LabelNetwork> networksByChannel = new HashMap<>();
+    private final Map<EndpointRef, Set<LabelNetwork>> memberships = new HashMap<>();
+    private final Set<LabeledWirelessTransceiverBlockEntity> loadedEndpoints =
+            Collections.newSetFromMap(new IdentityHashMap<>());
     private long nextChannel = CHANNEL_START;
 
     /* 入口 API */
@@ -73,53 +88,95 @@ public class LabelNetworkRegistry extends SavedData {
         return t;
     }
 
-    /**
-    * 注册/切换标签。
-    */
-    public synchronized LabelNetwork register(ServerLevel beLevel, String rawLabel, @Nullable UUID placerId, IWirelessEndpoint endpoint) {
-        String label = normalizeLabel(rawLabel);
-        if (label == null) return null;
-
-        UUID owner = placerId == null ? WirelessMasterRegistry.PUBLIC_NETWORK_UUID : WirelessTeamUtil.getNetworkOwnerUUID(beLevel, placerId);
-        ResourceKey<Level> dimKey = ModConfig.INSTANCE.wirelessCrossDimEnable ? null : beLevel.dimension();
-        Key key = new Key(dimKey, label, owner);
-
+    /** 绑定标签，并将已有端点迁移到当前维度和队伍所属的网络。 */
+    public synchronized @Nullable LabelNetwork register(ServerLevel level, String label, @Nullable UUID placerId,
+            IWirelessEndpoint endpoint, long previousChannel) {
+        var key = key(level, label, placerId);
         LabelNetwork network = networks.get(key);
         if (network == null) {
-            long channel = allocateChannel();
-            network = new LabelNetwork(dimKey, label, owner, channel);
-            if (!network.ensureVirtualNode(beLevel)) {
-                return null;
-            }
+            if (nextChannel == Long.MAX_VALUE) return null;
+            network = new LabelNetwork(key.dim(), label, nextChannel);
+            if (!network.ensureVirtualNode(level)) return null;
+            nextChannel++;
             networks.put(key, network);
+            networksByChannel.put(network.channel(), network);
             setDirty();
-        } else {
-            // 确保虚拟节点存在
-            network.ensureVirtualNode(beLevel);
+        } else if (!network.ensureVirtualNode(level)) {
+            return null;
         }
 
-        if (network.endpoints.add(new EndpointRef(beLevel.dimension(), endpoint.getBlockPos()))) {
-            // 旧版跨维网络的端点缺少实际维度，加载端点时补齐。
-            if (dimKey == null) {
-                network.endpoints.remove(new EndpointRef(null, endpoint.getBlockPos()));
-            }
+        var ref = new EndpointRef(level.dimension(), endpoint.getBlockPos());
+        removeMemberships(ref, previousChannel, network);
+        if (network.endpoints.add(ref)) {
+            memberships.computeIfAbsent(ref, ignored -> new HashSet<>()).add(network);
             setDirty();
         }
         return network;
     }
 
-    /**
-     * 注销端点；不自动删除网络，网络的移除需显式调用 removeNetwork。
-     */
-    public synchronized void unregister(IWirelessEndpoint endpoint) {
+    /** 频道号是持久绑定标识，旧频道删除后同名网络需由玩家重新绑定。 */
+    public synchronized @Nullable LabelNetwork restore(ServerLevel level, String label, @Nullable UUID placerId,
+            IWirelessEndpoint endpoint, long channel) {
+        var previous = networksByChannel.get(channel);
+        if (previous == null || !previous.label.equals(label)) return null;
+        return register(level, label, placerId, endpoint, channel);
+    }
+
+    /** 注销端点的持久化关联，保留网络定义。 */
+    public synchronized void unregister(IWirelessEndpoint endpoint, long previousChannel) {
         ServerLevel level = endpoint.getServerLevel();
         if (level == null) return;
-        BlockPos pos = endpoint.getBlockPos();
-        for (LabelNetwork net : networks.values()) {
-            if (net.endpoints.removeIf(ref -> ref.matches(level.dimension(), pos))) {
-                net.releaseIfIdle();
-                setDirty();
+        removeMemberships(new EndpointRef(level.dimension(), endpoint.getBlockPos()), previousChannel, null);
+    }
+
+    private void removeMemberships(EndpointRef ref, long previousChannel, @Nullable LabelNetwork keep) {
+        removeLegacyMembership(ref.pos(), previousChannel);
+        var attached = memberships.get(ref);
+        if (attached != null && (attached.size() != 1 || !attached.contains(keep))) {
+            for (var network : List.copyOf(attached)) {
+                if (network != keep) removeMembership(network, ref);
             }
+        }
+    }
+
+    private void removeLegacyMembership(BlockPos pos, long channel) {
+        var previous = networksByChannel.get(channel);
+        if (previous != null) {
+            // 旧版跨维端点缺少维度，仅在其原频道内按坐标清理。
+            removeMembership(previous, new EndpointRef(null, pos));
+        }
+    }
+
+    private void removeMembership(LabelNetwork network, EndpointRef ref) {
+        if (network.endpoints.remove(ref)) {
+            var attached = memberships.get(ref);
+            attached.remove(network);
+            if (attached.isEmpty()) memberships.remove(ref);
+            setDirty();
+        }
+    }
+
+    public synchronized void addLoadedEndpoint(LabeledWirelessTransceiverBlockEntity endpoint) {
+        loadedEndpoints.add(endpoint);
+    }
+
+    public synchronized void removeLoadedEndpoint(LabeledWirelessTransceiverBlockEntity endpoint) {
+        loadedEndpoints.remove(endpoint);
+    }
+
+    public synchronized void refreshLoadedEndpoints() {
+        var endpoints = List.copyOf(loadedEndpoints);
+        // 先断开所有需要迁移的端点，避免旧频道通过尚未迁移的端点并入新频道。
+        for (var endpoint : endpoints) {
+            var level = endpoint.getServerLevel();
+            var current = networksByChannel.get(endpoint.getFrequency());
+            if (level != null && current != null
+                    && networks.get(key(level, current.label, endpoint.getPlacerId())) != current) {
+                endpoint.disconnectLabelLink();
+            }
+        }
+        for (var endpoint : endpoints) {
+            endpoint.refreshLabel();
         }
     }
 
@@ -129,39 +186,39 @@ public class LabelNetworkRegistry extends SavedData {
         }
     }
 
-    public synchronized LabelNetwork getNetwork(ServerLevel level, String rawLabel, @Nullable UUID placerId) {
+    public synchronized @Nullable LabelNetwork getNetwork(ServerLevel level, String rawLabel, @Nullable UUID placerId) {
         String label = normalizeLabel(rawLabel);
         if (label == null) return null;
-        UUID owner = placerId == null ? WirelessMasterRegistry.PUBLIC_NETWORK_UUID : WirelessTeamUtil.getNetworkOwnerUUID(level, placerId);
-        ResourceKey<Level> dimKey = ModConfig.INSTANCE.wirelessCrossDimEnable ? null : level.dimension();
-        Key key = new Key(dimKey, label, owner);
-        return networks.get(key);
+        return networks.get(key(level, label, placerId));
     }
 
     /**
      * 显式删除一个网络（销毁虚拟节点），仅在 UI “删除” 时调用。
      */
-    public synchronized boolean removeNetwork(ServerLevel level, String rawLabel, @Nullable UUID placerId) {
+    public synchronized boolean removeNetwork(ServerLevel level, @Nullable String rawLabel, @Nullable UUID placerId) {
         String label = normalizeLabel(rawLabel);
         if (label == null) return false;
-        UUID owner = placerId == null ? WirelessMasterRegistry.PUBLIC_NETWORK_UUID : WirelessTeamUtil.getNetworkOwnerUUID(level, placerId);
-        ResourceKey<Level> dimKey = ModConfig.INSTANCE.wirelessCrossDimEnable ? null : level.dimension();
-        Key key = new Key(dimKey, label, owner);
-        LabelNetwork net = networks.remove(key);
-        if (net != null) {
-            net.destroyVirtualNode();
-            setDirty();
-            return true;
+        LabelNetwork net = networks.remove(key(level, label, placerId));
+        if (net == null) return false;
+
+        networksByChannel.remove(net.channel());
+        for (var ref : List.copyOf(net.endpoints)) {
+            removeMembership(net, ref);
         }
-        return false;
+        setDirty();
+        for (var endpoint : List.copyOf(loadedEndpoints)) {
+            if (endpoint.getFrequency() == net.channel()) endpoint.clearLabel();
+        }
+        net.destroyVirtualNode();
+        return true;
     }
 
     /**
-     * 获取当前玩家所属网络列表（按标签排序）。
+     * 获取当前玩家所属网络列表（按频道排序）。
      */
     public synchronized List<LabelNetworkSnapshot> listNetworks(ServerLevel level, @Nullable UUID placerId) {
-        UUID owner = placerId == null ? WirelessMasterRegistry.PUBLIC_NETWORK_UUID : WirelessTeamUtil.getNetworkOwnerUUID(level, placerId);
-        ResourceKey<Level> dimKey = ModConfig.INSTANCE.wirelessCrossDimEnable ? null : level.dimension();
+        UUID owner = networkOwner(level, placerId);
+        ResourceKey<Level> dimKey = networkDimension(level);
         List<LabelNetworkSnapshot> list = new ArrayList<>();
         for (Map.Entry<Key, LabelNetwork> entry : networks.entrySet()) {
             Key key = entry.getKey();
@@ -171,6 +228,18 @@ public class LabelNetworkRegistry extends SavedData {
         }
         list.sort(Comparator.comparingLong(LabelNetworkSnapshot::channel));
         return list;
+    }
+
+    private static Key key(ServerLevel level, String label, @Nullable UUID placerId) {
+        return new Key(networkDimension(level), label, networkOwner(level, placerId));
+    }
+
+    private static @Nullable ResourceKey<Level> networkDimension(ServerLevel level) {
+        return ModConfig.INSTANCE.wirelessCrossDimEnable ? null : level.dimension();
+    }
+
+    private static UUID networkOwner(ServerLevel level, @Nullable UUID placerId) {
+        return placerId == null ? WirelessMasterRegistry.PUBLIC_NETWORK_UUID : WirelessTeamUtil.getNetworkOwnerUUID(level, placerId);
     }
 
     /* 序列化 */
@@ -196,7 +265,7 @@ public class LabelNetworkRegistry extends SavedData {
 
     public static LabelNetworkRegistry load(CompoundTag tag) {
         LabelNetworkRegistry reg = new LabelNetworkRegistry();
-        reg.nextChannel = tag.getLong("nextChannel");
+        reg.nextChannel = Math.max(CHANNEL_START, tag.getLong("nextChannel"));
         ListTag list = tag.getList("networks", CompoundTag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag nbt = list.getCompound(i);
@@ -204,20 +273,16 @@ public class LabelNetworkRegistry extends SavedData {
             ResourceKey<Level> dim = nbt.contains("dim") ? ResourceKey.create(Registries.DIMENSION, new ResourceLocation(nbt.getString("dim"))) : null;
             UUID owner = nbt.getUUID("owner");
             long channel = nbt.getLong("channel");
-            LabelNetwork net = new LabelNetwork(dim, label, owner, channel);
+            LabelNetwork net = new LabelNetwork(dim, label, channel);
             net.loadEndpoints(nbt.getList("endpoints", CompoundTag.TAG_COMPOUND));
             reg.networks.put(new Key(dim, label, owner), net);
+            reg.networksByChannel.put(channel, net);
+            for (var ref : net.endpoints) {
+                reg.memberships.computeIfAbsent(ref, ignored -> new HashSet<>()).add(net);
+            }
+            reg.nextChannel = Math.max(reg.nextChannel, channel == Long.MAX_VALUE ? channel : channel + 1);
         }
         return reg;
-    }
-
-    private long allocateChannel() {
-        // 全局递增，不复用历史频道，从 1_000_000 起
-        if (nextChannel < CHANNEL_START) {
-            nextChannel = CHANNEL_START;
-        }
-        long ch = nextChannel++;
-        return ch;
     }
 
     /* 内部类型 */
@@ -227,7 +292,6 @@ public class LabelNetworkRegistry extends SavedData {
     public static class LabelNetwork {
         private final ResourceKey<Level> dim; // null 表示跨维共用
         private final String label;
-        private final UUID owner;
         private final long channel;
         private final Set<EndpointRef> endpoints = new HashSet<>();
 
@@ -236,10 +300,9 @@ public class LabelNetworkRegistry extends SavedData {
         @Nullable
         private VirtualLabelNodeHost virtualHost;
 
-        LabelNetwork(@Nullable ResourceKey<Level> dim, String label, UUID owner, long channel) {
+        LabelNetwork(@Nullable ResourceKey<Level> dim, String label, long channel) {
             this.dim = dim;
             this.label = label;
-            this.owner = owner;
             this.channel = channel;
         }
 
@@ -302,10 +365,11 @@ public class LabelNetworkRegistry extends SavedData {
             return list;
         }
 
-        public void loadEndpoints(ListTag list) {
+        private void loadEndpoints(ListTag list) {
             endpoints.clear();
             for (int i = 0; i < list.size(); i++) {
-                endpoints.add(EndpointRef.load(list.getCompound(i)));
+                var ref = EndpointRef.load(list.getCompound(i));
+                endpoints.add(ref.dim() == null && dim != null ? new EndpointRef(dim, ref.pos()) : ref);
             }
         }
 
@@ -316,11 +380,6 @@ public class LabelNetworkRegistry extends SavedData {
     }
 
     public record EndpointRef(@Nullable ResourceKey<Level> dim, BlockPos pos) {
-        public boolean matches(@Nullable ResourceKey<Level> currentDim, BlockPos currentPos) {
-            if (dim != null && !dim.equals(currentDim)) return false;
-            return pos.equals(currentPos);
-        }
-
         public CompoundTag save() {
             CompoundTag tag = new CompoundTag();
             if (dim != null) {

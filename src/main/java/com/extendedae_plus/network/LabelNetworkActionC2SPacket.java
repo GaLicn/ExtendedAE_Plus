@@ -1,6 +1,7 @@
 package com.extendedae_plus.network;
 
-import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntity;
+import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
+import com.extendedae_plus.menu.LabeledWirelessTransceiverMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -8,10 +9,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-/**
- * 标签无线收发器的操作数据包（无UI，仅后端逻辑）。
- * 支持：设置/切换标签、删除标签、刷新重连。
- */
+/** 标签无线收发器菜单中的绑定、删除与断开操作。 */
 public class LabelNetworkActionC2SPacket {
     public enum Action {
         SET, DELETE, DISCONNECT
@@ -43,22 +41,16 @@ public class LabelNetworkActionC2SPacket {
     public static void handle(LabelNetworkActionC2SPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
-            if (player == null) return;
-            var level = player.serverLevel();
-            if (!level.hasChunkAt(packet.pos)) return;
-
-            var be = level.getBlockEntity(packet.pos);
-            if (!(be instanceof LabeledWirelessTransceiverBlockEntity te)) return;
+            if (player == null || !(player.containerMenu instanceof LabeledWirelessTransceiverMenu menu)) return;
+            var te = menu.getTarget(player, packet.pos);
+            if (te == null) return;
 
             switch (packet.action) {
                 case SET -> te.applyLabel(packet.label);
                 case DELETE -> {
                     String target = packet.label == null || packet.label.isEmpty() ? te.getLabelForDisplay() : packet.label;
-                    if (target != null && !target.isEmpty()) {
-                        com.extendedae_plus.ae.wireless.LabelNetworkRegistry.get(level)
-                                .removeNetwork(level, target, te.getPlacerId());
-                    }
-                    te.clearLabel();
+                    var level = player.serverLevel();
+                    LabelNetworkRegistry.get(level).removeNetwork(level, target, te.getPlacerId());
                 }
                 case DISCONNECT -> te.clearLabel();
             }

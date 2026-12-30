@@ -322,8 +322,9 @@ public class ExtendedAEPlus {
     public static void worldTick(TickEvent.LevelTickEvent event) {
         if (event.phase == TickEvent.Phase.END && event.side.isServer()
                 && event.level instanceof ServerLevel serverLevel) {
-            if (serverLevel.dimension() == ServerLevel.OVERWORLD && !serverStopping) {
-                WirelessMasterRegistry.refreshIfRequested();
+            if (serverLevel.dimension() == ServerLevel.OVERWORLD && !serverStopping
+                    && WirelessMasterRegistry.refreshIfRequested()) {
+                LabelNetworkRegistry.get(serverLevel).refreshLoadedEndpoints();
             }
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
         }

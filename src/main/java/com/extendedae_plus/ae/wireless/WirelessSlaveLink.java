@@ -1,5 +1,6 @@
 package com.extendedae_plus.ae.wireless;
 
+import appeng.api.networking.IGridNode;
 import com.extendedae_plus.config.ModConfig;
 import org.jetbrains.annotations.Nullable;
 
@@ -29,10 +30,14 @@ public class WirelessSlaveLink {
     }
 
     public void updateStatus() {
+        updateSubscription();
+        refreshConnection();
+    }
+
+    void updateSubscription() {
         var level = host.getServerLevel();
         if (frequency == 0 || level == null || host.isEndpointRemoved() || host.getGridNode() == null) {
             unsubscribe();
-            refreshConnection();
             return;
         }
         var key = WirelessMasterRegistry.key(level, frequency, placerId);
@@ -41,22 +46,33 @@ public class WirelessSlaveLink {
             subscription = key;
             WirelessMasterRegistry.subscribe(key, this);
         }
-        refreshConnection();
+    }
+
+    void disconnectIfTargetChanged() {
+        var target = matchingMasterNode();
+        if (target == null || !connection.connects(host.getGridNode(), target)) {
+            connection.disconnect();
+        }
     }
 
     void refreshConnection() {
-        var master = subscription == null ? null : WirelessMasterRegistry.get(subscription);
         var node = host.getGridNode();
-        if (master == null || node == null || host.isEndpointRemoved() || !withinRange(master)) {
+        var target = matchingMasterNode();
+        if (node == null || target == null) {
             connection.disconnect();
         } else {
-            connection.connect(node, master.getGridNode());
+            connection.connect(node, target);
         }
         boolean live = connection.isConnected();
         if (connected != live) {
             connected = live;
             stateChanged.run();
         }
+    }
+
+    private @Nullable IGridNode matchingMasterNode() {
+        var master = subscription == null ? null : WirelessMasterRegistry.get(subscription);
+        return master == null || host.isEndpointRemoved() || !withinRange(master) ? null : master.getGridNode();
     }
 
     private boolean withinRange(IWirelessEndpoint master) {

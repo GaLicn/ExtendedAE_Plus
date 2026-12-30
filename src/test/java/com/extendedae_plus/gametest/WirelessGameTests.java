@@ -1,6 +1,7 @@
 package com.extendedae_plus.gametest;
 
 import appeng.api.config.Actionable;
+import appeng.api.networking.GridHelper;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.parts.IPartHost;
@@ -9,6 +10,9 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.IUpgradeableObject;
 import appeng.api.util.AEColor;
+import appeng.block.crafting.PatternProviderBlock;
+import appeng.block.crafting.PushDirection;
+import appeng.blockentity.crafting.PatternProviderBlockEntity;
 import appeng.blockentity.grid.AENetworkBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
@@ -18,8 +22,10 @@ import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.me.GridNode;
 import appeng.parts.AEBasePart;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
+import com.extendedae_plus.ae.wireless.WirelessMasterRegistry;
 import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.api.bridge.IInterfaceWirelessLinkBridge;
+import com.extendedae_plus.config.ModConfig;
 import com.extendedae_plus.content.ae2.TagInventoryMEInterfaceBlockEntity;
 import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntity;
 import com.extendedae_plus.content.wireless.WirelessTransceiverBlockEntity;
@@ -243,6 +249,98 @@ public final class WirelessGameTests {
     }
 
     @GameTest(template = TEMPLATE)
+    public static void adjacentProviderSwitchesBetweenPhysicalAndWireless(GameTestHelper helper) {
+        long frequency = helper.absolutePos(MASTER).asLong();
+        var providerPos = MASTER.east();
+        placeMaster(helper, frequency);
+        helper.setBlock(providerPos, AEBlocks.PATTERN_PROVIDER.block());
+        var master = (WirelessTransceiverBlockEntity) helper.getBlockEntity(MASTER);
+        var provider = (PatternProviderBlockEntity) helper.getBlockEntity(providerPos);
+        var upgrades = ((CompatUpgradeProvider) provider.getLogic()).eap$getEffectiveUpgrades();
+
+        helper.startSequence().thenWaitUntil(() ->
+                checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode())
+        ).thenExecute(() -> {
+            installCard(helper, upgrades, frequency);
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+            helper.setBlock(providerPos, provider.getBlockState().setValue(PatternProviderBlock.PUSH_DIRECTION,
+                    PushDirection.WEST));
+        }).thenWaitUntil(() ->
+                checkLink(helper, provider.getMainNode().getNode(), master.getGridNode())
+        ).thenExecute(() -> {
+            helper.setBlock(providerPos, provider.getBlockState().setValue(PatternProviderBlock.PUSH_DIRECTION,
+                    PushDirection.ALL));
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+            upgrades.clear();
+            checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
+            helper.setBlock(providerPos, provider.getBlockState().setValue(PatternProviderBlock.PUSH_DIRECTION,
+                    PushDirection.WEST));
+        }).thenExecuteAfter(3, () -> {
+            var node = provider.getMainNode().getNode();
+            helper.assertTrue(node.getConnections().stream()
+                    .noneMatch(connection -> connection.getOtherSide(node) == master.getGridNode()),
+                    "取出频道卡后断开有线连接应保持两端独立");
+        }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void removingChannelCardPreservesIndependentVirtualConnection(GameTestHelper helper) {
+        long frequency = helper.absolutePos(MASTER).asLong();
+        placeMaster(helper, frequency);
+        helper.setBlock(PROVIDER, AEBlocks.PATTERN_PROVIDER.block());
+        var master = (WirelessTransceiverBlockEntity) helper.getBlockEntity(MASTER);
+        var provider = (PatternProviderBlockEntity) helper.getBlockEntity(PROVIDER);
+
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
+                provider.getMainNode().isReady() && master.getGridNode() != null, "节点应已就绪")
+        ).thenExecute(() -> {
+            var node = provider.getMainNode().getNode();
+            var unrelated = GridHelper.createConnection(node, master.getGridNode());
+            var upgrades = ((CompatUpgradeProvider) provider.getLogic()).eap$getEffectiveUpgrades();
+            installCard(helper, upgrades, frequency);
+            upgrades.clear();
+            helper.assertTrue(node.getConnections().contains(unrelated), "频道卡只能解除自己建立的虚拟连接");
+            unrelated.destroy();
+        }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void wirelessConfigRefreshUpdatesMastersAndSlavesTogether(GameTestHelper helper) {
+        long frequency = helper.absolutePos(MASTER).asLong();
+        placeMaster(helper, frequency);
+        helper.setBlock(SLAVE, ModBlocks.WIRELESS_TRANSCEIVER.get());
+        var master = (WirelessTransceiverBlockEntity) helper.getBlockEntity(MASTER);
+        var slave = (WirelessTransceiverBlockEntity) helper.getBlockEntity(SLAVE);
+        slave.setFrequency(frequency);
+
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
+                slave.getGridNode() != null && master.getGridNode() != null, "节点应已就绪")
+        ).thenExecute(() -> {
+            var config = ModConfig.INSTANCE;
+            boolean crossDimension = config.wirelessCrossDimEnable;
+            double maxRange = config.wirelessMaxRange;
+            try {
+                config.wirelessCrossDimEnable = true;
+                WirelessMasterRegistry.refreshIfRequested();
+                checkLink(helper, slave.getGridNode(), master.getGridNode());
+
+                config.wirelessCrossDimEnable = false;
+                config.wirelessMaxRange = 2;
+                WirelessMasterRegistry.refreshIfRequested();
+                helper.assertTrue(slave.getGridNode().getConnections().isEmpty(), "超距从端应在配置刷新时断开");
+
+                config.wirelessMaxRange = 8;
+                WirelessMasterRegistry.refreshIfRequested();
+                checkLink(helper, slave.getGridNode(), master.getGridNode());
+            } finally {
+                config.wirelessCrossDimEnable = crossDimension;
+                config.wirelessMaxRange = maxRange;
+                WirelessMasterRegistry.refreshIfRequested();
+            }
+        }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
     public static void tagInventoryKeepsSlotsStableDuringExtraction(GameTestHelper helper) {
         helper.setBlock(MASTER, ModBlocks.TAG_INVENTORY_ME_INTERFACE.get());
         helper.setBlock(MASTER.west(), AEBlocks.CREATIVE_ENERGY_CELL.block());
@@ -300,6 +398,13 @@ public final class WirelessGameTests {
         long count = slave.getConnections().stream().filter(connection -> !connection.isInWorld()
                 && connection.getOtherSide(slave) == master && master.getConnections().contains(connection)).count();
         helper.assertTrue(count == 1, "从端应与主端建立且仅建立一条无线连接，实际数量 " + count);
+    }
+
+    private static void checkPhysicalLink(GameTestHelper helper, IGridNode slave, IGridNode master) {
+        helper.assertTrue(slave != null && master != null, "相邻节点应已就绪");
+        var links = slave.getConnections().stream().filter(connection -> connection.getOtherSide(slave) == master)
+                .toList();
+        helper.assertTrue(links.size() == 1 && links.get(0).isInWorld(), "相邻节点应具有唯一的实体连接");
     }
 
     private static AEBasePart addPart(IPartHost host, IPartItem<?> item, Direction side) {

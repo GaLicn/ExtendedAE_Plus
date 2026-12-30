@@ -1,8 +1,10 @@
 package com.extendedae_plus.util.wireless;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 
@@ -15,6 +17,14 @@ import java.util.UUID;
 public class WirelessTeamUtil {
 
     private static final boolean FTB_TEAMS_LOADED = ModList.get().isLoaded("ftbteams");
+
+    /** 无放置者的设备保持公开配置权限，其余设备由放置者及其当前队伍管理。 */
+    public static boolean canConfigure(ServerLevel level, BlockPos pos, Player player, @Nullable UUID placerId) {
+        if (player.isSpectator() || player.level() != level || !level.mayInteract(player, pos)) return false;
+        UUID playerId = player.getUUID();
+        return placerId == null || placerId.equals(playerId)
+                || getNetworkOwnerUUID(level, playerId).equals(getNetworkOwnerUUID(level, placerId));
+    }
 
     /**
      * 获取用于无线网络隔离的UUID

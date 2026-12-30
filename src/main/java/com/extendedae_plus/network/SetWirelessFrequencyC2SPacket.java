@@ -1,6 +1,6 @@
 package com.extendedae_plus.network;
 
-import com.extendedae_plus.content.wireless.WirelessTransceiverBlockEntity;
+import com.extendedae_plus.hooks.WrenchHook;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -41,36 +41,16 @@ public class SetWirelessFrequencyC2SPacket {
                 return;
             }
 
-            // 检查方块实体是否存在
-            var level = player.serverLevel();
-            if (!level.hasChunkAt(packet.pos)) {
-                return;
-            }
+            var te = WrenchHook.takeFrequencyEditTarget(player, packet.pos);
+            if (te == null) return;
 
-            var blockEntity = level.getBlockEntity(packet.pos);
-            if (!(blockEntity instanceof WirelessTransceiverBlockEntity te)) {
-                return;
-            }
-
-            // 通过GUI设置频率时，忽略锁定状态
-            // 临时保存锁定状态
+            // 已授权的扳手输入允许修改频率，操作结束后恢复原有锁定状态。
             boolean wasLocked = te.isLocked();
-
-            // 临时解锁以允许设置
-            if (wasLocked) {
-                te.setLocked(false);
-            }
-
-            // 设置频率
-            long newFreq = packet.frequency;
-            if (newFreq < 0) {
-                newFreq = 0;
-            }
-            te.setFrequency(newFreq);
-
-            // 恢复锁定状态
-            if (wasLocked) {
-                te.setLocked(true);
+            try {
+                if (wasLocked) te.setLocked(false);
+                te.setFrequency(Math.max(0L, packet.frequency));
+            } finally {
+                if (wasLocked) te.setLocked(true);
             }
 
             // 发送反馈消息

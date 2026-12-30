@@ -330,7 +330,9 @@ public class WirelessTransceiverBlockEntity extends AEBaseBlockEntity implements
         }
 
         @Override
-        public void onInWorldConnectionChanged(WirelessTransceiverBlockEntity host, IGridNode node) {}
+        public void onInWorldConnectionChanged(WirelessTransceiverBlockEntity host, IGridNode node) {
+            host.masterLink.scheduleSubscriberRefresh();
+        }
 
         @Override
         public void onOwnerChanged(WirelessTransceiverBlockEntity host, IGridNode node) {}

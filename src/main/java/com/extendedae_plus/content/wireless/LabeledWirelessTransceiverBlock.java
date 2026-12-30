@@ -1,13 +1,14 @@
 package com.extendedae_plus.content.wireless;
 
 import com.extendedae_plus.init.ModBlockEntities;
+import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -21,10 +22,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.network.NetworkHooks;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * 标签无线收发器方块（无交互 UI，占位实现）。
- * 取消所有徒手/道具调节，只允许右键打开后续 UI（当前仅占位返回 SUCCESS）。
- */
+/** 通过配置菜单管理标签绑定的无线收发器。 */
 public class LabeledWirelessTransceiverBlock extends Block implements EntityBlock {
     public static final BooleanProperty STATE = BooleanProperty.create("state");
 
@@ -61,8 +59,11 @@ public class LabeledWirelessTransceiverBlock extends Block implements EntityBloc
             return InteractionResult.SUCCESS;
         }
         BlockEntity be = level.getBlockEntity(pos);
-        if (be instanceof LabeledWirelessTransceiverBlockEntity te) {
-            NetworkHooks.openScreen((net.minecraft.server.level.ServerPlayer) player, te, buf -> buf.writeBlockPos(pos));
+        if (player instanceof ServerPlayer serverPlayer && be instanceof LabeledWirelessTransceiverBlockEntity te) {
+            if (!WirelessTeamUtil.canConfigure(serverPlayer.serverLevel(), pos, player, te.getPlacerId())) {
+                return InteractionResult.FAIL;
+            }
+            NetworkHooks.openScreen(serverPlayer, te, buf -> buf.writeBlockPos(pos));
             return InteractionResult.CONSUME;
         }
         return InteractionResult.PASS;
