@@ -10,7 +10,6 @@ import com.extendedae_plus.api.upload.IPatternEncodeRequestSync.EncodeRequest;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.util.uploadPattern.MatrixUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
-import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil.UploadOutcome;
 import com.glodblock.github.glodium.network.packet.sync.IActionHolder;
 import com.glodblock.github.glodium.network.packet.sync.Paras;
 import net.minecraft.server.level.ServerPlayer;
@@ -113,8 +112,8 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
     }
 
     // 服务器端：在 encode() 执行完毕后自动上传编码槽内的样板。
-    // 先尝试客户端判定的供应器唯一直传（命中即结束），未命中再上传到装配矩阵；
-    // 处理样板矩阵不支持，只可能走供应器直传。
+    // 合成类样板在唯一供应器直传前先尝试装配矩阵，矩阵未接收时再回退到供应器；
+    // 处理样板不支持装配矩阵，仅执行供应器直传。
     @Inject(method = "encode", at = @At("TAIL"), remap = false)
     private void eap$serverUploadAfterEncode(CallbackInfo ci) {
         try {
@@ -147,17 +146,12 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
             // 为避免与 AE2 后续同步竞争，切到下一 tick 执行
             sp.server.execute(() -> {
                 try {
-                    if (provider != null) {
-                        // 成功或命中重复（已提示并回收）都终止，不再回退到矩阵
-                        if (ProviderUploadUtil.uploadFromEncodingMenuToNamedProvider(sp, this, provider)
-                                != UploadOutcome.FAILED) {
-                            return;
-                        }
-                    }
-                    if (processing) {
+                    if (craftingLike && MatrixUploadUtil.uploadFromEncodingMenuToMatrix(sp, menu)) {
                         return;
                     }
-                    MatrixUploadUtil.uploadFromEncodingMenuToMatrix(sp, menu);
+                    if (provider != null) {
+                        ProviderUploadUtil.uploadFromEncodingMenuToNamedProvider(sp, this, provider);
+                    }
                 } catch (Throwable ignored) {
                 }
             });

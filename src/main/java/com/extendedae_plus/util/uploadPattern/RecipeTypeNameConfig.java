@@ -78,7 +78,7 @@ public final class RecipeTypeNameConfig {
     }
 
     public static void presetCraftingProviderSearchKey() {
-        setLastProviderSearchKey(resolveSearchKeyAlias(DEFAULT_CRAFTING_SEARCH_KEY));
+        lastProviderSearchKey = resolveRecipeTypeSearchKey(resolveRecipeTypeId(RecipeType.CRAFTING), DEFAULT_CRAFTING_SEARCH_KEY);
     }
 
     public static String consumeLastProviderSearchKey() {

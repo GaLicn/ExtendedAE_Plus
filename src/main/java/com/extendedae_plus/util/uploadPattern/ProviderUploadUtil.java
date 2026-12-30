@@ -1,6 +1,7 @@
 package com.extendedae_plus.util.uploadPattern;
 
 import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.implementations.blockentities.ICraftingMachine;
 import appeng.api.inventories.InternalInventory;
 import appeng.core.definitions.AEItems;
 import appeng.api.networking.IGrid;
@@ -23,14 +24,17 @@ import appeng.parts.AEBasePart;
 import appeng.util.inv.filter.IAEItemFilter;
 import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.api.bridge.PatternProviderLogicUpgradeCompatBridge;
+import com.extendedae_plus.api.upload.IPatternUploadMenu;
+import com.extendedae_plus.compat.AdvancedAEPatternProviderCompat;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
-import com.extendedae_plus.api.upload.IPatternUploadMenu;
+import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.PatternProviderDataUtil;
 import com.extendedae_plus.util.PatternTerminalUtil;
 import com.extendedae_plus.util.wireless.WirelessTerminalLocator;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -524,9 +528,15 @@ public final class ProviderUploadUtil {
             return UploadOutcome.FAILED;
         }
 
+        var details = PatternDetailsHelper.decodePattern(stack, player.level());
+        if (details == null) {
+            return UploadOutcome.FAILED;
+        }
+        boolean requiresCraftingMachine = !details.supportsPushInputsToExternalInventory();
         List<PatternContainer> candidates = new ArrayList<>();
         for (PatternContainer c : listAvailableProvidersFromGrid(menu)) {
-            if (providerName.equals(PatternProviderDataUtil.getProviderDisplayName(c))) {
+            if (providerName.equals(PatternProviderDataUtil.getProviderDisplayName(c))
+                    && (!requiresCraftingMachine || canDispatchCraftingPlan(c))) {
                 candidates.add(c);
             }
         }
@@ -567,6 +577,29 @@ public final class ProviderUploadUtil {
         }
         notifyExpansionInstallFailure(player, lastFailedContainer, lastFailedResult);
         return UploadOutcome.FAILED;
+    }
+
+    private static boolean canDispatchCraftingPlan(PatternContainer container) {
+        if (container instanceof PatternProviderLogicHost host) {
+            return hasCraftingMachine(host.getBlockEntity(), host.getTargets());
+        }
+        // 独立合成容器可在内部执行样板，无需连接相邻机器。
+        return !ModCheckUtils.isAAELoading() || AdvancedAEPatternProviderCompat.canDispatchCraftingPlan(container);
+    }
+
+    public static boolean hasCraftingMachine(BlockEntity provider, Iterable<Direction> targets) {
+        var level = provider.getLevel();
+        if (level == null) {
+            return false;
+        }
+        for (Direction direction : targets) {
+            var pos = provider.getBlockPos().relative(direction);
+            // 自动上传仅要求目标支持接收合成计划，允许机器当前处于加工状态。
+            if (ICraftingMachine.of(level, pos, direction.getOpposite(), level.getBlockEntity(pos)) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 将原始名称还原为 Component，保留翻译键，由玩家客户端按客户端语言渲染。 */
