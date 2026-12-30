@@ -81,7 +81,8 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
         if (!eap$isActiveAndUnlocked()) return Capacity.withoutLayout(0);
         return ProviderBatchTargets.capacity(host.getBlockEntity(), configManager, (ISmartDoublingHolder) this,
                 this::getActiveSides, this::findAdapter, isBlocking(),
-                ((IAdvancedBlocking) this).eap$getAdvancedBlocking(), patternInputs, base, requested, retainLayouts);
+                ((IAdvancedBlocking) this).eap$getAdvancedBlocking(), patternInputs, base, requested, retainLayouts,
+                eap$inputAdapter(base, false));
     }
 
     @WrapOperation(method = "pushPattern", at = @At(value = "INVOKE",
@@ -89,7 +90,8 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
     private boolean eap$planBatch(PatternProviderLogic owner, PatternProviderTarget adapter, KeyCounter[] held,
             Operation<Boolean> original, IPatternDetails pattern, KeyCounter[] inputs,
             @Local(ordinal = 0) Direction side, @Share("eapBatch") LocalRef<Dispatch> planned) {
-        var dispatch = ProviderBatchTargets.prepare(host.getBlockEntity(), configManager, side, pattern, held, adapter);
+        var dispatch = ProviderBatchTargets.prepare(host.getBlockEntity(), configManager, side, pattern, held, adapter,
+                eap$inputAdapter(pattern, true));
         planned.set(dispatch);
         return dispatch == null ? original.call(owner, adapter, held) : dispatch != Dispatch.REJECTED;
     }
@@ -104,7 +106,7 @@ public abstract class PatternProviderBatchDispatchMixin implements IMachineBatch
         } else {
             dispatch.commit(this::addToSendList);
             if (!this.sendList.isEmpty()) {
-                this.eap$pendingBatch = PendingMachineBatch.of(pattern);
+                this.eap$pendingBatch = dispatch.pendingBatch(pattern);
                 this.saveChanges();
             }
         }

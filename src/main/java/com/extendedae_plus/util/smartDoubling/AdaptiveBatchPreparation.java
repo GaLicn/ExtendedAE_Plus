@@ -71,7 +71,7 @@ public final class AdaptiveBatchPreparation {
         return new PreparedBatch(scaledPattern, scaledInputs, scaledOutputs, scaledContainerItems, multiplier);
     }
 
-    static long representableLimit(IPatternDetails pattern, long remainingCrafts) {
+    public static long representableLimit(IPatternDetails pattern, long remainingCrafts) {
         int configuredLimit = ModConfig.INSTANCE.smartScalingMaxMultiplier;
         return representableLimit(pattern, remainingCrafts, configuredLimit);
     }

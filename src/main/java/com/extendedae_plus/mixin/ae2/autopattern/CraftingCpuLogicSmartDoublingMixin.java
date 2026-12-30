@@ -43,6 +43,11 @@ import java.util.Iterator;
 /** 按当前供应器的实际容量派发完整配方，并按实发份数更新 CPU 进度。 */
 @Mixin(value = CraftingCpuLogic.class, remap = false)
 public abstract class CraftingCpuLogicSmartDoublingMixin {
+    // 多目标选择器会跳过已由其他 Mixin 覆盖的方法；描述符限定为 AE2 的派发签名。
+    @Unique private static final String ORIGINAL_EXECUTE_CRAFTING =
+            "executeCrafting*(ILappeng/me/service/CraftingService;Lappeng/api/networking/energy/IEnergyService;"
+                    + "Lnet/minecraft/world/level/Level;)I";
+
     @Shadow @Nullable private ExecutingCraftingJob job;
     @Shadow @Final private CraftingCPUCluster cluster;
     @Unique private final AdaptiveBatchLimitTracker eap$rounds = new AdaptiveBatchLimitTracker();
@@ -51,20 +56,20 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
     @Unique private int eap$remainingDispatches;
     @Unique private long eap$acceptedCopies;
 
-    @Inject(method = "executeCrafting", at = @At("HEAD"))
+    @Inject(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At("HEAD"))
     private void eap$beginDispatch(int maxPatterns, CraftingService service, IEnergyService energy, Level level,
             CallbackInfoReturnable<Integer> cir) {
         this.eap$remainingDispatches = maxPatterns;
     }
 
     // 当前任务完成时 CPU 直接进入下一项，外层迭代也须检查本轮剩余额度。
-    @ModifyExpressionValue(method = "executeCrafting", at = @At(value = "INVOKE",
+    @ModifyExpressionValue(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "INVOKE",
             target = "Ljava/util/Iterator;hasNext()Z", ordinal = 0))
     private boolean eap$hasDispatchCapacity(boolean hasNext) {
         return hasNext && this.eap$remainingDispatches > 0;
     }
 
-    @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",
+    @WrapOperation(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "INVOKE",
             target = "Lappeng/crafting/execution/CraftingCpuHelper;extractPatternInputs(Lappeng/api/crafting/IPatternDetails;Lappeng/crafting/inv/ICraftingInventory;Lnet/minecraft/world/level/Level;Lappeng/api/stacks/KeyCounter;Lappeng/api/stacks/KeyCounter;)[Lappeng/api/stacks/KeyCounter;"))
     private KeyCounter[] eap$takeOneCraft(IPatternDetails pattern, ICraftingInventory inventory, Level level,
             KeyCounter outputs, KeyCounter containers, Operation<KeyCounter[]> original) {
@@ -95,7 +100,7 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
         return one;
     }
 
-    @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE", ordinal = 1,
+    @WrapOperation(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "INVOKE", ordinal = 1,
             target = "Lappeng/crafting/execution/CraftingCpuHelper;extractPatternInputs(Lappeng/api/crafting/IPatternDetails;Lappeng/crafting/inv/ICraftingInventory;Lnet/minecraft/world/level/Level;Lappeng/api/stacks/KeyCounter;Lappeng/api/stacks/KeyCounter;)[Lappeng/api/stacks/KeyCounter;"))
     private KeyCounter[] eap$takeForNextProvider(IPatternDetails pattern, ICraftingInventory inventory, Level level,
             KeyCounter outputs, KeyCounter containers, Operation<KeyCounter[]> original,
@@ -104,7 +109,7 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
         return original.call(pattern, inventory, level, outputs, containers);
     }
 
-    @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",
+    @WrapOperation(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "INVOKE",
             target = "Lappeng/api/networking/crafting/ICraftingProvider;isBusy()Z"))
     private boolean eap$checkMachine(ICraftingProvider provider, Operation<Boolean> original,
             int maxPatterns, CraftingService service, IEnergyService energy, Level level) {
@@ -114,7 +119,7 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
                 && !this.eap$batch.select(provider, service, energy, this.eap$rounds));
     }
 
-    @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE", ordinal = 0,
+    @WrapOperation(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "INVOKE", ordinal = 0,
             target = "Lappeng/api/networking/energy/IEnergyService;extractAEPower(DLappeng/api/config/Actionable;Lappeng/api/config/PowerMultiplier;)D"))
     private double eap$simulateBatchPower(IEnergyService energy, double perCraft, Actionable action,
             PowerMultiplier multiplier, Operation<Double> original, @Local LocalDoubleRef patternPower) {
@@ -129,7 +134,7 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
         return charge == requested ? supplied : original.call(energy, charge, action, multiplier);
     }
 
-    @WrapOperation(method = "executeCrafting", at = @At(value = "INVOKE",
+    @WrapOperation(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "INVOKE",
             target = "Lappeng/api/networking/crafting/ICraftingProvider;pushPattern(Lappeng/api/crafting/IPatternDetails;[Lappeng/api/stacks/KeyCounter;)Z"))
     private boolean eap$pushBatch(ICraftingProvider provider, IPatternDetails pattern, KeyCounter[] inputs,
             Operation<Boolean> original) {
@@ -156,14 +161,14 @@ public abstract class CraftingCpuLogicSmartDoublingMixin {
         return accepted;
     }
 
-    @ModifyExpressionValue(method = "executeCrafting", at = @At(value = "FIELD",
+    @ModifyExpressionValue(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At(value = "FIELD",
             target = "Lappeng/crafting/execution/ExecutingCraftingJob$TaskProgress;value:J",
             opcode = Opcodes.GETFIELD, ordinal = 1))
     private long eap$subtractAcceptedCopies(long previous) {
         return previous - (this.eap$acceptedCopies - 1);
     }
 
-    @ModifyReturnValue(method = "executeCrafting", at = @At("RETURN"))
+    @ModifyReturnValue(method = ORIGINAL_EXECUTE_CRAFTING, require = 0, expect = 0, at = @At("RETURN"))
     private int eap$finishDispatch(int pushedPatterns, int maxPatterns) {
         this.eap$batch = null;
         this.eap$toolBatch = null;

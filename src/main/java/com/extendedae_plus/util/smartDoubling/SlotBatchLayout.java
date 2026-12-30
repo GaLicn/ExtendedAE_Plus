@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -102,6 +103,23 @@ public final class SlotBatchLayout implements MachineInputStorage {
         if (!targetPresent.getAsBoolean()) return Dispatch.REJECTED;
         var placements = placements(copies);
         return placements == null ? Dispatch.REJECTED : remainder -> commit(storage, placements, targetPresent, remainder);
+    }
+
+    @Override
+    public Dispatch partialPlan(BooleanSupplier targetPresent) {
+        if (!targetPresent.getAsBoolean() || materials.isEmpty()) return Dispatch.REJECTED;
+        var snapshot = new Snapshot(storage, materials, 1, true);
+        var placements = snapshot.partialPlacements();
+        var unallocated = new LinkedHashMap<AEKey, Long>(materials);
+        for (var placement : placements) {
+            unallocated.computeIfPresent(placement.key, (key, amount) -> amount - placement.amount);
+        }
+        unallocated.values().removeIf(amount -> amount <= 0);
+        return placements.isEmpty() ? Dispatch.REJECTED
+                : remainder -> {
+                    commit(storage, placements, targetPresent, remainder);
+                    unallocated.forEach(remainder::accept);
+                };
     }
 
     @Nullable List<Placement> placements(long copies) {
@@ -298,6 +316,18 @@ public final class SlotBatchLayout implements MachineInputStorage {
                 return true;
             }
             return allocateShared(remaining, output);
+        }
+
+        List<Placement> partialPlacements() {
+            var remaining = new long[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                remaining[i] = units[i];
+            }
+            var output = new ArrayList<Placement>();
+            for (var slot : slots) {
+                assignFirst(slot, remaining, output);
+            }
+            return output;
         }
 
         private boolean allocateShared(long[] remaining, @Nullable List<Placement> output) {

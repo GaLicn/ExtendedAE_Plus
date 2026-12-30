@@ -2,6 +2,8 @@ package com.extendedae_plus.api.smartDoubling;
 
 import appeng.api.crafting.IPatternDetails;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Capacity;
+import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.InputAdapter;
+import org.jetbrains.annotations.Nullable;
 
 public interface IMachineBatchProvider {
     /** 仅在供应器能够确定当前推送会被拒绝时返回 false。 */
@@ -16,5 +18,10 @@ public interface IMachineBatchProvider {
 
     default Capacity eap$quoteBatch(IPatternDetails base, long requested) {
         return Capacity.withoutLayout(eap$currentBatchCapacity(base, requested));
+    }
+
+    /** 可选的输入计划适配器。容量查询与实际派发均使用相同的输入语义。 */
+    default @Nullable InputAdapter eap$inputAdapter(IPatternDetails pattern, boolean dispatching) {
+        return null;
     }
 }

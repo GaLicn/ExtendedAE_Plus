@@ -106,6 +106,10 @@ final class BatchDispatchTestNetwork {
         return target;
     }
 
+    PatternProviderBlockEntity providerBlockEntity() {
+        return provider;
+    }
+
     static Block machine(String mod, String id) {
         var key = new ResourceLocation(mod, id);
         return BuiltInRegistries.BLOCK.getOptional(key)

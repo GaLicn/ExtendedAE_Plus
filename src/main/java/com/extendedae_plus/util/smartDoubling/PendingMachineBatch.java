@@ -39,6 +39,10 @@ public final class PendingMachineBatch {
         return inputs == null ? null : new PendingMachineBatch(inputs);
     }
 
+    static @Nullable PendingMachineBatch ofTransported(Map<AEKey, Long> inputs) {
+        return inputs.isEmpty() ? null : new PendingMachineBatch(Materials.of(inputs));
+    }
+
     public boolean retry(BlockEntity provider, Direction side, List<GenericStack> queue,
             Supplier<PatternProviderTarget> adapter) {
         if (!(provider.getLevel() instanceof ServerLevel level)) return false;
@@ -97,12 +101,15 @@ public final class PendingMachineBatch {
         var plan = layout.plan(count, target::isCurrent);
         if (plan == Dispatch.REJECTED) return false;
 
-        Map<AEKey, Long> unsent = new HashMap<>();
-        plan.commit((key, amount) -> unsent.merge(key, amount, Long::sum));
+        Map<AEKey, Long> requestedAmounts = new LinkedHashMap<>();
+        for (var entry : inputs.amounts().entrySet()) {
+            requestedAmounts.put(entry.getKey(), Math.multiplyExact(entry.getValue(), count));
+        }
+        var result = ProviderBatchTargets.DispatchResult.execute(plan, requestedAmounts);
         boolean changed = false;
         for (var entry : inputs.amounts().entrySet()) {
             var key = entry.getKey();
-            long inserted = entry.getValue() * count - unsent.getOrDefault(key, 0L);
+            long inserted = result.accepted(key);
             if (inserted > 0) {
                 pending.put(key, pending.get(key) - inserted);
                 changed = true;
