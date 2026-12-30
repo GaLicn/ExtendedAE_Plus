@@ -49,7 +49,7 @@ public final class MatrixUploadUtil {
      *
      * @param player 服务器玩家
      * @param menu   PatternEncodingTermMenu
-     * @return 是否成功插入矩阵
+     * @return 矩阵是否已接收样板或已有等价样板
      */
     public static boolean uploadFromEncodingMenuToMatrix(ServerPlayer player, PatternEncodingTermMenu menu) {
         if (player == null || menu == null) {
@@ -80,13 +80,9 @@ public final class MatrixUploadUtil {
 
         // 在尝试上传之前，检查装配矩阵是否已经存在相同样板（物品与NBT完全一致）
         if (matrixContainsPattern(grid, stack)) {
-            // 直接提醒并跳过上传，并将同等数量的空白样板放回空白样板槽，否则退回玩家背包
-            if (player != null) {
-                player.sendSystemMessage(Component.translatable("extendedae_plus.message.matrix.duplicate"));
-            }
-            // 回收逻辑与供应器重复命中共用，避免两处漂移
+            player.sendSystemMessage(Component.translatable("extendedae_plus.message.matrix.duplicate"));
             ProviderUploadUtil.recycleEncodedPatternAsBlanks(player, menu, stack);
-            return false;
+            return true;
         }
 
         // 收集所有可用的装配矩阵（图样模块）内部库存并逐一尝试（遵循其过滤规则）
@@ -111,6 +107,7 @@ public final class MatrixUploadUtil {
                             target.patternInventory(),
                             ProviderUploadUtil.findLastChangedSlot(target.patternInventory(), before, target.patternInventory().size())
                     );
+                    player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_matrix.success"));
                     return true;
                 }
             }
@@ -131,6 +128,7 @@ public final class MatrixUploadUtil {
                         encodedSlot.set(ItemStack.EMPTY);
                     }
                     ProviderUploadUtil.clearLastUploadRecord(player);
+                    player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_matrix.success"));
                     return true;
                 }
             }

@@ -844,30 +844,16 @@ public final class ProviderUploadUtil {
     }
 
     /**
-     * 把编码槽内的样板回收为等量空白样板并清空编码槽。
-     *
-     * <p>优先放回空白样板槽，放不下则退回玩家背包——与矩阵侧重复命中的处理保持一致。</p>
+     * 将编码槽内的重复样板回收为等量空白样板。
      */
     public static void recycleEncodedPatternAsBlanks(ServerPlayer player, Object menu, ItemStack pattern) {
         int count = pattern == null ? 0 : pattern.getCount();
-        if (count > 0) {
-            ItemStack blanks = AEItems.BLANK_PATTERN.stack(count);
-            boolean placed = false;
-            if (menu instanceof PatternEncodingTermMenu encMenu) {
-                var blankSlot = ((PatternEncodingTermMenuAccessor) (Object) encMenu).eap$getBlankPatternSlot();
-                if (blankSlot != null && blankSlot.mayPlace(blanks)) {
-                    ItemStack remain = blankSlot.safeInsert(blanks);
-                    if (!remain.isEmpty() && player != null) {
-                        player.getInventory().placeItemBackInInventory(remain, false);
-                    }
-                    placed = true;
-                }
-            }
-            if (!placed && player != null) {
-                player.getInventory().placeItemBackInInventory(blanks, false);
-            }
+        var encodedSlot = getEncodedPatternSlot(menu);
+        if (count > 0 && encodedSlot != null) {
+            var blankSlot = menu instanceof PatternEncodingTermMenu encMenu
+                    ? ((PatternEncodingTermMenuAccessor) (Object) encMenu).eap$getBlankPatternSlot() : null;
+            PatternUploadRefund.settle(player, encodedSlot, blankSlot, pattern, AEItems.BLANK_PATTERN.stack(count));
         }
-        setEncodedPatternSlot(menu, ItemStack.EMPTY);
     }
 
     // ------------------------------------------------------------------
@@ -916,15 +902,10 @@ public final class ProviderUploadUtil {
                 notifyEcoUncertain(player);
                 return false;
             }
-            if (MatrixUploadUtil.uploadFromEncodingMenuToMatrix(player, menu)) {
-                notifyMatrixUpload(player);
-                return true;
-            }
-            return false;
+            return MatrixUploadUtil.uploadFromEncodingMenuToMatrix(player, menu);
         }
 
         if (MatrixUploadUtil.uploadFromEncodingMenuToMatrix(player, menu)) {
-            notifyMatrixUpload(player);
             return true;
         }
         if (ecoEnabled) {
@@ -938,15 +919,6 @@ public final class ProviderUploadUtil {
             }
         }
         return false;
-    }
-
-    /**
-     * 发送装配矩阵上传成功提示。
-     */
-    private static void notifyMatrixUpload(ServerPlayer player) {
-        if (player != null) {
-            player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_matrix.success"));
-        }
     }
 
     /**

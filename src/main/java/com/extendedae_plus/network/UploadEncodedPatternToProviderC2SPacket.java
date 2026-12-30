@@ -1,7 +1,9 @@
 package com.extendedae_plus.network;
 
+import appeng.menu.me.items.PatternEncodingTermMenu;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
+import com.extendedae_plus.compat.NeoECOAECompat;
 import com.extendedae_plus.util.uploadPattern.CtrlQPendingUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil.UploadOutcome;
@@ -61,6 +63,11 @@ public class UploadEncodedPatternToProviderC2SPacket implements CustomPacketPayl
                 return;
             }
 
+            if (player.containerMenu instanceof PatternEncodingTermMenu encodingMenu
+                    && NeoECOAECompat.isUploadPending(encodingMenu)) {
+                player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_eco.uncertain"));
+                return;
+            }
             IPatternUploadMenu menu = player.containerMenu instanceof IPatternUploadMenu m ? m : null;
             UploadOutcome outcome = UploadOutcome.FAILED;
             if (menu != null) {

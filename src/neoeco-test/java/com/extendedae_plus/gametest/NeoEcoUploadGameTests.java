@@ -26,8 +26,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
@@ -40,6 +40,9 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -48,6 +51,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @GameTestHolder("extendedae_plus")
 @PrefixGameTestTemplate(false)
@@ -109,13 +113,54 @@ public final class NeoEcoUploadGameTests {
     public static void fullInventoryDropsReplacement(GameTestHelper helper) {
         var scenario = new Scenario(helper, 2, insertion(ECOPatternInsertionResult.ALREADY_PRESENT, false, ItemStack.EMPTY));
         scenario.blank.set(AEItems.BLANK_PATTERN.stack(64));
-        for (int i = 0; i < scenario.player.getInventory().getContainerSize(); i++) {
-            scenario.player.getInventory().setItem(i, new ItemStack(Items.STONE, 64));
-        }
+        scenario.fillInventory();
         helper.assertTrue(scenario.upload() == UploadOutcome.ALREADY_PRESENT, "重复样板应得到处理");
         int dropped = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(scenario.player.blockPosition()).inflate(2))
                 .stream().map(ItemEntity::getItem).filter(AEItems.BLANK_PATTERN::is).mapToInt(ItemStack::getCount).sum();
         helper.assertTrue(dropped == 2 && scenario.encoded.getItem().isEmpty(), "背包已满时应掉落全部替换物");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void cancelledTossKeepsDiskReplacementInEncodedSlot(GameTestHelper helper) {
+        var scenario = new Scenario(helper, 1, insertion(ECOPatternInsertionResult.INSERTED, true, AEItems.BLANK_PATTERN.stack()));
+        scenario.blank.set(AEItems.BLANK_PATTERN.stack(64));
+        scenario.fillInventory();
+        Consumer<ItemTossEvent> cancelToss = event -> {
+            if (event.getPlayer() == scenario.player) event.setCanceled(true);
+        };
+        NeoForge.EVENT_BUS.addListener(cancelToss);
+        try {
+            helper.assertTrue(scenario.upload() == UploadOutcome.INSERTED, "磁盘写入应保持成功状态");
+            helper.assertTrue(ItemStack.matches(scenario.encoded.getItem(), AEItems.BLANK_PATTERN.stack()),
+                    "丢弃取消后，编码槽应保留一张空白样板");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(cancelToss);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
+    public static void rejectedDropRetainsOnlyUndeliveredReplacement(GameTestHelper helper) {
+        var scenario = new Scenario(helper, 3, insertion(ECOPatternInsertionResult.ALREADY_PRESENT, false, ItemStack.EMPTY));
+        scenario.blank.set(AEItems.BLANK_PATTERN.stack(63));
+        scenario.fillInventory();
+        Consumer<EntityJoinLevelEvent> rejectDrop = event -> {
+            if (event.getEntity() instanceof ItemEntity item && AEItems.BLANK_PATTERN.is(item.getItem())
+                    && item.blockPosition().distSqr(scenario.player.blockPosition()) <= 4) {
+                event.setCanceled(true);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(rejectDrop);
+        try {
+            helper.assertTrue(scenario.upload() == UploadOutcome.UNCERTAIN, "部分退款未交付时应保留剩余样板待确认");
+            helper.assertTrue(scenario.blank.getItem().getCount() == 64
+                            && PatternDetailsHelper.isEncodedPattern(scenario.encoded.getItem())
+                            && scenario.encoded.getItem().getCount() == 2,
+                    "实体加入世界失败后，编码槽应保留未完成退款的两张样板");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(rejectDrop);
+        }
         helper.succeed();
     }
 
@@ -149,6 +194,17 @@ public final class NeoEcoUploadGameTests {
     }
 
     @GameTest(template = "machine_batch_test")
+    public static void serviceFailureLeavesOtherNetworksAvailable(GameTestHelper helper) {
+        var failed = new Scenario(helper, 1);
+        helper.assertTrue(failed.upload() == UploadOutcome.UNCERTAIN && failed.encoded.getItem().getCount() == 1,
+                "服务执行异常时应保留源样板待确认");
+        var healthy = new Scenario(helper, 1, insertion(ECOPatternInsertionResult.INSERTED, false, ItemStack.EMPTY));
+        helper.assertTrue(NeoECOAECompat.isAvailable() && healthy.upload() == UploadOutcome.INSERTED,
+                "单个网络的上传异常不应停用其他网络的上传接口");
+        helper.succeed();
+    }
+
+    @GameTest(template = "machine_batch_test")
     public static void uncertainMenuUploadBlocksRetryUntilSourceChanges(GameTestHelper helper) {
         var scenario = new Scenario(helper, 1,
                 insertion(ECOPatternInsertionResult.UNCHANGED, false, ItemStack.EMPTY),
@@ -176,17 +232,34 @@ public final class NeoEcoUploadGameTests {
         helper.assertTrue(NeoECOAECompat.tryUploadFromEncodingMenu(scenario.player, menu) == UploadOutcome.UNCERTAIN,
                 "结果不确定时应保留真实菜单中的源样板");
         helper.assertTrue(NeoECOAECompat.isUploadPending(menu) && scenario.calls == 1,
-                "结果不确定时应记录当前菜单和源栈");
+                "结果不确定时应记录编码槽和源栈");
         helper.assertTrue(NeoECOAECompat.tryUploadFromEncodingMenu(scenario.player, menu) == UploadOutcome.UNCERTAIN
                 && !ProviderUploadUtil.uploadFromEncodingMenuByPriority(scenario.player, menu, null) && scenario.calls == 1,
                 "同一源栈不得再次自动上传或回退到其他目标");
 
         var reopened = new PatternEncodingTermMenu(2, scenario.player.getInventory(), terminal);
-        helper.assertTrue(!NeoECOAECompat.isUploadPending(reopened), "重新打开终端应解除当前菜单的保护");
-        var changed = encoded.getItem().copy();
-        changed.set(DataComponents.CUSTOM_NAME, Component.literal("replacement"));
-        encoded.set(changed);
+        helper.assertTrue(NeoECOAECompat.isUploadPending(reopened)
+                && !ProviderUploadUtil.uploadFromEncodingMenuByPriority(scenario.player, reopened, null) && scenario.calls == 1,
+                "重新打开菜单后，共享编码槽中的源样板仍应处于待确认状态");
+        ItemStack pending = encoded.getItem();
+        reopened.encode();
+        helper.assertTrue(encoded.getItem() == pending && NeoECOAECompat.isUploadPending(reopened),
+                "重新编码不得覆盖待确认样板");
+        var saved = new CompoundTag();
+        var registries = helper.getLevel().registryAccess();
+        terminal.getLogic().writeToNBT(saved, registries);
+        var reloaded = new PatternEncodingTerminalPart(AEParts.PATTERN_ENCODING_TERMINAL.asItem());
+        reloaded.setPartHostInfo(Direction.SOUTH, cable, cable);
+        reloaded.getLogic().readFromNBT(saved, registries);
+        helper.assertTrue(NeoECOAECompat.isUploadPending(reloaded.getLogic().getEncodedPatternInv()),
+                "重新加载终端应恢复待确认状态");
+
+        encoded.set(encoded.getItem().copy());
         helper.assertTrue(!NeoECOAECompat.isUploadPending(menu), "更换源栈后应解除保护");
+        terminal.getLogic().writeToNBT(saved, registries);
+        reloaded.getLogic().readFromNBT(saved, registries);
+        helper.assertTrue(!NeoECOAECompat.isUploadPending(reloaded.getLogic().getEncodedPatternInv()),
+                "更换源栈后重新保存不得恢复旧的待确认状态");
         helper.assertTrue(NeoECOAECompat.tryUploadFromEncodingMenu(scenario.player, menu) == UploadOutcome.NO_TARGET
                 && scenario.calls == 2, "更换源栈后应允许再次尝试上传");
         helper.succeed();
@@ -255,6 +328,13 @@ public final class NeoEcoUploadGameTests {
 
         private UploadOutcome upload() {
             return NeoECOAECompat.upload(player, encoded, blank, grid);
+        }
+
+        private void fillInventory() {
+            var inventory = this.player.getInventory();
+            for (int i = 0; i < inventory.getContainerSize(); i++) {
+                inventory.setItem(i, new ItemStack(Items.STONE, 64));
+            }
         }
     }
 }

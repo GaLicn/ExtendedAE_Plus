@@ -2,12 +2,16 @@ package com.extendedae_plus.compat;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.stacks.AEItemKey;
+import appeng.core.definitions.AEItems;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.me.items.PatternEncodingTermMenu;
+import appeng.parts.encoding.PatternEncodingLogic;
+import appeng.util.inv.AppEngInternalInventory;
 import cn.dancingsnow.neoecoae.api.ECOPatternInsertion;
 import cn.dancingsnow.neoecoae.api.ECOPatternInsertionResult;
 import cn.dancingsnow.neoecoae.api.ECOPreparedPattern;
@@ -15,13 +19,16 @@ import cn.dancingsnow.neoecoae.api.IECOPatternStorageService;
 import cn.dancingsnow.neoecoae.api.me.diagnostics.ECOCraftingPlanDiagnostics;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
 import com.extendedae_plus.util.ModCheckUtils;
+import com.extendedae_plus.util.uploadPattern.PatternUploadRefund;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.loading.LoadingModList;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import static com.extendedae_plus.util.ExtendedAELogger.LOGGER;
@@ -30,7 +37,7 @@ import static com.extendedae_plus.util.ExtendedAELogger.LOGGER;
  * NeoECOAE 样板上传兼容层。
  *
  * <p>NeoECOAE 属于可选模组，ECO 专有调用分别收敛在内部桥接类
- * {@code NeoECOBridge} 与 {@code PlanDiagnostics} 中，仅在对应集成启用时解析相关类型，
+ * 上传桥接类与 {@code PlanDiagnostics} 中，仅在对应集成启用时解析相关类型，
  * 从而避免模组缺失时出现类加载失败。</p>
  */
 public final class NeoECOAECompat {
@@ -56,15 +63,18 @@ public final class NeoECOAECompat {
     private record UploadReport(UploadOutcome outcome, boolean consumed, ItemStack replacement) {
     }
 
+    private record PendingUpload(ItemStack source, ItemStack snapshot) {
+    }
+
     private static volatile boolean uploadDisabled;
     private static volatile boolean diagnosticsDisabled;
-    private static final Map<PatternEncodingTermMenu, ItemStack> PENDING_UPLOADS = new WeakHashMap<>();
+    private static final Map<InternalInventory, PendingUpload> PENDING_UPLOADS = new WeakHashMap<>();
 
     private NeoECOAECompat() {
     }
 
     /**
-     * 返回 NeoECOAE 是否已加载且具备可上报源样板处理方式的上传接口。
+     * 返回 NeoECOAE 是否已加载且具备受支持的样板上传接口。
      *
      * <p>判定交给 {@link ModCheckUtils}，避免在类初始化阶段缓存结果而受模组列表
      * 尚未就绪的影响。接口不可用时只停用 ECO 上传，不影响模组的其他功能。</p>
@@ -74,7 +84,7 @@ public final class NeoECOAECompat {
             return false;
         }
         try {
-            return NeoECOBridge.isSupported();
+            return LegacyNeoECOBridge.SUPPORTED || NeoECOBridge.isSupported();
         } catch (LinkageError failure) {
             disableUpload(failure);
             return false;
@@ -82,21 +92,36 @@ public final class NeoECOAECompat {
     }
 
     /**
-     * 阻止未确认结果的源样板再次进入自动上传流程。
+     * 检查编码槽是否仍保留上传结果待确认的源样板。
      *
-     * <p>上传异常可能导致接口停用，但对应样板仍处于结果不确定状态；
-     * 此查询不依赖 NeoECOAE 类型或接口可用性。</p>
+     * <p>同一终端的所有菜单共用编码槽库存，结果未确认时保护其中的原样板。
+     * 此查询无需访问 NeoECOAE 接口。</p>
      */
     public static boolean isUploadPending(PatternEncodingTermMenu menu) {
+        var slot = ((PatternEncodingTermMenuAccessor) (Object) menu).eap$getEncodedPatternSlot();
+        return slot != null && isUploadPending(slot.getInventory());
+    }
+
+    public static boolean isUploadPending(InternalInventory inventory) {
         synchronized (PENDING_UPLOADS) {
-            ItemStack pending = PENDING_UPLOADS.get(menu);
+            var pending = PENDING_UPLOADS.get(inventory);
             if (pending == null) return false;
-            var slot = ((PatternEncodingTermMenuAccessor) (Object) menu).eap$getEncodedPatternSlot();
-            ItemStack current = slot == null ? ItemStack.EMPTY : slot.getItem();
-            if (!current.isEmpty() && current.getCount() == pending.getCount()
-                    && ItemStack.isSameItemSameComponents(current, pending)) return true;
-            PENDING_UPLOADS.remove(menu);
+            ItemStack current = inventory.getStackInSlot(0);
+            if (current == pending.source() && current.getCount() == pending.snapshot().getCount()
+                    && ItemStack.isSameItemSameComponents(current, pending.snapshot())) return true;
+            PENDING_UPLOADS.remove(inventory);
             return false;
+        }
+    }
+
+    public static void restorePendingUpload(InternalInventory inventory, boolean pending) {
+        var source = inventory.getStackInSlot(0);
+        synchronized (PENDING_UPLOADS) {
+            if (pending && PatternDetailsHelper.isEncodedPattern(source)) {
+                PENDING_UPLOADS.put(inventory, new PendingUpload(source, source.copy()));
+            } else {
+                PENDING_UPLOADS.remove(inventory);
+            }
         }
     }
 
@@ -151,9 +176,11 @@ public final class NeoECOAECompat {
         }
         var blankSlot = ((PatternEncodingTermMenuAccessor) (Object) menu).eap$getBlankPatternSlot();
         UploadOutcome outcome = upload(player, encodedSlot, blankSlot, grid);
-        if (outcome == UploadOutcome.UNCERTAIN && !encodedSlot.getItem().isEmpty()) {
-            synchronized (PENDING_UPLOADS) {
-                PENDING_UPLOADS.put(menu, encodedSlot.getItem().copy());
+        if (outcome == UploadOutcome.UNCERTAIN) {
+            var inventory = encodedSlot.getInventory();
+            restorePendingUpload(inventory, true);
+            if (inventory instanceof AppEngInternalInventory internal && internal.getHost() instanceof PatternEncodingLogic logic) {
+                logic.saveChanges();
             }
         }
         return outcome;
@@ -173,53 +200,88 @@ public final class NeoECOAECompat {
         while (!encodedSlot.getItem().isEmpty()) {
             ItemStack remaining = encodedSlot.getItem().copy();
             ItemStack single = remaining.copyWithCount(1);
+            UploadReport report;
             try {
-                UploadReport report = NeoECOBridge.insert(grid, single, remaining, details);
-                if (report.outcome() == UploadOutcome.INSERTED) {
-                    if (report.consumed() && !returnReplacement(player, blankSlot, report.replacement(), 1)) {
-                        LOGGER.warn("NeoECOAE 已吸收样板但提供的替换物数量不正确，保留编码槽内容");
-                        return UploadOutcome.UNCERTAIN;
-                    }
-                    remaining.shrink(1);
-                    encodedSlot.set(remaining);
-                    inserted = true;
-                } else if (report.outcome() == UploadOutcome.ALREADY_PRESENT) {
-                    if (!returnReplacement(player, blankSlot, report.replacement(), remaining.getCount())) {
-                        LOGGER.warn("NeoECOAE 重复样板的替换物数量不正确，保留编码槽内容");
-                        return UploadOutcome.UNCERTAIN;
-                    }
-                    encodedSlot.set(ItemStack.EMPTY);
-                    return inserted ? UploadOutcome.INSERTED : UploadOutcome.ALREADY_PRESENT;
-                } else {
-                    return inserted && report.outcome() != UploadOutcome.UNCERTAIN
-                            ? UploadOutcome.INSERTED : report.outcome();
-                }
-            } catch (LinkageError | RuntimeException failure) {
+                report = LegacyNeoECOBridge.SUPPORTED ? LegacyNeoECOBridge.insert(grid, single, remaining)
+                        : NeoECOBridge.insert(grid, single, remaining, details);
+            } catch (LinkageError failure) {
                 disableUpload(failure);
                 return UploadOutcome.UNCERTAIN;
+            } catch (RuntimeException failure) {
+                LOGGER.warn("NeoECOAE 样板上传异常，保留当前源样板待确认", failure);
+                return UploadOutcome.UNCERTAIN;
             }
+
+            UploadOutcome outcome = report.outcome();
+            if (!isAccepted(outcome)) {
+                return inserted && outcome != UploadOutcome.UNCERTAIN ? UploadOutcome.INSERTED : outcome;
+            }
+            boolean duplicate = outcome == UploadOutcome.ALREADY_PRESENT;
+            int accepted = duplicate ? remaining.getCount() : 1;
+            if (duplicate || report.consumed()) {
+                ItemStack replacement = report.replacement();
+                if (replacement == null || replacement.isEmpty() || replacement.getCount() != accepted) {
+                    LOGGER.warn("NeoECOAE 提供的替换物数量不正确，保留编码槽内容");
+                    return UploadOutcome.UNCERTAIN;
+                }
+                try {
+                    if (!PatternUploadRefund.settle(player, encodedSlot, blankSlot, remaining, replacement)) {
+                        return UploadOutcome.UNCERTAIN;
+                    }
+                } catch (RuntimeException failure) {
+                    LOGGER.warn("NeoECOAE 样板退款结算异常，保留当前源样板待确认", failure);
+                    return UploadOutcome.UNCERTAIN;
+                }
+                if (accepted == remaining.getCount()) return inserted ? UploadOutcome.INSERTED : outcome;
+            } else {
+                remaining.shrink(accepted);
+                encodedSlot.set(remaining);
+            }
+            inserted = true;
         }
         return UploadOutcome.INSERTED;
-    }
-
-    private static boolean returnReplacement(ServerPlayer player, Slot blankSlot, ItemStack replacement, int expectedCount) {
-        if (replacement == null || replacement.isEmpty() || replacement.getCount() != expectedCount) {
-            return false;
-        }
-        ItemStack remaining = replacement.copy();
-        if (blankSlot != null && blankSlot.mayPlace(remaining)) {
-            remaining = blankSlot.safeInsert(remaining);
-        }
-        if (!remaining.isEmpty()) {
-            player.getInventory().placeItemBackInInventory(remaining, false);
-        }
-        return true;
     }
 
     private static void disableUpload(Throwable failure) {
         if (!uploadDisabled) {
             uploadDisabled = true;
-            LOGGER.warn("NeoECOAE 上传接口不可用或执行失败，已停用自动上传", failure);
+            LOGGER.warn("NeoECOAE 上传接口链接失败，已停用自动上传", failure);
+        }
+    }
+
+    private static UploadOutcome insertionOutcome(String result) {
+        return switch (result) {
+            case "INSERTED" -> UploadOutcome.INSERTED;
+            case "ALREADY_PRESENT" -> UploadOutcome.ALREADY_PRESENT;
+            case "NO_SPACE" -> UploadOutcome.NO_SPACE;
+            case "INCOMPATIBLE" -> UploadOutcome.INCOMPATIBLE;
+            case "NO_TARGET" -> UploadOutcome.NO_TARGET;
+            default -> UploadOutcome.UNCERTAIN;
+        };
+    }
+
+    private static final class LegacyNeoECOBridge {
+        private static final Set<String> SLOT_ONLY_VERSIONS = Set.of("21.2.0-beta1", "21.2.0-beta4");
+        private static final boolean SUPPORTED = isSupported();
+
+        private static boolean isSupported() {
+            var modList = LoadingModList.get();
+            return modList != null && modList.getMods().stream()
+                    .anyMatch(mod -> ModCheckUtils.MODID_ECO.equals(mod.getModId())
+                            && SLOT_ONLY_VERSIONS.contains(mod.getVersion().toString()));
+        }
+
+        static UploadReport insert(IGrid grid, ItemStack pattern, ItemStack remaining) {
+            var service = grid.getService(IECOPatternStorageService.class);
+            if (service == null) {
+                return new UploadReport(UploadOutcome.NO_TARGET, false, ItemStack.EMPTY);
+            }
+            // 已核实的旧版只通过总线槽位接收样板，插入成功时发生实物转移。
+            var result = service.getPatternStorage().insertPatternWithResult(pattern);
+            var outcome = insertionOutcome(result.name());
+            var replacement = outcome == UploadOutcome.ALREADY_PRESENT
+                    ? AEItems.BLANK_PATTERN.stack(remaining.getCount()) : ItemStack.EMPTY;
+            return new UploadReport(outcome, false, replacement);
         }
     }
 
@@ -294,15 +356,12 @@ public final class NeoECOAECompat {
 
             var prepared = new ECOPreparedPattern(pattern, details, AEItemKey.of(pattern));
             var insertion = service.insertPreparedPatternReporting(prepared);
-            return switch (insertion.result().name()) {
-                case "INSERTED" -> new UploadReport(UploadOutcome.INSERTED, insertion.consumedSource(),
+            var outcome = insertionOutcome(insertion.result().name());
+            return switch (outcome) {
+                case INSERTED -> new UploadReport(outcome, insertion.consumedSource(),
                         insertion.blankReplacement());
-                case "ALREADY_PRESENT" -> new UploadReport(UploadOutcome.ALREADY_PRESENT, true,
-                        service.blankPatternReplacementFor(remaining));
-                case "NO_SPACE" -> new UploadReport(UploadOutcome.NO_SPACE, false, ItemStack.EMPTY);
-                case "INCOMPATIBLE" -> new UploadReport(UploadOutcome.INCOMPATIBLE, false, ItemStack.EMPTY);
-                case "NO_TARGET" -> new UploadReport(UploadOutcome.NO_TARGET, false, ItemStack.EMPTY);
-                default -> new UploadReport(UploadOutcome.UNCERTAIN, false, ItemStack.EMPTY);
+                case ALREADY_PRESENT -> new UploadReport(outcome, true, service.blankPatternReplacementFor(remaining));
+                default -> new UploadReport(outcome, false, ItemStack.EMPTY);
             };
         }
     }

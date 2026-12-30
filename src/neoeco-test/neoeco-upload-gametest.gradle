@@ -6,7 +6,7 @@ def ecoTests = sourceSets.create('neoEcoUploadGameTest') {
     java.setSrcDirs(['src/neoeco-test/java'])
     java.include '**/NeoEcoPresenceGameTests.java'
     if (profile in ['api', 'disk']) java.include '**/NeoEcoUploadGameTests.java'
-    if (profile == 'disk') java.include '**/NeoEcoDiskGameTests.java'
+    if (profile in ['disk', 'old']) java.include '**/NeoEcoDiskGameTests.java'
     resources.setSrcDirs(['src/test/resources/machine-batch'])
     resources.include 'data/extendedae_plus/structure/machine_batch_test.nbt'
     compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath

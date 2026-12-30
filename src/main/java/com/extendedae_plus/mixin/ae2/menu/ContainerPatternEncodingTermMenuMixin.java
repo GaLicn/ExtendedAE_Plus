@@ -90,6 +90,16 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
         return this.encodedPatternSlot;
     }
 
+    @Inject(method = "encode", at = @At("HEAD"), remap = false, cancellable = true)
+    private void eap$protectPendingPattern(CallbackInfo ci) {
+        if (this.epp$player instanceof ServerPlayer player
+                && NeoECOAECompat.isUploadPending((PatternEncodingTermMenu) (Object) this)) {
+            this.eap$consumeEncodeRequest();
+            player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_eco.uncertain"));
+            ci.cancel();
+        }
+    }
+
     // 服务器端：在 encode() 执行完毕后自动上传编码槽内的样板。
     // 先尝试客户端判定的供应器唯一直传（命中即结束），未命中再走矩阵/ECO 优先级链；
     // 处理样板矩阵不支持，只可能走供应器直传。

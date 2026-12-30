@@ -44,8 +44,8 @@ import java.util.UUID;
 @PrefixGameTestTemplate(false)
 public final class NeoEcoDiskGameTests {
     @GameTest(template = "machine_batch_test", timeoutTicks = 600)
-    public static void actualDiskAbsorbsPatternAndReturnsBlank(GameTestHelper helper) {
-        var scenario = new Scenario(helper);
+    public static void actualStorageAcceptsPatternAndRefundsDuplicate(GameTestHelper helper) {
+        var scenario = new Scenario(helper, "disk".equals(System.getProperty("extendedaeplus.test.ecoProfile")));
         helper.startSequence().thenWaitUntil(scenario::awaitNetwork)
                 .thenExecute(scenario::uploadAndCheck)
                 .thenExecute(scenario::duplicateAndCheck)
@@ -54,7 +54,9 @@ public final class NeoEcoDiskGameTests {
 
     private static final class Scenario {
         private final GameTestHelper helper;
+        private final boolean withDisk;
         private final ECOCraftingPatternBusBlockEntity bus;
+        private final ECOCraftingPatternBusBlockEntity otherBus;
         private final DriveBlockEntity drive;
         private final ServerPlayer player;
         private final PatternEncodingTermMenu menu;
@@ -63,8 +65,9 @@ public final class NeoEcoDiskGameTests {
         private final Slot blank;
         private final ItemStack pattern;
 
-        private Scenario(GameTestHelper helper) {
+        private Scenario(GameTestHelper helper, boolean withDisk) {
             this.helper = helper;
+            this.withDisk = withDisk;
             var controller = new BlockPos(5, 2, 5);
             var casing = block("neoecoae:crafting_casing");
             for (var pos : BlockPos.betweenClosed(controller.offset(-1, -1, 0), controller.offset(3, 1, 1))) {
@@ -81,9 +84,12 @@ public final class NeoEcoDiskGameTests {
             }
             var busPos = controller.offset(2, 1, 1);
             this.bus = (ECOCraftingPatternBusBlockEntity) helper.getBlockEntity(busPos);
-            var disk = BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse("ae2_pattern_disk:pattern_disk_1k"))
-                    .orElseThrow();
-            this.bus.getPatternSlotInventory().setItemDirect(0, new ItemStack(disk));
+            this.otherBus = (ECOCraftingPatternBusBlockEntity) helper.getBlockEntity(busPos.below(2));
+            if (withDisk) {
+                var disk = BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse("ae2_pattern_disk:pattern_disk_1k"))
+                        .orElseThrow();
+                this.bus.getPatternSlotInventory().setItemDirect(0, new ItemStack(disk));
+            }
             var drivePos = busPos.south();
             helper.setBlock(drivePos, AEBlocks.DRIVE.block());
             BlockOrientation.get(Direction.EAST).setOn(helper.getLevel(), helper.absolutePos(drivePos));
@@ -131,25 +137,38 @@ public final class NeoEcoDiskGameTests {
                             + ", busReady=" + this.bus.getMainNode().isReady()
                             + ", busActive=" + this.bus.getMainNode().isActive()
                             + ", sameGrid=" + (grid != null && this.bus.getMainNode().getGrid() == grid));
-            this.helper.assertTrue(this.bus.hasPatternDisks(), "ECO 总线未识别样板磁盘");
-            this.helper.assertTrue(this.bus.canAcceptIntoAuxiliary(this.pattern), "样板磁盘未接受测试样板");
+            if (this.withDisk) {
+                this.helper.assertTrue(this.bus.hasPatternDisks(), "ECO 总线未识别样板磁盘");
+                this.helper.assertTrue(this.bus.canAcceptIntoAuxiliary(this.pattern), "样板磁盘未接受测试样板");
+            }
         }
 
         private void uploadAndCheck() {
             var outcome = NeoECOAECompat.tryUploadFromEncodingMenu(this.player, this.menu);
-            this.helper.assertTrue(outcome == UploadOutcome.INSERTED, "真实磁盘未接受样板");
-            this.helper.assertTrue(this.bus.getAuxiliaryEncodedPatterns().stream()
-                    .anyMatch(stored -> ItemStack.isSameItemSameComponents(stored, this.pattern)), "磁盘内未保存样板");
-            this.helper.assertTrue(this.encoded.getItem().isEmpty() && this.blank.getItem().getCount() == 1,
-                    "磁盘吸收后应清空编码槽并返还一张空白样板");
+            this.helper.assertTrue(outcome == UploadOutcome.INSERTED, "ECO 存储未接受样板");
+            if (this.withDisk) {
+                this.helper.assertTrue(this.bus.getAuxiliaryEncodedPatterns().stream()
+                        .anyMatch(stored -> ItemStack.isSameItemSameComponents(stored, this.pattern)), "磁盘内未保存样板");
+            } else {
+                this.helper.assertTrue(containsPattern(this.bus) || containsPattern(this.otherBus), "旧版总线未保存实物样板");
+            }
+            this.helper.assertTrue(this.encoded.getItem().isEmpty() && this.blank.getItem().getCount() == (this.withDisk ? 1 : 0),
+                    "磁盘吸收应返还一张空白样板，实物转移应仅清空编码槽");
         }
 
         private void duplicateAndCheck() {
             this.encoded.set(this.pattern.copy());
             var outcome = NeoECOAECompat.tryUploadFromEncodingMenu(this.player, this.menu);
             this.helper.assertTrue(outcome == UploadOutcome.ALREADY_PRESENT, "重复上传应命中 ECO 去重");
-            this.helper.assertTrue(this.encoded.getItem().isEmpty() && this.blank.getItem().getCount() == 2,
+            this.helper.assertTrue(this.encoded.getItem().isEmpty() && this.blank.getItem().getCount() == (this.withDisk ? 2 : 1),
                     "重复样板应返还空白样板");
+        }
+
+        private boolean containsPattern(ECOCraftingPatternBusBlockEntity storage) {
+            for (ItemStack stored : storage.getTerminalPatternInventory()) {
+                if (ItemStack.matches(stored, this.pattern)) return true;
+            }
+            return false;
         }
     }
 

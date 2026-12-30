@@ -65,7 +65,7 @@ public final class NeoEcoPresenceGameTests {
 
         String profile = System.getProperty("extendedaeplus.test.ecoProfile");
         helper.assertTrue(ModCheckUtils.isECOLoading() == !"absent".equals(profile), "NeoECOAE 加载状态不符合测试配置");
-        helper.assertTrue(NeoECOAECompat.isAvailable() == ("api".equals(profile) || "disk".equals(profile)), "上报式上传接口检测结果不正确");
+        helper.assertTrue(NeoECOAECompat.isAvailable() == !"absent".equals(profile), "上传接口检测结果不正确");
         helper.assertTrue(!ProviderUploadUtil.uploadFromEncodingMenuByPriority(player, menu, null)
                         && ItemStack.isSameItemSameComponents(encoded.getItem(), pattern),
                 "没有可用目标时应保留编码样板");
