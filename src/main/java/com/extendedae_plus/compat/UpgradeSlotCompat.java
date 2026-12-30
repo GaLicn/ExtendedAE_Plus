@@ -124,6 +124,8 @@ public final class UpgradeSlotCompat {
         }
 
         var upgrades = data.getList(name, Tag.TAG_COMPOUND);
+        // 覆盖本次保存涉及的越界槽数据，避免重用 NBT 时追加相同物品。
+        upgrades.removeIf(entry -> ((CompoundTag) entry).getInt("Slot") >= activeSlots);
         upgrades.addAll(overflow.copy());
         data.put(name, upgrades);
     }

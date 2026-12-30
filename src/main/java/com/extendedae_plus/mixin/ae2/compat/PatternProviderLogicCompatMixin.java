@@ -67,6 +67,8 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
     private IUpgradeInventory eap$compatUpgrades = UpgradeInventories.empty();
     @Unique
     private ListTag eap$overflowUpgrades = new ListTag();
+    @Unique
+    private ListTag eap$appfluxOverflowUpgrades = new ListTag();
 
     /** 频道卡连接统一由控制器管理。 */
     @Unique
@@ -167,6 +169,14 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
             }
             UpgradeSlotCompat.writeOverflowUpgrades(tag, "compat_upgrades",
                     this.eap$compatUpgrades.size(), this.eap$overflowUpgrades);
+            // Applied Flux 独立保存原生升级槽，缩容后仅追加其未读取的旧槽数据。
+            if (!this.eap$appfluxOverflowUpgrades.isEmpty()) {
+                var upgrades = this.eap$getAppliedFluxUpgrades();
+                if (upgrades != null) {
+                    UpgradeSlotCompat.writeOverflowUpgrades(tag, "upgrades", upgrades.size(),
+                            this.eap$appfluxOverflowUpgrades);
+                }
+            }
             this.eap$writeLegacyPatternMigration(tag, registries);
         } catch (Throwable t) {
             ExtendedAELogger.LOGGER.error("[样板供应器] 保存兼容升级失败", t);
@@ -192,6 +202,9 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
             }
             this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(
                     tag, "compat_upgrades", this.eap$compatUpgrades.size());
+            var upgrades = this.eap$getAppliedFluxUpgrades();
+            this.eap$appfluxOverflowUpgrades = upgrades == null ? new ListTag()
+                    : UpgradeSlotCompat.readOverflowUpgrades(tag, "upgrades", upgrades.size());
             // 先注册控制器，由宿主节点就绪回调恢复频道订阅。
             this.eap$getChannelCardController().onLoaded();
         } catch (Throwable t) {
@@ -207,9 +220,10 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
                     if (!s.isEmpty()) drops.add(s);
                 }
             }
-            if (!this.eap$overflowUpgrades.isEmpty()) {
-                UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops,
-                        this.host.getBlockEntity().getLevel().registryAccess());
+            if (!this.eap$overflowUpgrades.isEmpty() || !this.eap$appfluxOverflowUpgrades.isEmpty()) {
+                var registries = this.host.getBlockEntity().getLevel().registryAccess();
+                UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$overflowUpgrades, drops, registries);
+                UpgradeSlotCompat.addOverflowUpgradeDrops(this.eap$appfluxOverflowUpgrades, drops, registries);
             }
             for (var legacyPattern : this.eap$legacyPatternOverflow) {
                 if (!legacyPattern.stack().isEmpty()) {
@@ -228,6 +242,7 @@ public abstract class PatternProviderLogicCompatMixin implements CompatUpgradePr
                 this.eap$compatUpgrades.clear();
             }
             this.eap$overflowUpgrades.clear();
+            this.eap$appfluxOverflowUpgrades.clear();
             this.eap$legacyPatternOverflow.clear();
             this.eap$legacyUnlockedPatternSlots = 0;
             this.eap$getChannelCardController().onUnloaded();

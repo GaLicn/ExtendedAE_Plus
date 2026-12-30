@@ -8,6 +8,7 @@ import appeng.api.parts.IPartItem;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.IUpgradeableObject;
+import appeng.api.upgrades.UpgradeInventories;
 import appeng.api.util.AEColor;
 import appeng.block.crafting.PatternProviderBlock;
 import appeng.block.crafting.PushDirection;
@@ -28,6 +29,7 @@ import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntit
 import com.extendedae_plus.content.wireless.WirelessTransceiverBlockEntity;
 import com.extendedae_plus.init.ModBlocks;
 import com.extendedae_plus.init.ModItems;
+import com.extendedae_plus.util.ModCheckUtils;
 import com.glodblock.github.extendedae.common.EAESingletons;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -36,6 +38,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -46,6 +49,7 @@ import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogicHost;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @GameTestHolder("extendedae_plus")
@@ -154,6 +158,42 @@ public final class WirelessGameTests {
             upgrades.clear();
             checkPhysicalLink(helper, provider.getMainNode().getNode(), master.getGridNode());
         }).thenSucceed();
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void mirrorProviderPreservesPreviousUpgradeSlot(GameTestHelper helper) {
+        helper.setBlock(PROVIDER, ModBlocks.MIRROR_PATTERN_PROVIDER_BLOCK.get());
+        var provider = (PatternProviderBlockEntity) helper.getBlockEntity(PROVIDER);
+        var registries = helper.getLevel().registryAccess();
+        boolean appflux = ModCheckUtils.isAppfluxLoading();
+        var upgrades = ((CompatUpgradeProvider) provider.getLogic()).eap$getEffectiveUpgrades();
+        helper.assertTrue(upgrades.size() == (appflux ? 1 : 0), "镜像供应器应使用当前版本的槽位布局");
+        String upgradeTag = appflux ? "upgrades" : "compat_upgrades";
+        int legacySlot = upgrades.size();
+        var legacy = UpgradeInventories.forMachine(AEBlocks.PATTERN_PROVIDER, legacySlot + 1, () -> {});
+        var card = ModItems.VIRTUAL_CRAFTING_CARD.get().getDefaultInstance();
+        helper.assertTrue(legacy.insertItem(legacySlot, card, false).isEmpty(), "旧版槽位应接受测试升级卡");
+        var saved = provider.saveWithoutMetadata(registries);
+        legacy.writeToNBT(saved, upgradeTag, registries);
+        provider.loadTag(saved, registries);
+
+        var resaved = provider.saveWithoutMetadata(registries);
+        provider.getLogic().writeToNBT(resaved, registries);
+        long overflowCount = resaved.getList(upgradeTag, Tag.TAG_COMPOUND).stream()
+                .map(tag -> (CompoundTag) tag)
+                .filter(tag -> tag.getInt("Slot") == legacySlot)
+                .count();
+        helper.assertTrue(overflowCount == 1, "重复保存应只保留一份旧槽物品");
+        provider.loadTag(resaved, registries);
+        var drops = new ArrayList<ItemStack>();
+        provider.getLogic().addDrops(drops);
+        helper.assertTrue(drops.stream().filter(stack -> stack.is(card.getItem())).mapToInt(ItemStack::getCount).sum() == 1,
+                "重新加载后拆除供应器应返还一张升级卡");
+        provider.getLogic().clearContent();
+        drops.clear();
+        provider.getLogic().addDrops(drops);
+        helper.assertTrue(drops.stream().noneMatch(stack -> stack.is(card.getItem())), "清空后不得再次返还同一张升级卡");
+        helper.succeed();
     }
 
     @GameTest(template = TEMPLATE)
