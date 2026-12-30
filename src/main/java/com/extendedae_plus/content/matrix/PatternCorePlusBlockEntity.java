@@ -10,7 +10,6 @@ import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.FilteredInternalInventory;
 import appeng.util.inv.filter.AEItemFilters;
 import appeng.util.inv.filter.IAEItemFilter;
-import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCluster;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixPart;
 import com.extendedae_plus.init.ModBlockEntities;
@@ -82,13 +81,13 @@ public class PatternCorePlusBlockEntity extends TileAssemblerMatrixPattern imple
 
     @Override
     public void onChunkUnloaded() {
-        this.eap$destroySuperMatrixClusterQuietly();
+        this.eap$breakSuperMatrixCluster();
         super.onChunkUnloaded();
     }
 
     @Override
     public void setRemoved() {
-        this.eap$destroySuperMatrixClusterQuietly();
+        this.eap$breakSuperMatrixCluster();
         super.setRemoved();
     }
 
@@ -114,10 +113,11 @@ public class PatternCorePlusBlockEntity extends TileAssemblerMatrixPattern imple
 
     @Override
     public void eap$updateSuperMatrixStatus() {
-        if (ExtendedAEPlus.isServerStopping() || this.level == null || this.isRemoved()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (chunk == null) {
             return;
         }
-        var state = this.level.getBlockState(this.worldPosition);
+        var state = chunk.getBlockState(this.worldPosition);
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var formed = this.superMatrixCluster != null || this.isFormed();

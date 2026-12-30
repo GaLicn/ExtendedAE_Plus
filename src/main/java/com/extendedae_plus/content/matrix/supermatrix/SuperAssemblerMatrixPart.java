@@ -1,8 +1,12 @@
 package com.extendedae_plus.content.matrix.supermatrix;
 
+import com.extendedae_plus.ExtendedAEPlus;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 
 public interface SuperAssemblerMatrixPart {
@@ -22,6 +26,14 @@ public interface SuperAssemblerMatrixPart {
 
     void eap$updateSuperMatrixStatus();
 
+    default @Nullable LevelChunk eap$getLoadedSuperMatrixChunk() {
+        if (ExtendedAEPlus.isServerStopping() || !(this.eap$getSuperMatrixLevel() instanceof ServerLevel level)
+                || this instanceof BlockEntity blockEntity && blockEntity.isRemoved()) {
+            return null;
+        }
+        return SuperAssemblerMatrixCalculator.getLoadedChunk(level, this.eap$getSuperMatrixPos());
+    }
+
     default void eap$breakSuperMatrixCluster() {
         var cluster = this.eap$getSuperMatrixCluster();
         if (cluster != null) {
@@ -29,11 +41,4 @@ public interface SuperAssemblerMatrixPart {
         }
     }
 
-    default void eap$destroySuperMatrixClusterQuietly() {
-        var cluster = this.eap$getSuperMatrixCluster();
-        if (cluster != null) {
-            // 区块卸载时先静默拆掉超级矩阵引用，避免 AE 节点销毁时继续追踪整组多方块。
-            cluster.destroyQuietly();
-        }
-    }
 }

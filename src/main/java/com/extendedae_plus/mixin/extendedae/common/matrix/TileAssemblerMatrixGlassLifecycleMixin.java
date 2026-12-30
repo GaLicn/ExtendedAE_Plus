@@ -6,18 +6,28 @@ import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerM
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// TileAssemblerMatrixGlass inherits these lifecycle methods from AENetworkBlockEntity,
-// so inject into the declaring class and filter for glass instances at runtime.
+// 矩阵玻璃继承 AENetworkBlockEntity 的生命周期方法，由声明类在节点销毁前解除集群。
 @Mixin(value = AENetworkBlockEntity.class, remap = false)
 public abstract class TileAssemblerMatrixGlassLifecycleMixin {
+
+    @Redirect(method = "onReady",
+            at = @At(value = "INVOKE", target = "Lappeng/blockentity/grid/AENetworkBlockEntity;markForUpdate()V"))
+    private void eap$syncMatrixStatusWithoutNeighborUpdates(AENetworkBlockEntity blockEntity) {
+        if (blockEntity instanceof SuperAssemblerMatrixPart part) {
+            part.eap$updateSuperMatrixStatus();
+        } else {
+            blockEntity.markForUpdate();
+        }
+    }
 
     @Inject(method = "onChunkUnloaded", at = @At("HEAD"), remap = false)
     private void eap$detachSuperMatrixBeforeChunkUnload(CallbackInfo ci) {
         if ((Object) this instanceof TileAssemblerMatrixGlass
                 && (Object) this instanceof SuperAssemblerMatrixPart part) {
-            part.eap$destroySuperMatrixClusterQuietly();
+            part.eap$breakSuperMatrixCluster();
         }
     }
 
@@ -25,7 +35,7 @@ public abstract class TileAssemblerMatrixGlassLifecycleMixin {
     private void eap$detachSuperMatrixBeforeRemoval(CallbackInfo ci) {
         if ((Object) this instanceof TileAssemblerMatrixGlass
                 && (Object) this instanceof SuperAssemblerMatrixPart part) {
-            part.eap$destroySuperMatrixClusterQuietly();
+            part.eap$breakSuperMatrixCluster();
         }
     }
 }

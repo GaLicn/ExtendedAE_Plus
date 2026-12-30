@@ -1,11 +1,10 @@
 package com.extendedae_plus.content.matrix;
 
-import appeng.api.networking.IGridNodeListener;
 import appeng.api.orientation.BlockOrientation;
-import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCluster;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixPart;
+import com.extendedae_plus.init.ModBlockEntities;
 import com.glodblock.github.extendedae.common.blocks.matrix.BlockAssemblerMatrixBase;
 import com.glodblock.github.extendedae.common.me.matrix.ClusterAssemblerMatrix;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixFunction;
@@ -29,7 +28,7 @@ public class UploadCoreBlockEntity extends TileAssemblerMatrixFunction implement
     private @Nullable SuperAssemblerMatrixCluster superMatrixCluster;
 
     public UploadCoreBlockEntity(BlockPos pos, BlockState state) {
-        super((BlockEntityType<?>) com.extendedae_plus.init.ModBlockEntities.UPLOAD_CORE_BE.get(), pos, state);
+        super((BlockEntityType<?>) ModBlockEntities.UPLOAD_CORE_BE.get(), pos, state);
     }
 
     @Override
@@ -43,19 +42,19 @@ public class UploadCoreBlockEntity extends TileAssemblerMatrixFunction implement
         super.onReady();
         if (this.level instanceof ServerLevel serverLevel) {
             // 上传核心用于定位终极结构，必须在载入后触发一次完整校验。
-            SuperAssemblerMatrixCalculator.scheduleUltimateLoadRecalculate(serverLevel, this.worldPosition);
+            SuperAssemblerMatrixCalculator.scheduleUploadCoreCheck(serverLevel, this.worldPosition);
         }
     }
 
     @Override
     public void onChunkUnloaded() {
-        this.eap$destroySuperMatrixClusterQuietly();
+        this.eap$breakSuperMatrixCluster();
         super.onChunkUnloaded();
     }
 
     @Override
     public void setRemoved() {
-        this.eap$destroySuperMatrixClusterQuietly();
+        this.eap$breakSuperMatrixCluster();
         super.setRemoved();
     }
 
@@ -92,21 +91,12 @@ public class UploadCoreBlockEntity extends TileAssemblerMatrixFunction implement
     }
 
     @Override
-    public void onMainNodeStateChanged(IGridNodeListener.State reason) {
-        if (this.superMatrixCluster != null) {
-            // 超级矩阵使用独立集群，不能回落到只识别原版集群的状态更新。
-            this.eap$updateSuperMatrixStatus();
-        } else {
-            super.onMainNodeStateChanged(reason);
-        }
-    }
-
-    @Override
     public void eap$updateSuperMatrixStatus() {
-        if (ExtendedAEPlus.isServerStopping() || this.level == null || this.isRemoved()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (chunk == null) {
             return;
         }
-        var state = this.level.getBlockState(this.worldPosition);
+        var state = chunk.getBlockState(this.worldPosition);
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var formed = this.superMatrixCluster != null || this.isFormed();

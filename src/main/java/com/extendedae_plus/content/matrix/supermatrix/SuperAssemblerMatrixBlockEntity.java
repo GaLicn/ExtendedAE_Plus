@@ -8,6 +8,7 @@ import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridMultiblock;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.IGridNodeListener;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.storage.IStorageService;
@@ -22,7 +23,6 @@ import appeng.api.stacks.KeyCounter;
 import appeng.helpers.patternprovider.PatternContainer;
 import appeng.helpers.patternprovider.PatternProviderReturnInventory;
 import appeng.util.inv.CombinedInternalInventory;
-import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.init.ModBlockEntities;
 import com.extendedae_plus.init.ModItems;
 import com.glodblock.github.extendedae.common.blocks.matrix.BlockAssemblerMatrixBase;
@@ -61,6 +61,7 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
     private boolean unloading;
     private @Nullable SuperAssemblerMatrixCluster superCluster;
     private @Nullable MatrixToolBatch offeredToolBatch;
+    private @Nullable SuperAssemblerMatrixWork craftWork;
     private record PendingToolBatch(long readyAt, int crafts, PatternProviderReturnInventory returns) {}
     private final List<PendingToolBatch> toolBatches = new ArrayList<>();
     private long toolCountTick = Long.MIN_VALUE;
@@ -104,12 +105,17 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
             }
             tag.put("toolBatches", entries);
         }
+        if (this.hasCraftWork()) {
+            tag.put("craftWork", this.craftWork.save());
+        }
     }
 
     @Override
     public void loadTag(CompoundTag tag) {
         super.loadTag(tag);
         this.core = tag.getBoolean("superMatrixCore");
+        this.craftWork = tag.contains("craftWork", Tag.TAG_COMPOUND)
+                ? SuperAssemblerMatrixWork.load(tag.getCompound("craftWork")) : null;
         this.toolBatches.clear();
         this.toolCountTick = Long.MIN_VALUE;
         if (tag.contains("toolBatches", Tag.TAG_LIST)) {
@@ -133,12 +139,53 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
     public void addAdditionalDrops(Level level, BlockPos pos, List<ItemStack> drops) {
         super.addAdditionalDrops(level, pos, drops);
         for (var batch : this.toolBatches) batch.returns().addDrops(drops, level, pos);
+        if (this.hasCraftWork()) {
+            this.craftWork.addDrops(level, pos, drops);
+        }
     }
 
     @Override
     public void clearContent() {
         super.clearContent();
         this.clearToolBatch();
+        this.clearCraftWork();
+    }
+
+    SuperAssemblerMatrixWork getOrCreateCraftWork() {
+        if (this.craftWork == null) {
+            this.craftWork = new SuperAssemblerMatrixWork();
+        }
+        return this.craftWork;
+    }
+
+    boolean hasCraftWork() {
+        return this.craftWork != null && this.craftWork.hasWork();
+    }
+
+    long getRunningCrafts() {
+        return this.craftWork == null ? 0 : this.craftWork.runningExecutions();
+    }
+
+    long getQueuedCrafts(long limit) {
+        return this.craftWork == null ? 0 : this.craftWork.queuedBatchExecutions(limit);
+    }
+
+    boolean tickCraftWork(SuperAssemblerMatrixCluster cluster, SuperAssemblerMatrixBlockEntity output, int elapsed) {
+        if (this.craftWork == null || !this.craftWork.tick(cluster, output, elapsed)) {
+            return false;
+        }
+        if (!this.craftWork.hasWork()) {
+            this.craftWork = null;
+        }
+        this.saveChanges();
+        return true;
+    }
+
+    void clearCraftWork() {
+        if (this.craftWork != null) {
+            this.craftWork = null;
+            this.saveChanges();
+        }
     }
 
     void clearToolBatch() {
@@ -187,14 +234,14 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
     @Override
     public void onChunkUnloaded() {
         this.unloading = true;
-        this.eap$destroySuperMatrixClusterQuietly();
+        this.eap$breakSuperMatrixCluster();
         super.onChunkUnloaded();
     }
 
     @Override
     public void setRemoved() {
         this.unloading = true;
-        this.eap$destroySuperMatrixClusterQuietly();
+        this.eap$breakSuperMatrixCluster();
         super.setRemoved();
     }
 
@@ -236,13 +283,11 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
 
     @Override
     public void eap$updateSuperMatrixStatus() {
-        if (ExtendedAEPlus.isServerStopping()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (this.unloading || chunk == null) {
             return;
         }
-        if (this.unloading || this.level == null || this.isRemoved()) {
-            return;
-        }
-        var state = this.level.getBlockState(this.worldPosition);
+        var state = chunk.getBlockState(this.worldPosition);
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var formed = this.superCluster != null;
@@ -297,17 +342,21 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
 
     @Override
     public boolean isBusy() {
-        return !this.core || this.superCluster == null || this.superCluster.isBusy();
+        return !this.core || this.superCluster == null || this.superCluster.isBusy()
+                || !this.getMainNode().isActive() || this.eap$getLoadedSuperMatrixChunk() == null;
     }
 
     @Override
     public TickingRequest getTickingRequest(IGridNode node) {
-        return new TickingRequest(1, 20, !this.hasToolBatches(), true);
+        boolean hasWork = this.hasToolBatches()
+                || this.core && this.superCluster != null && this.superCluster.hasPendingWork();
+        return new TickingRequest(1, 20, !hasWork, true);
     }
 
     @Override
     public TickRateModulation tickingRequest(IGridNode node, int ticksSinceLastCall) {
         if (this.superCluster == null) return TickRateModulation.SLEEP;
+        if (!node.isActive() || this.eap$getLoadedSuperMatrixChunk() == null) return TickRateModulation.SLOWER;
         boolean toolWork = this.tickToolBatches(node);
         boolean clusterWork = this.core && this.superCluster != null && this.superCluster.tick(ticksSinceLastCall);
         if (clusterWork || toolWork) return TickRateModulation.URGENT;
@@ -338,19 +387,16 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
     }
 
     public void wakeCoreNode() {
-        this.getMainNode().ifPresent((grid, node) -> {
-            if (this.hasToolBatches()) grid.getTickManager().alertDevice(node);
-            else grid.getTickManager().wakeDevice(node);
-        });
+        this.getMainNode().ifPresent((grid, node) -> grid.getTickManager().alertDevice(node));
     }
 
-    public long insertToNetwork(appeng.api.stacks.AEKey key, long amount) {
+    public long insertToNetwork(AEKey key, long amount) {
         var grid = this.getMainNode().getGrid();
-        if (grid == null || amount <= 0) {
+        if (grid == null || !this.getMainNode().isActive() || amount <= 0) {
             return 0;
         }
         var storage = grid.getService(IStorageService.class);
-        return storage.getInventory().insert(key, amount, Actionable.MODULATE, appeng.api.networking.security.IActionSource.ofMachine(this));
+        return storage.getInventory().insert(key, amount, Actionable.MODULATE, IActionSource.ofMachine(this));
     }
 
     @Override
@@ -410,7 +456,7 @@ public abstract class SuperAssemblerMatrixBlockEntity extends AENetworkBlockEnti
     }
 
     @Override
-    public void onMainNodeStateChanged(appeng.api.networking.IGridNodeListener.State reason) {
+    public void onMainNodeStateChanged(IGridNodeListener.State reason) {
         this.eap$updateSuperMatrixStatus();
     }
 }

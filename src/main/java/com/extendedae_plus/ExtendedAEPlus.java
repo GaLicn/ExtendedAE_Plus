@@ -48,7 +48,6 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -99,10 +98,10 @@ public class ExtendedAEPlus {
         // 注册命令注册监听
         MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onStorageLevelLoad);
+        MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onLevelUnload);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStarted);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
-        MinecraftForge.EVENT_BUS.addListener(ExtendedAEPlus::onChunkLoad);
         // 注册 JEI 网络存量同步
         MinecraftForge.EVENT_BUS.register(JeiSyncManager.class);
         // 注册通用配置
@@ -219,6 +218,12 @@ public class ExtendedAEPlus {
         }
     }
 
+    private static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            SuperAssemblerMatrixCalculator.clearScheduledRecalculations(level);
+        }
+    }
+
     private static void bindStorage(MinecraftServer server) {
         if (storageManagerServer != server) {
             storageManagerServer = server;
@@ -247,13 +252,6 @@ public class ExtendedAEPlus {
             STORAGE_INSTANCE = null;
         }
         SuperAssemblerMatrixCalculator.clearScheduledRecalculations();
-    }
-
-    private static void onChunkLoad(ChunkEvent.Load event) {
-        if (!(event.getLevel() instanceof ServerLevel serverLevel)) {
-            return;
-        }
-        SuperAssemblerMatrixCalculator.scheduleUltimateAfterChunkLoad(serverLevel, event.getChunk());
     }
 
     /**

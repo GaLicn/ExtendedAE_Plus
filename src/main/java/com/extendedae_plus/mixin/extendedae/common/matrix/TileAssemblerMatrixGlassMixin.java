@@ -1,9 +1,7 @@
 package com.extendedae_plus.mixin.extendedae.common.matrix;
 
 import appeng.api.orientation.BlockOrientation;
-import appeng.api.networking.IGridNodeListener;
 import com.extendedae_plus.mixin.ae2.accessor.AENetworkBlockEntityInvoker;
-import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCluster;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixPart;
 import com.glodblock.github.extendedae.common.blocks.matrix.BlockAssemblerMatrixBase;
@@ -63,18 +61,12 @@ public abstract class TileAssemblerMatrixGlassMixin implements SuperAssemblerMat
 
     @Override
     public void eap$updateSuperMatrixStatus() {
-        if (ExtendedAEPlus.isServerStopping()) {
-            return;
-        }
         var blockEntity = (BlockEntity) (Object) this;
-        var level = blockEntity.getLevel();
-        if (level == null || blockEntity.isRemoved()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (chunk == null) {
             return;
         }
-        if (level.isClientSide) {
-            return;
-        }
-        var state = level.getBlockState(blockEntity.getBlockPos());
+        var state = chunk.getBlockState(blockEntity.getBlockPos());
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var glass = (TileAssemblerMatrixGlass) (Object) this;
@@ -84,18 +76,8 @@ public abstract class TileAssemblerMatrixGlassMixin implements SuperAssemblerMat
                     .setValue(BlockAssemblerMatrixBase.FORMED, formed)
                     .setValue(BlockAssemblerMatrixBase.POWERED, formed && glass.getMainNode().isActive());
             if (newState != state) {
-                level.setBlock(blockEntity.getBlockPos(), newState, STATUS_UPDATE_FLAGS);
+                chunk.getLevel().setBlock(blockEntity.getBlockPos(), newState, STATUS_UPDATE_FLAGS);
             }
-        }
-    }
-
-    // 覆盖原版回调，避免其按原版集群为空将超级结构玻璃重置为未成型。
-    public void onMainNodeStateChanged(IGridNodeListener.State reason) {
-        if (this.eap$superMatrixCluster != null) {
-            this.eap$updateSuperMatrixStatus();
-        } else if (reason != IGridNodeListener.State.GRID_BOOT) {
-            // 普通装配矩阵沿用 ExtendedAE 原版节点状态更新流程。
-            ((TileAssemblerMatrixGlass) (Object) this).updateSubType(false);
         }
     }
 
