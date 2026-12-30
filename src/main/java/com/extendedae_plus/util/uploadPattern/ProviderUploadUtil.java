@@ -1,6 +1,7 @@
 package com.extendedae_plus.util.uploadPattern;
 
 import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.implementations.blockentities.ICraftingMachine;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.energy.IEnergyService;
@@ -23,6 +24,7 @@ import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.api.bridge.PatternProviderLogicUpgradeCompatBridge;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.api.upload.UploadPreferences;
+import com.extendedae_plus.compat.AdvancedAEPatternProviderCompat;
 import com.extendedae_plus.compat.NeoECOAECompat;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.config.PatternUploadPriority;
@@ -30,7 +32,9 @@ import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.mixin.ae2.accessor.PatternAccessTermContainerTrackerAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.PatternAccessTermMenuAccessor;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
+import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -874,7 +878,7 @@ public final class ProviderUploadUtil {
      * 因此回退流程不会出现「先失败后成功」的连续消息。</p>
      *
      * <p>ECO 开关与优先级均为<b>客户端配置</b>，专用服务器不加载，只能由客户端在编码动作时随包上报
-     * （见 {@code EncodeWithShiftFlagC2SPacket}）。供应器唯一直传不在此处理，由编码菜单先行尝试。</p>
+     * （见 {@code EncodeWithShiftFlagC2SPacket}）。</p>
      *
      * @param player 服务器玩家
      * @param menu   图样编码终端菜单
@@ -968,9 +972,15 @@ public final class ProviderUploadUtil {
             return UploadOutcome.FAILED;
         }
 
+        var details = PatternDetailsHelper.decodePattern(stack, player.level());
+        if (details == null) {
+            return UploadOutcome.FAILED;
+        }
+        boolean requiresCraftingMachine = !details.supportsPushInputsToExternalInventory();
         List<PatternContainer> candidates = new ArrayList<>();
         for (PatternContainer c : listAvailableProvidersFromGrid(menu)) {
-            if (providerName.equals(getProviderDisplayNameComponent(c))) {
+            if (providerName.equals(getProviderDisplayNameComponent(c))
+                    && (!requiresCraftingMachine || canDispatchCraftingPlan(c))) {
                 candidates.add(c);
             }
         }
@@ -1014,6 +1024,29 @@ public final class ProviderUploadUtil {
         // 走到这里说明所有候选都没写进去；若是装卡失败导致，解释原因
         notifyExpansionInstallFailure(player, lastFailedContainer, lastFailedResult);
         return UploadOutcome.FAILED;
+    }
+
+    private static boolean canDispatchCraftingPlan(PatternContainer container) {
+        if (container instanceof PatternProviderLogicHost host) {
+            return hasCraftingMachine(host.getBlockEntity(), host.getTargets());
+        }
+        // 独立合成容器可在内部执行样板，无需连接相邻机器。
+        return !ModCheckUtils.isAAELoading() || AdvancedAEPatternProviderCompat.canDispatchCraftingPlan(container);
+    }
+
+    public static boolean hasCraftingMachine(BlockEntity provider, Iterable<Direction> targets) {
+        var level = provider.getLevel();
+        if (level == null) {
+            return false;
+        }
+        for (Direction direction : targets) {
+            var pos = provider.getBlockPos().relative(direction);
+            // 自动上传仅要求目标支持接收合成计划，允许机器当前处于加工状态。
+            if (ICraftingMachine.of(level, pos, direction.getOpposite()) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

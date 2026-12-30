@@ -10,7 +10,6 @@ import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.api.upload.UploadPreferences;
 import com.extendedae_plus.compat.NeoECOAECompat;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
-import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil.UploadOutcome;
 import com.glodblock.github.glodium.network.packet.sync.ActionMap;
 import com.glodblock.github.glodium.network.packet.sync.IActionHolder;
 import net.minecraft.core.component.DataComponents;
@@ -101,8 +100,8 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
     }
 
     // 服务器端：在 encode() 执行完毕后自动上传编码槽内的样板。
-    // 先尝试客户端判定的供应器唯一直传（命中即结束），未命中再走矩阵/ECO 优先级链；
-    // 处理样板矩阵不支持，只可能走供应器直传。
+    // 合成类样板先按配置尝试装配矩阵与 ECO，均未接收时再尝试唯一匹配的供应器。
+    // 处理样板直接尝试唯一匹配的供应器。
     @Inject(method = "encode", at = @At("TAIL"), remap = false)
     private void eap$serverUploadAfterEncode(CallbackInfo ci) {
         try {
@@ -140,18 +139,13 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
                         sp.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_eco.uncertain"));
                         return;
                     }
-                    if (provider != null) {
-                        UploadOutcome outcome = ProviderUploadUtil
-                                .uploadFromEncodingMenuToNamedProvider(sp, this, provider);
-                        // 成功或命中重复（已提示并回收）都终止，不再回退到矩阵/ECO
-                        if (outcome != UploadOutcome.FAILED) {
-                            return;
-                        }
-                    }
-                    if (processing) {
+                    if (craftingLike && (ProviderUploadUtil.uploadFromEncodingMenuByPriority(sp, menu, prefs)
+                            || NeoECOAECompat.isUploadPending(menu))) {
                         return;
                     }
-                    ProviderUploadUtil.uploadFromEncodingMenuByPriority(sp, menu, prefs);
+                    if (provider != null) {
+                        ProviderUploadUtil.uploadFromEncodingMenuToNamedProvider(sp, this, provider);
+                    }
                 } catch (Throwable ignored) {
                 }
             });

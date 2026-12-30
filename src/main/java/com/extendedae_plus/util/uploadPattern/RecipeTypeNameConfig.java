@@ -46,7 +46,7 @@ public final class RecipeTypeNameConfig {
     private static final Map<String, String> CUSTOM_ALIASES = new ConcurrentHashMap<>();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     // 最近一次打开供应器选择界面时的预设搜索关键字。
-    // 处理样板会写入映射后的配方类型关键字，合成样板固定使用 crafting（可通过映射改名）。
+    // 合成样板使用原版配方类型解析关键词，crafting 为无重名时的默认值。
     public static final String DEFAULT_CRAFTING_SEARCH_KEY = "crafting";
     private static volatile String lastProviderSearchKey = null;
 
@@ -133,7 +133,7 @@ public final class RecipeTypeNameConfig {
     }
 
     public static void presetCraftingProviderSearchKey() {
-        setLastProviderSearchKey(resolveSearchKeyAlias(DEFAULT_CRAFTING_SEARCH_KEY));
+        lastProviderSearchKey = resolveRecipeTypeSearchKey(resolveRecipeTypeId(RecipeType.CRAFTING), DEFAULT_CRAFTING_SEARCH_KEY);
     }
 
     public static String consumeLastProviderSearchKey() {
