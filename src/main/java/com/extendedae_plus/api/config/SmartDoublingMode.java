@@ -43,12 +43,12 @@ public enum SmartDoublingMode {
         }
     }
 
-    /** 恢复旧版二值开关，已启用且缺少策略的供应器默认使用机器容量模式。 */
+    /** 恢复旧版二值开关，已启用且缺少策略的供应器默认使用手动模式。 */
     public static void migrate(IConfigManager manager, CompoundTag tag) {
         String modeTag = EAPSettings.SMART_DOUBLING_MODE.getName();
         if (!tag.contains(modeTag, Tag.TAG_STRING)
-                && manager.getSetting(EAPSettings.SMART_DOUBLING_MODE) != MACHINE_AWARE) {
-            manager.putSetting(EAPSettings.SMART_DOUBLING_MODE, MACHINE_AWARE);
+                && manager.getSetting(EAPSettings.SMART_DOUBLING_MODE) != LEGACY) {
+            manager.putSetting(EAPSettings.SMART_DOUBLING_MODE, LEGACY);
         }
         String enabledTag = EAPSettings.SMART_DOUBLING.getName();
         if (!tag.contains(enabledTag, Tag.TAG_STRING)) {
@@ -74,6 +74,8 @@ public enum SmartDoublingMode {
                 : tag.contains(LEGACY_ENABLE_TAG, Tag.TAG_BYTE) ? tag.getBoolean(LEGACY_ENABLE_TAG)
                         : tag.getBoolean(OLDER_ENABLE_TAG);
         if (!enabled) return OFF;
-        return LEGACY.name().equals(tag.getString(EAPSettings.SMART_DOUBLING_MODE.getName())) ? LEGACY : MACHINE_AWARE;
+        String modeTag = EAPSettings.SMART_DOUBLING_MODE.getName();
+        if (!tag.contains(modeTag, Tag.TAG_STRING)) return LEGACY;
+        return LEGACY.name().equals(tag.getString(modeTag)) ? LEGACY : MACHINE_AWARE;
     }
 }

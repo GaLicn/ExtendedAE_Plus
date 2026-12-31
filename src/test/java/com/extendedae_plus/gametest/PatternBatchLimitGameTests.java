@@ -199,7 +199,7 @@ public final class PatternBatchLimitGameTests {
         oldYes.putString("smart_doubling", "YES");
         copy.getLogic().readFromNBT(oldYes);
         helper.useBlock(SECOND, player);
-        checkMenuMode(helper, player, copy, SmartDoublingMode.MACHINE_AWARE);
+        checkMenuMode(helper, player, copy, SmartDoublingMode.LEGACY);
         player.closeContainer();
         var oldNo = new CompoundTag();
         oldNo.putString("smart_doubling", "NO");
@@ -211,7 +211,7 @@ public final class PatternBatchLimitGameTests {
         forgeLegacy.putBoolean("eap_smart_doubling", true);
         copy.getLogic().readFromNBT(forgeLegacy);
         helper.useBlock(SECOND, player);
-        checkMenuMode(helper, player, copy, SmartDoublingMode.MACHINE_AWARE);
+        checkMenuMode(helper, player, copy, SmartDoublingMode.LEGACY);
         player.closeContainer();
         forgeLegacy.putBoolean("eap_smart_doubling", false);
         forgeLegacy.remove("smart_doubling");
@@ -257,8 +257,8 @@ public final class PatternBatchLimitGameTests {
         var oldCard = new CompoundTag();
         oldCard.putBoolean("epp_smart_doubling", true);
         part.importSettings(SettingsFrom.MEMORY_CARD, oldCard, player);
-        helper.assertTrue(copied.eap$getSmartDoublingMode() == SmartDoublingMode.MACHINE_AWARE,
-                "旧内存卡的启用状态应迁移为自动模式");
+        helper.assertTrue(copied.eap$getSmartDoublingMode() == SmartDoublingMode.LEGACY,
+                "旧内存卡的启用状态应迁移为手动模式");
         helper.succeed();
     }
 

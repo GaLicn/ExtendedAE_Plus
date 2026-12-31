@@ -37,7 +37,9 @@ public class GlobalToggleProviderModesC2SPacket {
         NOOP((byte) 0),
         SET_TRUE((byte) 1),
         SET_FALSE((byte) 2),
-        TOGGLE((byte) 3);
+        TOGGLE((byte) 3),
+        SET_AUTO((byte) 4),
+        SET_MANUAL((byte) 5);
         public final byte id;
         Op(byte id) { this.id = id; }
         public static Op byId(byte id) {
@@ -45,6 +47,8 @@ public class GlobalToggleProviderModesC2SPacket {
                 case 1 -> SET_TRUE;
                 case 2 -> SET_FALSE;
                 case 3 -> TOGGLE;
+                case 4 -> SET_AUTO;
+                case 5 -> SET_MANUAL;
                 default -> NOOP;
             };
         }
@@ -165,8 +169,12 @@ public class GlobalToggleProviderModesC2SPacket {
         }
         if (opSmartDoubling != Op.NOOP) {
             var current = provider.logic.eap$getSmartDoublingMode();
-            var target = computeTarget(current != SmartDoublingMode.OFF, opSmartDoubling)
-                    ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
+            var target = switch (opSmartDoubling) {
+                case SET_AUTO -> SmartDoublingMode.MACHINE_AWARE;
+                case SET_MANUAL -> SmartDoublingMode.LEGACY;
+                default -> computeTarget(current != SmartDoublingMode.OFF, opSmartDoubling)
+                        ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
+            };
             if (current != target) {
                 provider.logic.eap$setSmartDoublingMode(target);
                 changed = true;
@@ -183,6 +191,7 @@ public class GlobalToggleProviderModesC2SPacket {
             case SET_TRUE -> true;
             case SET_FALSE -> false;
             case TOGGLE -> !current;
+            case SET_AUTO, SET_MANUAL -> current;
             case NOOP -> current;
         };
     }
