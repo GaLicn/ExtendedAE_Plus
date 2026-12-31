@@ -1,5 +1,6 @@
 package com.extendedae_plus.compat.jei;
 
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.GenericStack;
 import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.mixin.jei.accessor.BookmarkListAccessor;
@@ -7,19 +8,27 @@ import com.extendedae_plus.mixin.jei.accessor.BookmarkOverlayAccessor;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.extendedae_plus.util.uploadPattern.RecipeTypeNameConfig;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.inputs.RecipeSlotUnderMouse;
 import mezz.jei.api.ingredients.IIngredientHelper;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.neoforge.NeoForgeTypes;
 import mezz.jei.api.recipe.IRecipeManager;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.runtime.IJeiRuntime;
 import mezz.jei.common.Internal;
 import mezz.jei.gui.bookmarks.BookmarkList;
+import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.input.IClickableIngredientInternal;
 import mezz.jei.gui.overlay.IngredientListOverlay;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.elements.IElement;
+import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
+import mezz.jei.gui.recipes.RecipesGui;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -84,6 +93,23 @@ public final class JeiRuntimeCompat {
 		return recipeManager.getRecipeCategory((RecipeType) type).getTitle().getString();
 	}
 
+	public static Optional<IRecipeLayoutDrawable<?>> getRecipeLayoutForHoveredOutput() {
+		IJeiRuntime jeiRuntime = getRuntime();
+		if (!(jeiRuntime != null && jeiRuntime.getRecipesGui() instanceof RecipesGui recipesGui)) {
+			return Optional.empty();
+		}
+
+		double mouseX = getGuiMouseX();
+		double mouseY = getGuiMouseY();
+		return recipesGui.getRecipeLayoutUnderMouse(mouseX, mouseY)
+			.filter(layout -> getOverlayIngredientUnderMouse(jeiRuntime).isEmpty())
+			.<IRecipeLayoutDrawable<?>>map(IRecipeLayoutWithButtons::getRecipeLayout)
+			.filter(layout -> layout.getSlotUnderMouse(mouseX, mouseY)
+				.map(RecipeSlotUnderMouse::slot)
+				.filter(slot -> slot.getRole() == RecipeIngredientRole.OUTPUT && slot.getDisplayedItemStack().isPresent())
+				.isPresent());
+	}
+
 	public static Optional<ITypedIngredient<?>> getIngredientUnderMouse() {
 		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null) {
@@ -104,6 +130,10 @@ public final class JeiRuntimeCompat {
 		}
 		ingredient = getIngredientUnderMouse(jeiRuntime.getBookmarkOverlay(), mouseX, mouseY);
 		return ingredient.isPresent() ? ingredient : getRecipeIngredientUnderMouse(jeiRuntime);
+	}
+
+	public static Object getHoveredTypedIngredient(double mouseX, double mouseY) {
+		return getIngredientUnderMouse(mouseX, mouseY).or(JeiRuntimeCompat::getIngredientUnderMouse).orElse(null);
 	}
 
 	private static Optional<ITypedIngredient<?>> getOverlayIngredientUnderMouse(IJeiRuntime jeiRuntime) {
@@ -155,6 +185,38 @@ public final class JeiRuntimeCompat {
 		return null;
 	}
 
+	public static GenericStack toGenericStackFromTypedIngredient(Object typed) {
+		return typed instanceof ITypedIngredient<?> ingredient ? toGenericStack(ingredient) : null;
+	}
+
+	public static String getTypedIngredientSearchText(Object typed, boolean namespaceOnly) {
+		return typed instanceof ITypedIngredient<?> ingredient
+			? getTypedIngredientSearchTextInternal(ingredient, namespaceOnly) : "";
+	}
+
+	private static <T> String getTypedIngredientSearchTextInternal(ITypedIngredient<T> typed, boolean namespaceOnly) {
+		IJeiRuntime jeiRuntime = getRuntime();
+		if (jeiRuntime == null) {
+			return "";
+		}
+		IIngredientHelper<T> helper = jeiRuntime.getIngredientManager().getIngredientHelper(typed.getType());
+		T ingredient = typed.getIngredient();
+		if (namespaceOnly) {
+			ResourceLocation id = helper.getResourceLocation(ingredient);
+			return id == null ? "" : "@" + id.getNamespace();
+		}
+		if (ingredient instanceof ItemStack stack) {
+			return stack.getHoverName().getString();
+		}
+		if (ingredient instanceof FluidStack stack) {
+			AEFluidKey key = AEFluidKey.of(stack);
+			if (key != null) {
+				return key.getDisplayName().getString();
+			}
+		}
+		return helper.getDisplayName(ingredient);
+	}
+
 	private static <T> String getTypedIngredientDisplayName(ITypedIngredient<T> typed) {
 		IJeiRuntime jeiRuntime = getRuntime();
 		if (jeiRuntime == null) {
@@ -176,6 +238,28 @@ public final class JeiRuntimeCompat {
 		return ((BookmarkOverlayAccessor) overlay).eap$getBookmarkList().getElements().stream()
 			.<ITypedIngredient<?>>map(IElement::getTypedIngredient)
 			.toList();
+	}
+
+	public static Optional<?> getBookmarkUnderMouse() {
+		IJeiRuntime jeiRuntime = getRuntime();
+		if (!(jeiRuntime != null && jeiRuntime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
+			return Optional.empty();
+		}
+		return overlay.getIngredientUnderMouse(getGuiMouseX(), getGuiMouseY())
+			.map(IClickableIngredientInternal::getElement)
+			.map(IElement::getBookmark)
+			.flatMap(Optional::stream)
+			.findFirst();
+	}
+
+	@SuppressWarnings("unchecked")
+	public static Optional<RecipeBookmark<?, ?>> getRecipeBookmarkUnderMouse() {
+		if (getRuntime() == null) {
+			return Optional.empty();
+		}
+		return getBookmarkUnderMouse()
+			.filter(RecipeBookmark.class::isInstance)
+			.map(bookmark -> (RecipeBookmark<?, ?>) bookmark);
 	}
 
 	public static void addBookmark(ItemStack stack) {
@@ -232,4 +316,13 @@ public final class JeiRuntimeCompat {
 		return Optional.empty();
 	}
 
+	private static double getGuiMouseX() {
+		var minecraft = Minecraft.getInstance();
+		return minecraft.mouseHandler.xpos() * minecraft.getWindow().getGuiScaledWidth() / minecraft.getWindow().getScreenWidth();
+	}
+
+	private static double getGuiMouseY() {
+		var minecraft = Minecraft.getInstance();
+		return minecraft.mouseHandler.ypos() * minecraft.getWindow().getGuiScaledHeight() / minecraft.getWindow().getScreenHeight();
+	}
 }

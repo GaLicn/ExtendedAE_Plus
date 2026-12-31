@@ -15,6 +15,8 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 
 @OnlyIn(Dist.CLIENT)
 @Mixin(value = GuiExPatternTerminal.class, remap = false)
@@ -36,6 +38,15 @@ public interface GuiExPatternTerminalAccessor {
 
     @Accessor("infoMap")
     HashMap<Long, GuiExPatternTerminal.PatternProviderInfo> eap$getInfoMap();
+
+    @Accessor("byId")
+    HashMap<Long, PatternContainerRecord> eap$getById();
+
+    @Accessor("cachedSearches")
+    Map<String, Set<Object>> eap$getCachedSearches();
+
+    @Accessor("needsRefresh")
+    void eap$setNeedsRefresh(boolean needsRefresh);
 
     @Accessor("highlightBtns")
     HashMap<Integer, HighlightButton> eap$getHighlightButtons();

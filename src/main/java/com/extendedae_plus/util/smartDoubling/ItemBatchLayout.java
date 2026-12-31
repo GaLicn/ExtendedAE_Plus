@@ -39,7 +39,7 @@ public final class ItemBatchLayout {
             }
 
             @Override
-            public void probeSlot(int slot, AEKey[] keys, int[] limits, int[] accepted) {
+            public void probeSlot(int slot, AEKey[] keys, long[] limits, long[] accepted) {
                 ItemStack current = handler.getStackInSlot(slot);
                 int free = handler.getSlotLimit(slot) - current.getCount();
                 if (free <= 0) return;
@@ -51,9 +51,9 @@ public final class ItemBatchLayout {
             }
 
             @Override
-            public int insert(int slot, AEKey key, int amount, boolean simulate) {
+            public long insert(int slot, AEKey key, long amount, boolean simulate) {
                 if (slot >= handler.getSlots()) return 0;
-                ItemStack rest = handler.insertItem(slot, ((AEItemKey) key).toStack(amount), simulate);
+                ItemStack rest = handler.insertItem(slot, ((AEItemKey) key).toStack(Math.toIntExact(amount)), simulate);
                 return amount - Math.clamp(rest.getCount(), 0, amount);
             }
         };

@@ -12,6 +12,7 @@ public final class ModConfigs {
     public static final ModConfigSpec CLIENT_SPEC;
     public static final ModConfigSpec.BooleanValue SHOW_ENCODER_PATTERN_PLAYER;
     public static final ModConfigSpec.BooleanValue PATTERN_TERMINAL_SHOW_SLOTS_DEFAULT;
+    public static final ModConfigSpec.BooleanValue PATTERN_TERMINAL_MERGE_EMPTY_SLOTS_DEFAULT;
     public static final ModConfigSpec.BooleanValue JEI_NETWORK_OVERLAY_ENABLED;
     public static final ModConfigSpec.BooleanValue EXTENDED_PATTERN_PROVIDER_SHOW_SCALING_CONTROLS;
     // 样板自动上传属客户端偏好：由客户端决定并在编码动作时随包上报，服务端据此执行。
@@ -49,6 +50,12 @@ public final class ModConfigs {
                         "影响进入界面时SlotsRow的默认可见性，仅影响客户端显示"
                 )
                 .define("patternTerminalShowSlotsDefault", true);
+        PATTERN_TERMINAL_MERGE_EMPTY_SLOTS_DEFAULT = clientBuilder
+                .comment(
+                        "样板终端默认是否合并空槽位",
+                        "开启后显示至最后一个非空槽位之后的一个空槽位，且不超过供应器容量"
+                )
+                .define("patternTerminalMergeEmptySlotsDefault", true);
         JEI_NETWORK_OVERLAY_ENABLED = clientBuilder
                 .comment(
                         "JEI / EMI 中是否显示 AE2 网络库存与可合成状态",
@@ -114,9 +121,11 @@ public final class ModConfigs {
                 .defineInRange("smartScalingMaxMultiplier", 0, 0, 1048576);
         SMART_SCALING_CYCLE_BATCHING_ENABLE = serverBuilder
                 .comment(
-                        "是否启用循环配方的 CPU 库存动态批量派发",
-                        "关闭后循环样板仍保留原始任务次数，并由 CPU 逐次派发",
-                        "默认: true"
+                        "是否允许智能翻倍对输入与输出包含相同资源的样板进行批量派发",
+                        "例如：输入 3000 mB 锰硫酸溶液（manganese sulfuric solution）和 4 个粗钛（raw titanium），输出 4 个钛热锭（titanium hot ingot）和 2500 mB 锰硫酸溶液。",
+                        "每份配方净消耗 500 mB 锰硫酸溶液；开启后按 CPU 可用库存批量派发。",
+                        "关闭后，此类样板按单份配方逐次派发。",
+                        "默认：true"
                 )
                 .define("smartScalingCycleBatchingEnable", true);
         CRAFTING_PAUSE_THRESHOLD = serverBuilder

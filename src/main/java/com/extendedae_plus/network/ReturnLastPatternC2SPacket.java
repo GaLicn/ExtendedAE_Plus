@@ -37,14 +37,14 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
 
             ProviderUploadUtil.LastUploadRecord record = ProviderUploadUtil.getLastUploadRecord(player);
-            if (record == null || record.slot() < 0) {
+            if (record == null || record.slot() < 0 || record.pattern().isEmpty()) {
                 return;
             }
 
             if (record.isMatrix()) {
                 InternalInventory inv = findMatrixInventory(player, record);
-                if (inv != null) {
-                    returnPatternFromSlot(player, inv, record.slot());
+                if (inv != null && returnPatternFromSlot(player, inv, record.slot(), record.pattern())) {
+                    ProviderUploadUtil.clearLastUploadRecord(player);
                 }
                 return;
             }
@@ -56,7 +56,9 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
 
             InternalInventory inv = targetContainer.getTerminalPatternInventory();
             if (inv != null && ProviderUploadUtil.isAccessiblePatternSlot(targetContainer, record.slot())) {
-                returnPatternFromSlot(player, inv, record.slot());
+                if (returnPatternFromSlot(player, inv, record.slot(), record.pattern())) {
+                    ProviderUploadUtil.clearLastUploadRecord(player);
+                }
             }
         });
     }
@@ -89,13 +91,14 @@ public class ReturnLastPatternC2SPacket implements CustomPacketPayload {
         return null;
     }
 
-    private static boolean returnPatternFromSlot(ServerPlayer player, InternalInventory inv, int slot) {
+    private static boolean returnPatternFromSlot(ServerPlayer player, InternalInventory inv, int slot, ItemStack expectedPattern) {
         if (slot < 0 || slot >= inv.size()) {
             return false;
         }
 
         ItemStack stack = inv.getStackInSlot(slot);
-        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)) {
+        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)
+                || !ItemStack.isSameItemSameComponents(stack, expectedPattern)) {
             return false;
         }
 

@@ -21,6 +21,7 @@ import com.extendedae_plus.util.storage.InfinityStorageManager;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import org.jetbrains.annotations.Nullable;
@@ -41,9 +42,10 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     private final InfinityBigIntegerCellItem cell;
     // 磁盘本身
     private final ItemStack self;
-    // UUID 在库存对象生命周期内不变，避免高频存取时复制 CustomData 的 NBT
+    // 仅在存储修订号变化时重新读取 UUID，避免在库存读写时反复复制自定义数据。
     @Nullable
     private UUID cellUuid;
+    private boolean invalidCellUuid;
     @Nullable
     private final InfinityStorageManager storageManager;
     @Nullable
@@ -96,7 +98,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
             bd = bd.divide(thousand, 2, RoundingMode.HALF_UP);
             idx++;
         }
-        return df.format(bd.doubleValue()) + units[idx];
+        return df.format(bd) + units[idx];
     }
 
     static InfinityBigIntegerCellInventory createInventory(ItemStack stack,
@@ -111,14 +113,13 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private InfinityDataStorage getExistingCellStorage() {
-        UUID uuid = this.cellUuid;
-        if (uuid == null || this.storageManager == null) {
+        if (this.storageManager == null) {
             return null;
         }
-
         long storageRevision = this.storageManager.getStorageRevision();
         if (this.cachedStorageRevision != storageRevision) {
-            this.cachedCellStorage = this.storageManager.getCell(uuid);
+            this.cellUuid = this.readUUIDFromStack();
+            this.cachedCellStorage = this.cellUuid == null ? null : this.storageManager.getCell(this.cellUuid);
             this.cachedStorageRevision = storageRevision;
         }
         return this.cachedCellStorage;
@@ -126,30 +127,25 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private InfinityDataStorage getWritableCellStorage() {
-        if (this.storageManager == null) {
+        if (this.storageManager == null || !this.storageManager.isOpen()) {
             return null;
         }
 
-        UUID uuid = this.getUUID();
-        if (uuid == null) {
-            uuid = this.assignNewUUID();
+        if (this.cellUuid != null) {
+            return this.getExistingCellStorage();
         }
-
-        InfinityDataStorage cellStorage = this.getExistingCellStorage();
-        if (cellStorage == null) {
-            cellStorage = this.storageManager.getOrCreateCell(uuid);
-            this.cachedCellStorage = cellStorage;
-            this.cachedStorageRevision = this.storageManager.getStorageRevision();
-        }
-        return cellStorage;
+        this.cachedCellStorage = this.storageManager.getOrCreateCell(this.assignNewUUID());
+        this.cachedStorageRevision = this.storageManager.getStorageRevision();
+        return this.cachedCellStorage;
     }
 
     @Override
     public CellState getStatus() {
         InfinityDataStorage cellStorage = this.getExistingCellStorage();
-        return cellStorage != null && cellStorage.hasItems()
-                ? CellState.NOT_EMPTY
-                : CellState.EMPTY;
+        if (cellStorage == null) {
+            return this.cellUuid != null || this.invalidCellUuid ? CellState.ABSENT : CellState.EMPTY;
+        }
+        return cellStorage.hasItems() ? CellState.NOT_EMPTY : CellState.EMPTY;
     }
 
     @Override
@@ -159,7 +155,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Override
     public void persist() {
-        if (this.isPersisted) {
+        if (this.isPersisted || this.storageManager == null || !this.storageManager.isOpen()) {
             return;
         }
 
@@ -180,7 +176,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
             tag.putByteArray(InfinityConstants.INFINITY_CELL_ITEM_COUNT, itemCountBytes);
         }
 
-        this.self.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        CustomData.set(DataComponents.CUSTOM_DATA, this.self, tag);
         this.isPersisted = true;
     }
 
@@ -196,7 +192,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         tag.remove(InfinityConstants.INFINITY_ITEM_TYPES);
         // 向后兼容
         tag.remove(InfinityConstants.INFINITY_CELL_ITEM_COUNT);
-        this.self.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        CustomData.set(DataComponents.CUSTOM_DATA, this.self, tag);
         this.cellUuid = null;
         this.cachedCellStorage = null;
         this.cachedStorageRevision = Long.MIN_VALUE;
@@ -209,9 +205,6 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     private void saveChanges() {
         this.isPersisted = false;
-        if (this.storageManager != null) {
-            this.storageManager.setDirty();
-        }
 
         if (this.container != null) {
             this.container.saveChanges();
@@ -232,18 +225,22 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
     @Nullable
     private UUID readUUIDFromStack() {
+        this.invalidCellUuid = false;
         CustomData data = this.self.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
         if (data.isEmpty()) {
             return null;
         }
 
         CompoundTag tag = data.copyTag();
-        return tag.contains(InfinityConstants.INFINITY_CELL_UUID)
+        this.invalidCellUuid = tag.contains(InfinityConstants.INFINITY_CELL_UUID)
+                && !tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID);
+        return tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)
                 ? tag.getUUID(InfinityConstants.INFINITY_CELL_UUID)
                 : null;
     }
 
     public UUID getUUID() {
+        this.getExistingCellStorage();
         return this.cellUuid;
     }
 
@@ -259,24 +256,39 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
         return this.cell.getFuzzyMode(this.self);
     }
 
+    /**
+     * 向调用方持有的未挂载吞噬盘插入精确数量。调用方负责保存变更后的原始物品堆栈。
+     *
+     * @param level 当前服务端世界，调用须在其服务端线程执行
+     * @param stack 实际持有的吞噬盘物品堆栈
+     * @param what 要插入的 AE2 资源键
+     * @param amount 请求插入的数量，采用资源键的 AE2 原生单位
+     * @param mode 模拟或实际写入
+     * @return 接受的数量。目标无效或拒绝插入时返回零
+     * @throws IllegalStateException 有效请求从服务端线程以外发起时
+     */
+    public static BigInteger insert(ServerLevel level, ItemStack stack, AEKey what, BigInteger amount,
+                                    Actionable mode) {
+        if (amount.signum() <= 0 || stack.isEmpty() || !(stack.getItem() instanceof InfinityBigIntegerCellItem cell)) {
+            return BigInteger.ZERO;
+        }
+
+        var server = level.getServer();
+        if (!server.isSameThread()) {
+            throw new IllegalStateException("Devourer cell insertion requires the server thread");
+        }
+
+        var inventory = new InfinityBigIntegerCellInventory(cell, stack, null, InfinityStorageManager.getInstance(server));
+        return inventory.insert(what, amount, mode);
+    }
+
     @Override
     public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
-        if (amount <= 0) {
-            return 0;
-        }
-        if (this.storageManager == null) {
-            return 0;
-        }
-        if (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode)) {
-            return 0;
-        }
-        if (what instanceof AEItemKey itemKey &&
-                itemKey.getItem() instanceof InfinityBigIntegerCellItem &&
-                itemKey.get(DataComponents.CUSTOM_DATA) != null) {
+        if (amount <= 0 || !this.canInsert(what)) {
             return 0;
         }
 
-        // 模拟时不分配UUID或创建SavedData条目。此路径在AE2规划网络操作时被频繁使用。
+        // 模拟插入无需分配磁盘 UUID 或创建磁盘存储记录。
         if (mode != Actionable.MODULATE) {
             return amount;
         }
@@ -288,8 +300,51 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
         cellStorage.insert(what, amount);
         this.saveChanges();
-
         return amount;
+    }
+
+    /**
+     * 通过当前库存实例插入精确数量。磁盘挂载后应在服务端线程使用宿主持有的库存实例。
+     *
+     * @param what 要插入的 AE2 资源键
+     * @param amount 请求插入的数量，采用资源键的 AE2 原生单位
+     * @param mode 模拟或实际写入。模拟保留磁盘和库存状态
+     * @return 接受的数量。当前库存全量接受或返回零
+     */
+    public BigInteger insert(AEKey what, BigInteger amount, Actionable mode) {
+        Objects.requireNonNull(what, "what");
+        Objects.requireNonNull(mode, "mode");
+        if (amount.signum() <= 0 || !this.canInsert(what)) {
+            return BigInteger.ZERO;
+        }
+        if (mode == Actionable.SIMULATE) {
+            return amount;
+        }
+
+        var cellStorage = this.getWritableCellStorage();
+        if (cellStorage == null) {
+            return BigInteger.ZERO;
+        }
+
+        cellStorage.insert(what, amount);
+        this.saveChanges();
+        return amount;
+    }
+
+    private boolean canInsert(AEKey what) {
+        if (this.storageManager == null || !this.storageManager.isOpen()) {
+            return false;
+        }
+        var existing = this.getExistingCellStorage();
+        if (this.invalidCellUuid || (this.cellUuid != null && existing == null)
+                || (this.hasPartitionFilter && !this.partitionList.matchesFilter(what, this.partitionListMode))) {
+            return false;
+        }
+        if (what instanceof AEItemKey itemKey && itemKey.getItem() instanceof InfinityBigIntegerCellItem) {
+            CustomData data = itemKey.get(DataComponents.CUSTOM_DATA);
+            return data == null || data.isEmpty();
+        }
+        return true;
     }
 
     @Override
@@ -309,7 +364,7 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
 
         long extractedAmount = cellStorage.extract(what, amount, true);
         if (extractedAmount > 0) {
-            if (cellStorage.size() == 0) {
+            if (!cellStorage.hasItems()) {
                 this.clearCellData();
             } else {
                 this.saveChanges();
@@ -335,6 +390,21 @@ public class InfinityBigIntegerCellInventory implements StorageCell {
     public long getListingVersion() {
         InfinityDataStorage cellStorage = this.getExistingCellStorage();
         return cellStorage == null ? 0 : cellStorage.getListingVersion();
+    }
+
+    public boolean hasFuzzyListingKeys() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage != null && cellStorage.hasFuzzyKeys();
+    }
+
+    public int getListingKeyCount() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage == null ? 0 : cellStorage.size();
+    }
+
+    public boolean hasListingKeyCollisions() {
+        InfinityDataStorage cellStorage = this.getExistingCellStorage();
+        return cellStorage != null && cellStorage.hasListingKeyCollisions();
     }
 
     public boolean visitListingChanges(long since, long current, ObjLongConsumer<AEKey> visitor) {

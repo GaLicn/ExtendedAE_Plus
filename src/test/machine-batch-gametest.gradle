@@ -1,0 +1,61 @@
+def optionalMods = providers.gradleProperty('machineBatchOptionalMods').getOrElse('all')
+if (!(optionalMods in ['all', 'none', 'mekanism'])) {
+    throw new GradleException("未知的机器批量测试档位：${optionalMods}")
+}
+def allApplied = optionalMods == 'all'
+def lightningVersion = providers.gradleProperty('ae2lt_version').getOrElse('2.1.4-beta3')
+def gameTest = sourceSets.create(allApplied ? 'gameTest' : 'gameTestWithoutApplied') {
+    java.setSrcDirs(['src/test/java'])
+    java.exclude '**/MatrixNetworkGameTests.java', '**/StandardToolCpuGameTests.java', '**/WornToolGameTests.java'
+    resources.setSrcDirs(['src/test/resources/machine-batch'])
+    if (!allApplied) {
+        java.exclude '**/AppliedResourceBatchGameTests.java', '**/MekanismMachineBatchGameTests.java'
+    }
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    // GTCEu 1.4.6 的 KubeJS 集成与开发环境中的 KubeJS 版本不兼容。
+    runtimeClasspath = (runtimeClasspath + sourceSets.main.output).filter { file ->
+        !file.name.startsWith('kubejs-') && !file.name.startsWith('rhino-')
+    }
+}
+
+configurations.named(gameTest.runtimeClasspathConfigurationName) {
+    extendsFrom configurations.runtimeClasspath
+    exclude group: 'curse.maven', module: 'jade-324717'
+    if (!allApplied) {
+        exclude group: 'curse.maven', module: 'applied-mekanistics-574300'
+        exclude group: 'curse.maven', module: 'applied-flux-965012'
+    }
+    if (optionalMods == 'none') {
+        exclude group: 'curse.maven', module: 'mekanism-268560'
+    }
+}
+
+dependencies {
+    add(gameTest.compileOnlyConfigurationName, "maven.modrinth:ae2-lightning-tech:${lightningVersion}")
+    add(gameTest.runtimeOnlyConfigurationName, "maven.modrinth:ae2-lightning-tech:${lightningVersion}")
+    add(gameTest.runtimeOnlyConfigurationName, 'maven.modrinth:thunderbolt-core:2.0.3')
+    // 1.21.1 的 GTCEu 7.0.2 在专用服务端初始化时会触发客户端类加载错误。
+    add(gameTest.runtimeOnlyConfigurationName, 'maven.modrinth:gregtechceu-modern:OoILzzLZ')
+    add(gameTest.runtimeOnlyConfigurationName, 'curse.maven:ender-io-64578:8192838')
+    add(gameTest.runtimeOnlyConfigurationName, 'curse.maven:industrial-foregoing-266515:7073719')
+    add(gameTest.runtimeOnlyConfigurationName, 'maven.modrinth:titanium:1.21-4.0.40')
+    if (allApplied) {
+        def appliedDependencies = files(
+                layout.buildDirectory.file('applied-test-dependencies/appbot-1.6.0-alpha.3.jar'),
+                layout.buildDirectory.file('applied-test-dependencies/arseng-2.1.1-beta.jar'),
+                layout.buildDirectory.file('applied-test-dependencies/botania-neoforge-1.21.1-454-20260621.181850-47.jar'),
+                layout.buildDirectory.file('applied-test-dependencies/ars-nouveau-401955-8152094.jar'),
+                layout.buildDirectory.file('applied-test-dependencies/applied-pneumatics-1355087-8812885.jar'),
+                layout.buildDirectory.file('applied-test-dependencies/pneumaticcraft-repressurized-281849-8519226.jar'))
+        add(gameTest.compileOnlyConfigurationName, appliedDependencies)
+        add(gameTest.runtimeOnlyConfigurationName, appliedDependencies)
+        add(gameTest.runtimeOnlyConfigurationName, 'maven.modrinth:patchouli:1.21.1-93-neoforge')
+    }
+}
+
+neoForge.mods[mod_id].sourceSet(gameTest)
+neoForge.runs.gameTestServer {
+    sourceSet = gameTest
+    gameDirectory = layout.buildDirectory.dir("machine-batch-game-${optionalMods}")
+    logLevel = org.slf4j.event.Level.INFO
+}

@@ -14,9 +14,6 @@ import com.glodblock.github.extendedae.client.gui.GuiExPatternTerminal;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.settings.KeyModifier;
@@ -128,9 +125,8 @@ public final class InputEvents {
 	}
 
 	private static void onKeyEmi(ScreenEvent.KeyPressed.Pre event, Screen screen) {
-		ItemStack hovered = EmiHelper.getIngredientUnderMouse();
-		if (hovered.isEmpty()) return;
-		if (fillSearch(screen, buildSearchText(hovered))) {
+		String searchText = EmiHelper.getIngredientSearchTextUnderMouse(Screen.hasAltDown());
+		if (!searchText.isEmpty() && fillSearch(screen, searchText)) {
 			event.setCanceled(true);
 		}
 	}
@@ -143,13 +139,10 @@ public final class InputEvents {
 		boolean search = supportsSearch(screen) && matchesJeiSearch(input);
 		if (!pull && !craft && !search) return false;
 
-		var hovered = JeiRuntimeCompat.getIngredientUnderMouse(mouseX, mouseY)
-			.or(JeiRuntimeCompat::getIngredientUnderMouse);
-		if (hovered.isEmpty()) return false;
-
-		var ingredient = hovered.get();
+		Object ingredient = JeiRuntimeCompat.getHoveredTypedIngredient(mouseX, mouseY);
+		if (ingredient == null) return false;
 		if ((pull || craft) && !JeiRuntimeCompat.isCheatModeEnabled()) {
-			GenericStack stack = JeiRuntimeCompat.toGenericStack(ingredient);
+			GenericStack stack = JeiRuntimeCompat.toGenericStackFromTypedIngredient(ingredient);
 			if (stack != null) {
 				sendViewerAction(!pull, stack);
 				return true;
@@ -157,8 +150,7 @@ public final class InputEvents {
 		}
 		if (!search) return false;
 
-		String name = ingredient.getIngredient() instanceof ItemStack stack
-			? buildSearchText(stack) : JeiRuntimeCompat.getTypedIngredientDisplayName(ingredient);
+		String name = JeiRuntimeCompat.getTypedIngredientSearchText(ingredient, Screen.hasAltDown());
 		return name != null && !name.isEmpty() && fillSearch(screen, name);
 	}
 
@@ -169,17 +161,6 @@ public final class InputEvents {
 	}
 
 	// ---- 共享逻辑 ----
-
-	/**
-	 * 按住 Alt 时使用 AE2 的 @modid 语法按模组筛选，否则使用物品显示名。
-	 */
-	private static String buildSearchText(ItemStack stack) {
-		if (Screen.hasAltDown()) {
-			ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-			return "@" + id.getNamespace();
-		}
-		return stack.getHoverName().getString();
-	}
 
 	private static boolean fillSearch(Screen screen, String name) {
 		if (screen instanceof MEStorageScreen<?> me) {

@@ -2,6 +2,7 @@ package com.extendedae_plus.compat.emi;
 
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.client.jei.NetworkItemCache;
 import com.extendedae_plus.compat.NetworkStockOverlay;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
@@ -18,8 +19,7 @@ import java.util.Map;
  * <p>
  * 条目枚举由 {@code EmiScreenManagerScreenSpaceMixin} 完成，本类只负责把 EMI 条目解析成
  * {@link AEKey} 并交给 {@link NetworkStockOverlay} 绘制。EMI 侧边栏（索引 / 收藏 / 查询历史等）
- * 在 {@code StackBatcher} 中统一剥掉了 {@code RENDER_AMOUNT}，因此自身不画数量，叠加不会撞字；
- * 例外是带配方的收藏项（EMI 在右下角画批量数、右上角画配方角标），这些条目直接跳过。
+ * 带配方的收藏项仅在叠加网络库存时隐藏原有数量，保留配方角标。
  */
 public final class EmiStockOverlay {
     /**
@@ -29,6 +29,7 @@ public final class EmiStockOverlay {
      */
     private static final int MAX_CACHED_KEYS = 4096;
     private static final Map<EmiIngredient, AEKey> KEY_CACHE = new IdentityHashMap<>();
+    private static EmiIngredient renderingEntry;
 
     private EmiStockOverlay() {
     }
@@ -60,8 +61,7 @@ public final class EmiStockOverlay {
     }
 
     private static AEKey toKey(EmiIngredient ingredient) {
-        if (ingredient.isEmpty() || ingredient instanceof EmiFavorite favorite && favorite.getRecipe() != null) {
-            // 配方收藏自带右下角批量数与右上角配方角标，再叠库存会互相遮挡。
+        if (ingredient.isEmpty() || ingredient instanceof EmiFavorite.Synthetic) {
             return null;
         }
         AEKey cached = KEY_CACHE.get(ingredient);
@@ -82,5 +82,20 @@ public final class EmiStockOverlay {
         }
         KEY_CACHE.put(ingredient, genericStack.what());
         return genericStack.what();
+    }
+
+    public static EmiIngredient setRenderingEntry(EmiIngredient ingredient) {
+        EmiIngredient previous = renderingEntry;
+        renderingEntry = ingredient;
+        return previous;
+    }
+
+    public static boolean shouldReplaceRecipeAmount(EmiFavorite favorite) {
+        if (favorite != renderingEntry || favorite.getRecipe() == null || !NetworkStockOverlay.isEnabled()) {
+            return false;
+        }
+        AEKey key = toKey(favorite);
+        return key != null && (NetworkItemCache.INSTANCE.getAmount(key) > 0
+                || NetworkItemCache.INSTANCE.isCraftable(key));
     }
 }

@@ -21,6 +21,7 @@ public class ModCheckUtils {
             MODID_AE2WTLIB = "ae2wtlib",
             MODID_FTB_TEAMS = "ftbteams",
             MODID_APPFLUX = "appflux",
+            MODID_CURIOS = "curios",
             MODID_GUIDEME = "guideme",
             MODID_MAE2 = "mae2",
             MODID_MEGA = "megacells",

@@ -25,7 +25,6 @@ public class ExtendedAEPlusClient {
 		container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
 		modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) ->
 				event.registerBlockEntityRenderer(ModBlockEntities.DOLL_BOUNCE_BE.get(), DollBounceRenderer::new));
-
 		// 注册按键绑定
 		modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
 			event.register(ModKeybindings.FILL_SEARCH_KEY);
@@ -43,5 +42,6 @@ public class ExtendedAEPlusClient {
 		if (ModCheckUtils.isRealJeiLoaded() || ModCheckUtils.isLoaded(ModCheckUtils.MODID_EMI)) {
 			JeiClientBootstrap.register();
 		}
+
 	}
 }

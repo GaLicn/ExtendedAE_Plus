@@ -1,10 +1,9 @@
 package com.extendedae_plus.util.smartDoubling;
 
 import appeng.api.crafting.IPatternDetails;
-import appeng.api.stacks.AEFluidKey;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
+import appeng.helpers.patternprovider.PatternProviderTarget;
 import com.extendedae_plus.util.smartDoubling.ProcessingBatchData.Materials;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Target;
@@ -21,6 +20,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** 以基础配方比例重试已经由供应器接管的余料。实际余料仍保存在原生待发队列。 */
 public final class PendingMachineBatch {
@@ -40,7 +40,8 @@ public final class PendingMachineBatch {
         return inputs == null ? null : new PendingMachineBatch(inputs);
     }
 
-    public boolean retry(BlockEntity provider, Direction side, List<GenericStack> queue) {
+    public boolean retry(BlockEntity provider, Direction side, List<GenericStack> queue,
+            Supplier<PatternProviderTarget> adapter) {
         if (!(provider.getLevel() instanceof ServerLevel level)) return false;
         var target = Target.find(level, provider.getBlockPos().relative(side), side.getOpposite());
         if (target == null) return false;
@@ -53,15 +54,15 @@ public final class PendingMachineBatch {
             rememberQueue(queue);
         }
 
-        boolean changed = complete > 0 && send(target, inputs, complete, pending);
+        boolean changed = complete > 0 && send(target, inputs, complete, pending, adapter);
         if (!changed) {
             // 保留尚能组成完整配方的材料。已经部分入仓的配方可以先补齐差额，释放库存。
             for (var entry : pending.entrySet()) {
                 var key = entry.getKey();
                 long surplus = entry.getValue() - complete * inputs.amounts().getOrDefault(key, 0L);
-                if (surplus > 0 && (key instanceof AEItemKey || key instanceof AEFluidKey)) {
+                if (surplus > 0 && ProcessingBatchData.supports(key)) {
                     var material = singleMaterials.computeIfAbsent(key, type -> Materials.of(Map.of(type, 1L)));
-                    changed |= send(target, material, surplus, pending);
+                    changed |= send(target, material, surplus, pending, adapter);
                 }
             }
         }
@@ -84,13 +85,14 @@ public final class PendingMachineBatch {
         lastQueue = List.copyOf(queue);
     }
 
-    private static boolean send(Target target, Materials inputs, long requested, Map<AEKey, Long> pending) {
-        var access = target.access(inputs);
+    private static boolean send(Target target, Materials inputs, long requested, Map<AEKey, Long> pending,
+            Supplier<PatternProviderTarget> adapter) {
+        var access = target.access(inputs, adapter);
         if (access == null) return false;
         var layout = access.layout(inputs);
         long count = layout.maxCopies(requested, true);
         if (count == 0) return false;
-        var currentAccess = target.access(inputs);
+        var currentAccess = target.access(inputs, adapter);
         if (currentAccess == null) return false;
         if (!currentAccess.sameHandlers(access)) layout = currentAccess.layout(inputs);
         var plan = layout.plan(count, target::isCurrent);
@@ -124,7 +126,7 @@ public final class PendingMachineBatch {
         for (int i = 0; i < list.size(); i++) {
             var stack = GenericStack.readTag(registries, list.getCompound(i));
             if (stack == null || stack.amount() <= 0
-                    || !(stack.what() instanceof AEItemKey || stack.what() instanceof AEFluidKey)
+                    || !ProcessingBatchData.supports(stack.what())
                     || inputs.putIfAbsent(stack.what(), stack.amount()) != null) return null;
         }
         return new PendingMachineBatch(Materials.of(inputs));

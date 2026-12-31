@@ -40,6 +40,7 @@ public final class MatrixUploadUtil {
     private record MatrixInventoryTarget(InternalInventory insertInventory,
                                          InternalInventory patternInventory,
                                          BlockPos pos,
+                                         String dimension,
                                          boolean plus) {}
 
     /**
@@ -105,8 +106,9 @@ public final class MatrixUploadUtil {
                     ProviderUploadUtil.recordMatrixUpload(
                             player,
                             target.pos(),
-                            player.level().dimension().location().toString(),
+                            target.dimension(),
                             target.plus(),
+                            target.patternInventory(),
                             ProviderUploadUtil.findLastChangedSlot(target.patternInventory(), before, target.patternInventory().size())
                     );
                     return true;
@@ -128,6 +130,7 @@ public final class MatrixUploadUtil {
                     if (stack.isEmpty()) {
                         encodedSlot.set(ItemStack.EMPTY);
                     }
+                    ProviderUploadUtil.clearLastUploadRecord(player);
                     return true;
                 }
             }
@@ -175,8 +178,9 @@ public final class MatrixUploadUtil {
                     ProviderUploadUtil.recordMatrixUpload(
                             player,
                             target.pos(),
-                            player.level().dimension().location().toString(),
+                            target.dimension(),
                             target.plus(),
+                            target.patternInventory(),
                             ProviderUploadUtil.findLastChangedSlot(target.patternInventory(), before, target.patternInventory().size())
                     );
                     return true;
@@ -190,6 +194,7 @@ public final class MatrixUploadUtil {
                 ItemStack toInsert = pattern.copy();
                 ItemStack remain = insertIntoAnySlot(cap, toInsert);
                 if (remain.getCount() < toInsert.getCount()) {
+                    ProviderUploadUtil.clearLastUploadRecord(player);
                     return true;
                 }
             }
@@ -208,13 +213,14 @@ public final class MatrixUploadUtil {
         try {
             // 超级矩阵由主控聚合所有混合核心库存，不依赖装配矩阵上传核心。
             for (SuperAssemblerMatrixBlockEntity superMatrix : findSuperMatrices(grid)) {
-                if (superMatrix == null || !superMatrix.isVisibleInTerminal() || superMatrix.getGrid() != grid) {
+                if (superMatrix == null || superMatrix.getLevel() == null
+                        || !superMatrix.isVisibleInTerminal() || superMatrix.getGrid() != grid) {
                     continue;
                 }
                 InternalInventory inventory = superMatrix.getTerminalPatternInventory();
                 if (inventory != null && inventory.size() > 0) {
                     result.add(new MatrixInventoryTarget(inventory, inventory,
-                            superMatrix.getBlockPos(), true));
+                            superMatrix.getBlockPos(), superMatrix.getLevel().dimension().location().toString(), true));
                 }
             }
 
@@ -225,7 +231,7 @@ public final class MatrixUploadUtil {
             Set<ClusterAssemblerMatrix> scannedClusters = new HashSet<>();
 
             for (TileAssemblerMatrixPattern tile : allTiles) {
-                if (tile == null || !tile.isFormed() || !tile.getMainNode().isActive()) continue;
+                if (tile == null || tile.getLevel() == null || !tile.isFormed() || !tile.getMainNode().isActive()) continue;
 
                 ClusterAssemblerMatrix cluster = tile.getCluster();
                 if (cluster == null) continue;
@@ -237,13 +243,14 @@ public final class MatrixUploadUtil {
                     InternalInventory insertInv = tile.getExposedInventory();
                     InternalInventory patternInv = tile.getTerminalPatternInventory();
                     if (insertInv != null && patternInv != null) {
-                        result.add(new MatrixInventoryTarget(insertInv, patternInv, tile.getBlockPos(), false));
+                        result.add(new MatrixInventoryTarget(insertInv, patternInv, tile.getBlockPos(),
+                                tile.getLevel().dimension().location().toString(), false));
                     }
                 }
             }
 
             for (PatternCorePlusBlockEntity myTile : myAllTiles) {
-                if (myTile == null || !myTile.isFormed() || !myTile.getMainNode().isActive()) continue;
+                if (myTile == null || myTile.getLevel() == null || !myTile.isFormed() || !myTile.getMainNode().isActive()) continue;
 
                 ClusterAssemblerMatrix cluster = myTile.getCluster();
                 if (cluster == null) continue;
@@ -255,7 +262,8 @@ public final class MatrixUploadUtil {
                     InternalInventory insertInv = myTile.getExposedInventory();
                     InternalInventory patternInv = myTile.getTerminalPatternInventory();
                     if (insertInv != null && patternInv != null) {
-                        result.add(new MatrixInventoryTarget(insertInv, patternInv, myTile.getBlockPos(), true));
+                        result.add(new MatrixInventoryTarget(insertInv, patternInv, myTile.getBlockPos(),
+                                myTile.getLevel().dimension().location().toString(), true));
                     }
                 }
             }
