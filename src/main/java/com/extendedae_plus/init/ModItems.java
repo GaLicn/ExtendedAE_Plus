@@ -7,6 +7,7 @@ import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.items.BasicCoreItem;
 import com.extendedae_plus.items.EntitySpeedTickerPartItem;
 import com.extendedae_plus.items.InfinityBigIntegerCellItem;
+import com.extendedae_plus.items.InfinityCoreItem;
 import com.extendedae_plus.items.materials.ChannelCardItem;
 import com.extendedae_plus.items.materials.EntitySpeedCardItem;
 import com.extendedae_plus.items.materials.ExtendedPatternProviderExpansionCardItem;
@@ -17,6 +18,7 @@ import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
@@ -192,9 +194,10 @@ public final class ModItems {
             "spatial_core",
             () -> new Item(new Item.Properties())
     );
-    public static final RegistryObject<Item> INFINITY_CORE = ITEMS.register(
+    // 吞噬核心物品，用于无限存储相关合成。
+    public static final RegistryObject<InfinityCoreItem> INFINITY_CORE = ITEMS.register(
             "infinity_core",
-            () -> new Item(new Item.Properties())
+            () -> new InfinityCoreItem(new Item.Properties().rarity(Rarity.EPIC))
     );
     public static final RegistryObject<Item> OBLIVION_SINGULARITY = ITEMS.register(
             "oblivion_singularity",

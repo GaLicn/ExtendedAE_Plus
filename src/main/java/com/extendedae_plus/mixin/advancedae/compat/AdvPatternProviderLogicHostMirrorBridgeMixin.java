@@ -4,6 +4,7 @@ import appeng.api.inventories.InternalInventory;
 import appeng.api.util.IConfigManager;
 import appeng.block.crafting.PushDirection;
 import appeng.parts.AEBasePart;
+import com.extendedae_plus.api.advancedBlocking.IAdvancedBlocking;
 import com.extendedae_plus.api.bridge.MirrorPatternProviderMasterBridge;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -25,6 +26,12 @@ public interface AdvPatternProviderLogicHostMirrorBridgeMixin extends MirrorPatt
     @Override
     default IConfigManager eap$getMirrorConfigManager() {
         return ((AdvPatternProviderLogicHost) (Object) this).getConfigManager();
+    }
+
+    @Override
+    default boolean eap$getMirrorAdvancedBlocking() {
+        return ((AdvPatternProviderLogicHost) (Object) this).getLogic() instanceof IAdvancedBlocking advanced
+                && advanced.eap$getAdvancedBlocking();
     }
 
     @Override

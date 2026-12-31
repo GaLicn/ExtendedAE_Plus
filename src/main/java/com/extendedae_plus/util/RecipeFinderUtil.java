@@ -3,6 +3,7 @@ package com.extendedae_plus.util;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
+import com.extendedae_plus.compat.AppliedMekanisticsCompat;
 import com.extendedae_plus.integration.jei.JeiRuntimeProxy;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
@@ -18,10 +19,12 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.ModList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,16 +43,28 @@ public class RecipeFinderUtil {
     /** 根据新版配方书签的准确分类和配方创建布局，保留其实际槽位与数量。 */
     public static <R> RecipeInfo getRecipeInfo(IRecipeCategory<R> category, R recipe) {
         IJeiRuntime runtime = JeiRuntimeProxy.get();
-        if (runtime == null || !(recipe instanceof Recipe<?> minecraftRecipe)) return null;
+        if (runtime == null) return null;
         try {
             return runtime.getRecipeManager()
                     .createRecipeLayoutDrawable(category, recipe, runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup())
-                    .map(layout -> extractRecipeInfo(minecraftRecipe, layout, category.getRecipeType().equals(RecipeTypes.CRAFTING)))
+                    .map(RecipeFinderUtil::getRecipeInfo)
                     .orElse(null);
         } catch (RuntimeException error) {
-            LOGGER.warn("读取 JEI 书签配方布局失败：{}", minecraftRecipe.getId(), error);
+            LOGGER.warn("读取 JEI 书签配方布局失败：{}", category.getRecipeType().getUid(), error);
             return null;
         }
+    }
+
+    public static RecipeInfo getRecipeInfo(IRecipeLayoutDrawable<?> layout) {
+        Recipe<?> recipe = layout.getRecipe() instanceof Recipe<?> direct ? direct : null;
+        if (recipe == null) {
+            var level = Minecraft.getInstance().level;
+            var sourceIds = layout.getSourceRecipeIds();
+            if (level == null || sourceIds.size() != 1) return null;
+            recipe = level.getRecipeManager().byKey(sourceIds.get(0)).orElse(null);
+            if (recipe == null) return null;
+        }
+        return extractRecipeInfo(recipe, layout, RecipeTypes.CRAFTING.equals(layout.getRecipeCategory().getRecipeType()));
     }
 
     /**
@@ -246,6 +261,9 @@ public class RecipeFinderUtil {
             }
         }
         
+        if (ModList.get().isLoaded("appmek") && ModList.get().isLoaded("mekanism")) {
+            return AppliedMekanisticsCompat.fromJeiIngredient(typedIngredient.getIngredient());
+        }
         return null;
     }
 

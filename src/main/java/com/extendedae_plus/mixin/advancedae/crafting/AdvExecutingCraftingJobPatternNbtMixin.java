@@ -6,6 +6,7 @@ import com.extendedae_plus.mixin.advancedae.accessor.AdvExecutingCraftingJobTask
 import com.extendedae_plus.util.smartDoubling.CraftingTaskPatternNbt;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.pedroksl.advanced_ae.common.logic.ExecutingCraftingJob;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Map;
 
@@ -32,10 +33,22 @@ public abstract class AdvExecutingCraftingJobPatternNbtMixin {
     @Unique
     private @Nullable CompoundTag eap$pendingTask;
 
-    @Inject(method = "writeToNBT", at = @At("RETURN"))
-    private void eap$writeTaskPatterns(CallbackInfoReturnable<CompoundTag> cir) {
-        CraftingTaskPatternNbt.writeTasks(cir.getReturnValue(), this.tasks,
-                AdvExecutingCraftingJobTaskProgressAccessor::eap$getAdvValue);
+    @Inject(method = {
+            "<init>(Lappeng/api/networking/crafting/ICraftingPlan;Lnet/pedroksl/advanced_ae/common/logic/ExecutingCraftingJob$CraftingDifferenceListener;Lappeng/crafting/CraftingLink;Ljava/lang/Integer;)V",
+            "<init>(Lnet/minecraft/nbt/CompoundTag;Lnet/pedroksl/advanced_ae/common/logic/ExecutingCraftingJob$CraftingDifferenceListener;Lnet/pedroksl/advanced_ae/common/logic/AdvCraftingCPULogic;)V"
+    }, at = @At("RETURN"), require = 2)
+    private void eap$restoreRecipeCounts(CallbackInfo ci) {
+        CraftingTaskPatternNbt.expandProcessingBatches(this.tasks,
+                AdvExecutingCraftingJobTaskProgressAccessor::eap$getAdvValue, AdvExecutingCraftingJobTaskProgressAccessor::eap$setAdvValue);
+    }
+
+    @WrapOperation(method = "writeToNBT", at = @At(value = "INVOKE",
+            target = "Lappeng/api/stacks/AEItemKey;toTag()Lnet/minecraft/nbt/CompoundTag;"))
+    private CompoundTag eap$writeTaskPattern(AEItemKey definition,
+            Operation<CompoundTag> original, @Local Map.Entry<IPatternDetails, ?> task) {
+        var tag = original.call(definition);
+        CraftingTaskPatternNbt.writePatternMetadata(tag, task.getKey());
+        return tag;
     }
 
     @WrapOperation(method = "<init>(Lnet/minecraft/nbt/CompoundTag;Lnet/pedroksl/advanced_ae/common/logic/ExecutingCraftingJob$CraftingDifferenceListener;Lnet/pedroksl/advanced_ae/common/logic/AdvCraftingCPULogic;)V",

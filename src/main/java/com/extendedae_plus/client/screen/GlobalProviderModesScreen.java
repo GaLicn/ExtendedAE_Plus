@@ -7,6 +7,7 @@ import com.extendedae_plus.network.provider.GlobalToggleProviderModesC2SPacket;
 import com.extendedae_plus.network.provider.SetGlobalScalingLimitC2SPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -71,23 +72,28 @@ public class GlobalProviderModesScreen extends AbstractContainerScreen<NetworkPa
                         this.menu.getBlockEntityPos()
                 ))));
 
-        addRenderableWidget(new AEStyleButton(row1X + (BTN_W + BTN_SPACING) * 2, row1Y, BTN_W, BTN_H,
+        var doublingToggle = new AEStyleButton(row1X + (BTN_W + BTN_SPACING) * 2, row1Y, BTN_W, BTN_H,
                 Component.translatable("gui.extendedae_plus.global.toggle_smart_doubling"), b ->
                 ModNetwork.CHANNEL.sendToServer(new GlobalToggleProviderModesC2SPacket(
                         GlobalToggleProviderModesC2SPacket.Op.NOOP,
                         GlobalToggleProviderModesC2SPacket.Op.NOOP,
                         GlobalToggleProviderModesC2SPacket.Op.TOGGLE,
                         this.menu.getBlockEntityPos()
-                ))));
+                )));
+        var doublingHint = Tooltip.create(Component.translatable("gui.extendedae_plus.global.doubling_mode_hint"));
+        doublingToggle.setTooltip(doublingHint);
+        addRenderableWidget(doublingToggle);
 
-        addRenderableWidget(new AEStyleButton(row2X, row2Y, BTN_W, BTN_H,
+        var allOn = new AEStyleButton(row2X, row2Y, BTN_W, BTN_H,
                 Component.translatable("gui.extendedae_plus.global.all_on"), b ->
                 ModNetwork.CHANNEL.sendToServer(new GlobalToggleProviderModesC2SPacket(
                         GlobalToggleProviderModesC2SPacket.Op.SET_TRUE,
                         GlobalToggleProviderModesC2SPacket.Op.SET_TRUE,
                         GlobalToggleProviderModesC2SPacket.Op.SET_TRUE,
                         this.menu.getBlockEntityPos()
-                ))));
+                )));
+        allOn.setTooltip(doublingHint);
+        addRenderableWidget(allOn);
 
         addRenderableWidget(new AEStyleButton(row2X + BTN_W + BTN_SPACING, row2Y, BTN_W, BTN_H,
                 Component.translatable("gui.extendedae_plus.global.all_off"), b ->

@@ -17,6 +17,11 @@ sourceSets {
             srcDir 'src/generated/resources'
         }
     }
+    test {
+        // GameTest 使用专用源集编译，以隔离各组测试的可选模组依赖。
+        java.exclude 'com/extendedae_plus/gametest/**'
+        resources.exclude 'machine-batch/**', 'worn-tool/**'
+    }
 }
 
 loom {
@@ -56,6 +61,12 @@ repositories {
         content {
             includeGroup "curse.maven"
         }
+    }
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://api.modrinth.com/maven' }
+        }
+        filter { includeGroup 'maven.modrinth' }
     }
     maven {
         url = "https://maven.blamejared.com/"
@@ -167,6 +178,10 @@ dependencies {
     modRuntimeOnly "dev.architectury:architectury-forge:9.2.14"
     modRuntimeOnly "curse.maven:cloth-config-348521:5729105"
 
+    // 神秘农业 7.0.24 及其运行时前置 Cucumber 7.0.16。
+    modRuntimeOnly "maven.modrinth:mystical-agriculture:EEilTecF"
+    modRuntimeOnly "maven.modrinth:cucumber:xnLznSfT"
+
     //jec：编译期仅需 API，运行期可选加载（代码侧以 ModList 守卫 + compat 层直连）
     modCompileOnly "curse.maven:just-enough-characters-250702:6680042"
     modRuntimeOnly "curse.maven:just-enough-characters-250702:6680042"
@@ -260,4 +275,22 @@ publishing {
         // The repositories here will be used for publishing your artifact, not for
         // retrieving dependencies.
     }
+}
+
+tasks.register('adaptiveBatchReservationBenchmark', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.extendedae_plus.util.smartDoubling.AdaptiveBatchInventoryCacheBenchmark'
+}
+
+tasks.named('test') {
+    dependsOn tasks.named('adaptiveBatchReservationBenchmark')
+}
+
+if (providers.gradleProperty('wornToolGameTest').isPresent()) {
+    apply from: 'src/test/worn-tool-gametest.gradle'
+}
+
+if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
+    apply from: 'src/test/machine-batch-gametest.gradle'
 }

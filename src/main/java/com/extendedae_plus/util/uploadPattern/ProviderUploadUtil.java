@@ -5,15 +5,26 @@ import appeng.api.inventories.InternalInventory;
 import appeng.core.definitions.AEItems;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.energy.IEnergyService;
 import appeng.api.networking.security.IActionHost;
+import appeng.api.stacks.AEItemKey;
+import appeng.api.storage.MEStorage;
+import appeng.api.storage.StorageHelper;
+import appeng.api.upgrades.IUpgradeInventory;
+import appeng.api.upgrades.IUpgradeableObject;
+import appeng.api.upgrades.UpgradeInventories;
 import appeng.helpers.patternprovider.PatternContainer;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
+import appeng.me.helpers.PlayerSource;
 import appeng.menu.implementations.PatternAccessTermMenu;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.me.items.PatternEncodingTermMenu;
 import appeng.parts.AEBasePart;
 import appeng.util.inv.filter.IAEItemFilter;
-import com.extendedae_plus.mixin.ae2.accessor.PatternProviderLogicAccessor;
+import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
+import com.extendedae_plus.api.bridge.PatternProviderLogicUpgradeCompatBridge;
+import com.extendedae_plus.compat.UpgradeSlotCompat;
+import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.mixin.ae2.accessor.PatternEncodingTermMenuAccessor;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.util.PatternProviderDataUtil;
@@ -53,13 +64,18 @@ public final class ProviderUploadUtil {
     private static final String LAST_UPLOAD_POS_KEY = "eap_last_upload_pos";
     private static final String LAST_UPLOAD_SIDE_KEY = "eap_last_upload_side";
     private static final String LAST_UPLOAD_DIM_KEY = "eap_last_upload_dim";
+    private static final String LAST_UPLOAD_PATTERN_KEY = "eap_last_upload_pattern";
     private static final String LAST_UPLOAD_MATRIX_PLUS_KEY = "eap_last_upload_matrix_plus";
     private static final String LAST_UPLOAD_KIND_PROVIDER = "provider";
     private static final String LAST_UPLOAD_KIND_MATRIX = "matrix";
+    private static final String LAST_EXPANSION_NOTIFY_KEY = "eap_last_expansion_notify";
+    /** 同一装卡失败原因的提示去重窗口（tick）。 */
+    private static final int EXPANSION_NOTIFY_DEDUP_TICKS = 40;
 
     private ProviderUploadUtil() {}
 
-    public record LastUploadRecord(String kind, long providerId, int slot, long pos, String side, String dimension, boolean matrixPlus) {
+    public record LastUploadRecord(String kind, long providerId, int slot, long pos, String side, String dimension,
+                                   boolean matrixPlus, ItemStack pattern) {
         public boolean isMatrix() {
             return LAST_UPLOAD_KIND_MATRIX.equals(this.kind);
         }
@@ -77,6 +93,27 @@ public final class ProviderUploadUtil {
         SUCCESS,
         DUPLICATE,
         FAILED
+    }
+
+    /**
+     * 从网络取扩容卡装入升级槽的结果。
+     *
+     * <p>{@link #NOT_ELIGIBLE} 表示该供应器根本不支持扩容卡，属于正常情况，
+     * 不应当给玩家任何提示；其余失败原因都值得告知玩家，否则表现为「上传没反应」。</p>
+     */
+    public enum ExpansionInstallResult {
+        /** 装入成功。 */
+        SUCCESS,
+        /** 未走到装卡这一步：还有空位，或样板本身插不进（过滤拒收/重复）。 */
+        NOT_ATTEMPTED,
+        /** 该供应器不支持扩容卡（非扩展样板供应器，或没有可用的升级槽实现）。 */
+        NOT_ELIGIBLE,
+        /** 升级槽已满、已被扩容卡占满，或该槽不接受扩容卡。 */
+        NO_UPGRADE_SLOT,
+        /** 无法访问 AE 网络。 */
+        NO_NETWORK,
+        /** 网络里取不到扩容卡（没有该物品，或网络能量不足）。 */
+        NO_CARD_IN_NETWORK
     }
 
     /**
@@ -211,28 +248,35 @@ public final class ProviderUploadUtil {
             return false;
         }
 
-        // 6. 使用AE2的标准样板过滤器进行插入
+        // 6. 使用AE2的标准样板过滤器进行插入；槽满时尝试从网络取扩容卡再写入
         var patternFilter = new ExtendedAEPatternFilter();
-        ItemStack[] before = snapshotInventory(patternInventory);
         ItemStack itemToInsert = playerItem.copy();
-        ItemStack remaining = insertIntoAccessiblePatternSlots(patternContainer, itemToInsert, patternFilter);
+        ExpansionInsertResult result = insertWithExpansion(player, resolveGrid(menu),
+                patternContainer, itemToInsert, patternFilter);
 
-        if (remaining.getCount() < itemToInsert.getCount()) {
+        if (result.remain().getCount() < itemToInsert.getCount()) {
             // 插入成功（部分或全部）
-            int insertedCount = itemToInsert.getCount() - remaining.getCount();
+            int insertedCount = itemToInsert.getCount() - result.remain().getCount();
             playerItem.shrink(insertedCount);
 
             if (playerItem.isEmpty()) {
                 player.getInventory().setItem(playerSlotIndex, ItemStack.EMPTY);
             }
 
-            recordProviderUpload(player, providerId, patternContainer, findLastChangedSlot(patternInventory, before));
+            recordProviderUpload(player, providerId, patternContainer,
+                    findLastChangedSlot(patternContainer.getTerminalPatternInventory(),
+                            result.before(), result.slotLimit()));
 
             String terminalType = PatternTerminalUtil.isExtendedAETerminal(player) ? "扩展样板管理终端" : "样板访问终端";
             sendMessage(player, "ExtendedAE Plus: 通过" + terminalType + "成功上传 " + insertedCount + " 个样板");
             return true;
         } else {
-            sendMessage(player, "ExtendedAE Plus: 上传失败 - 样板供应器已满或样板无效");
+            // 装卡失败已由 notifyExpansionInstallFailure 解释；只有「没走到装卡」才用通用提示
+            boolean notified = result.shouldNotifyInstallFailure();
+            notifyExpansionInstallFailure(player, patternContainer, result);
+            if (!notified) {
+                sendMessage(player, "ExtendedAE Plus: 上传失败 - 样板供应器已满或样板无效");
+            }
             return false;
         }
     }
@@ -284,6 +328,10 @@ public final class ProviderUploadUtil {
             }
         }
 
+        IGrid grid = resolveGrid(menu);
+        // 整轮都失败时，用最后一个「装卡失败」的供应器向玩家解释原因
+        PatternContainer lastFailedContainer = null;
+        ExpansionInsertResult lastFailedResult = null;
         // 按顺序逐个尝试插入
         for (Long id : tryIds) {
             PatternContainer c = PatternTerminalUtil.getPatternContainerById(accessMenu, id);
@@ -291,21 +339,27 @@ public final class ProviderUploadUtil {
             InternalInventory inv = c.getTerminalPatternInventory();
             if (inv == null || inv.size() <= 0) continue;
 
-            ItemStack[] before = snapshotInventory(inv);
             ItemStack toInsert = stack.copy();
-            ItemStack remain = insertIntoAccessiblePatternSlots(c, toInsert, new ExtendedAEPatternFilter());
-            if (remain.getCount() < toInsert.getCount()) {
-                int inserted = toInsert.getCount() - remain.getCount();
+            ExpansionInsertResult result = insertWithExpansion(player, grid, c, toInsert, new ExtendedAEPatternFilter());
+            if (result.remain().getCount() < toInsert.getCount()) {
+                int inserted = toInsert.getCount() - result.remain().getCount();
                 stack.shrink(inserted);
                 if (stack.isEmpty()) {
                     encodedSlot.set(ItemStack.EMPTY);
                 } else {
                     encodedSlot.set(stack);
                 }
-                recordProviderUpload(player, id, c, findLastChangedSlot(inv, before));
+                recordProviderUpload(player, id, c,
+                        findLastChangedSlot(c.getTerminalPatternInventory(),
+                                result.before(), result.slotLimit()));
                 return UploadOutcome.SUCCESS;
             }
+            if (result.shouldNotifyInstallFailure()) {
+                lastFailedContainer = c;
+                lastFailedResult = result;
+            }
         }
+        notifyExpansionInstallFailure(player, lastFailedContainer, lastFailedResult);
         return UploadOutcome.FAILED;
     }
 
@@ -352,14 +406,17 @@ public final class ProviderUploadUtil {
             }
         }
 
+        IGrid grid = resolveGrid(menu);
+        // 整轮都失败时，用最后一个「装卡失败」的供应器向玩家解释原因
+        PatternContainer lastFailedContainer = null;
+        ExpansionInsertResult lastFailedResult = null;
         for (PatternContainer c : tryList) {
             InternalInventory inv = c.getTerminalPatternInventory();
             if (inv == null || inv.size() <= 0) continue;
-            ItemStack[] before = snapshotInventory(inv);
             ItemStack toInsert = stack.copy();
-            ItemStack remain = insertIntoAccessiblePatternSlots(c, toInsert, new ExtendedAEPatternFilter());
-            if (remain.getCount() < toInsert.getCount()) {
-                int inserted = toInsert.getCount() - remain.getCount();
+            ExpansionInsertResult result = insertWithExpansion(player, grid, c, toInsert, new ExtendedAEPatternFilter());
+            if (result.remain().getCount() < toInsert.getCount()) {
+                int inserted = toInsert.getCount() - result.remain().getCount();
                 stack.shrink(inserted);
                 if (stack.isEmpty()) {
                     encodedSlot.set(ItemStack.EMPTY);
@@ -368,10 +425,17 @@ public final class ProviderUploadUtil {
                 }
                 int trueIndex = list.indexOf(c);
                 long storedProviderId = trueIndex >= 0 ? -1L - trueIndex : Long.MIN_VALUE;
-                recordProviderUpload(player, storedProviderId, c, findLastChangedSlot(inv, before));
+                recordProviderUpload(player, storedProviderId, c,
+                        findLastChangedSlot(c.getTerminalPatternInventory(),
+                                result.before(), result.slotLimit()));
                 return UploadOutcome.SUCCESS;
             }
+            if (result.shouldNotifyInstallFailure()) {
+                lastFailedContainer = c;
+                lastFailedResult = result;
+            }
         }
+        notifyExpansionInstallFailure(player, lastFailedContainer, lastFailedResult);
         return UploadOutcome.FAILED;
     }
 
@@ -396,9 +460,43 @@ public final class ProviderUploadUtil {
         return null;
     }
 
+    /** 基于编码终端枚举可用供应器。 */
+    public static List<PatternContainer> listAvailableProvidersFromGrid(PatternEncodingTermMenu menu) {
+        return listAvailableProvidersFromGrid(resolveGrid(menu));
+    }
+
     /** 基于通用菜单契约枚举可用供应器。 */
     public static List<PatternContainer> listAvailableProvidersFromGrid(IPatternUploadMenu menu) {
-        return PatternTerminalUtil.listAvailableProvidersFromGrid(resolveGrid(menu));
+        return listAvailableProvidersFromGrid(resolveGrid(menu));
+    }
+
+    /**
+     * 基于 AE Grid 遍历，列出终端中可见且还能写入的供应器容器。
+     *
+     * <p>槽满但还能装扩容卡的供应器也列入：上传时会自动从网络取卡扩容。</p>
+     */
+    public static List<PatternContainer> listAvailableProvidersFromGrid(IGrid grid) {
+        List<PatternContainer> list = new ArrayList<>();
+        if (grid == null) return list;
+        try {
+            for (var machineClass : grid.getMachineClasses()) {
+                if (PatternContainer.class.isAssignableFrom(machineClass)) {
+                    @SuppressWarnings("unchecked")
+                    Class<? extends PatternContainer> containerClass = (Class<? extends PatternContainer>) machineClass;
+                    for (var container : grid.getActiveMachines(containerClass)) {
+                        if (container == null || !container.isVisibleInTerminal()) continue;
+                        InternalInventory inv = container.getTerminalPatternInventory();
+                        if (inv == null || inv.size() <= 0) continue;
+                        // 槽满但还能装扩容卡的供应器也列入：上传时会自动取卡扩容
+                        if (getAvailableSlots(container) > 0 || canInstallExpansionCard(container)) {
+                            list.add(container);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return list;
     }
 
     /**
@@ -434,6 +532,10 @@ public final class ProviderUploadUtil {
         }
         candidates.sort(Comparator.<PatternContainer>comparingInt(ProviderUploadUtil::getAvailableSlots).reversed());
 
+        IGrid grid = resolveGrid(menu);
+        // 整轮都失败时，用最后一个「装卡失败」的供应器向玩家解释原因
+        PatternContainer lastFailedContainer = null;
+        ExpansionInsertResult lastFailedResult = null;
         for (PatternContainer c : candidates) {
             // 与手动上传一致：目标供应器已含「除编码作者以外完全相同」的样板时不再重复写入。
             // 自动上传没有屏蔽入口，命中即提示并回收为空白样板，不再回退到矩阵/ECO。
@@ -445,19 +547,25 @@ public final class ProviderUploadUtil {
             }
             InternalInventory inv = c.getTerminalPatternInventory();
             if (inv == null || inv.size() <= 0) continue;
-            ItemStack[] before = snapshotInventory(inv);
             ItemStack toInsert = stack.copy();
-            ItemStack remain = insertIntoAccessiblePatternSlots(c, toInsert, new ExtendedAEPatternFilter());
-            int inserted = toInsert.getCount() - remain.getCount();
+            ExpansionInsertResult result = insertWithExpansion(player, grid, c, toInsert, new ExtendedAEPatternFilter());
+            int inserted = toInsert.getCount() - result.remain().getCount();
             if (inserted > 0) {
                 stack.shrink(inserted);
                 encodedSlot.set(stack.isEmpty() ? ItemStack.EMPTY : stack);
-                recordProviderUpload(player, Long.MIN_VALUE, c, findLastChangedSlot(inv, before));
+                recordProviderUpload(player, Long.MIN_VALUE, c,
+                        findLastChangedSlot(c.getTerminalPatternInventory(),
+                                result.before(), result.slotLimit()));
                 player.sendSystemMessage(Component.translatable("extendedae_plus.upload_to_provider.success",
                         toDisplayComponent(providerName)));
                 return UploadOutcome.SUCCESS;
             }
+            if (result.shouldNotifyInstallFailure()) {
+                lastFailedContainer = c;
+                lastFailedResult = result;
+            }
         }
+        notifyExpansionInstallFailure(player, lastFailedContainer, lastFailedResult);
         return UploadOutcome.FAILED;
     }
 
@@ -567,8 +675,7 @@ public final class ProviderUploadUtil {
      * 列出玩家无线终端网络中的可用 provider，顺序与负数索引上传保持一致。
      */
     public static List<PatternContainer> listAvailableProvidersFromPlayerNetwork(ServerPlayer player) {
-        IGrid grid = findPlayerGrid(player);
-        return PatternTerminalUtil.listAvailableProvidersFromGrid(grid);
+        return listAvailableProvidersFromGrid(findPlayerGrid(player));
     }
 
     private static ItemStack getPendingCtrlQPattern(ServerPlayer player) {
@@ -603,23 +710,35 @@ public final class ProviderUploadUtil {
         PatternContainer target = providers.get(index);
         if (target == null) return new UploadResult(pattern, null, -1);
 
+        IGrid grid = findPlayerGrid(player);
         ItemStack remain = pattern.copy();
         PatternContainer changedContainer = null;
         int changedSlot = -1;
+        // 整轮都失败时，用最后一个「装卡失败」的供应器向玩家解释原因
+        PatternContainer lastFailedContainer = null;
+        ExpansionInsertResult lastFailedResult = null;
         for (PatternContainer container : buildSameNameTryList(providers, target)) {
             InternalInventory inv = container.getTerminalPatternInventory();
             if (inv == null || inv.size() <= 0) continue;
 
-            ItemStack[] before = snapshotInventory(inv);
-            ItemStack nextRemain = insertIntoAccessiblePatternSlots(container, remain.copy(), new ExtendedAEPatternFilter());
-            if (nextRemain.getCount() < remain.getCount()) {
-                changedSlot = findLastChangedSlot(inv, before);
+            // 槽满时自动从网络取扩容卡装入后重试
+            ItemStack toInsert = remain.copy();
+            ExpansionInsertResult result = insertWithExpansion(player, grid, container, toInsert, new ExtendedAEPatternFilter());
+            if (result.remain().getCount() < remain.getCount()) {
                 changedContainer = container;
-                remain = nextRemain;
+                remain = result.remain();
+                changedSlot = findLastChangedSlot(container.getTerminalPatternInventory(),
+                        result.before(), result.slotLimit());
                 if (remain.isEmpty()) {
                     return new UploadResult(ItemStack.EMPTY, changedContainer, changedSlot);
                 }
+            } else if (result.shouldNotifyInstallFailure()) {
+                lastFailedContainer = container;
+                lastFailedResult = result;
             }
+        }
+        if (!remain.isEmpty()) {
+            notifyExpansionInstallFailure(player, lastFailedContainer, lastFailedResult);
         }
         return new UploadResult(remain, changedContainer, changedSlot);
     }
@@ -656,7 +775,8 @@ public final class ProviderUploadUtil {
         }
 
         if (record.pos() == Long.MIN_VALUE) {
-            return findProviderContainerByLegacyId(player, record.providerId());
+            // 旧记录缺少稳定位置，供应器索引和临时 ID 无法可靠定位上传目标。
+            return null;
         }
 
         IGrid grid = null;
@@ -665,6 +785,9 @@ public final class ProviderUploadUtil {
             if (node != null) {
                 grid = node.getGrid();
             }
+        }
+        if (grid == null && player.containerMenu instanceof IPatternUploadMenu) {
+            grid = resolveGrid(player.containerMenu);
         }
         if (grid == null) {
             grid = findPlayerGrid(player);
@@ -677,7 +800,17 @@ public final class ProviderUploadUtil {
     }
 
     public static void recordProviderUpload(ServerPlayer player, long providerId, PatternContainer container, int slot) {
-        if (player == null || container == null || slot < 0) {
+        if (player == null) {
+            return;
+        }
+        InternalInventory inventory = container == null ? null : container.getTerminalPatternInventory();
+        if (inventory == null || slot < 0 || slot >= inventory.size()) {
+            clearLastUploadRecord(player);
+            return;
+        }
+        ItemStack pattern = inventory.getStackInSlot(slot);
+        if (pattern.isEmpty() || !PatternDetailsHelper.isEncodedPattern(pattern)) {
+            clearLastUploadRecord(player);
             return;
         }
 
@@ -689,6 +822,7 @@ public final class ProviderUploadUtil {
         data.putLong(LAST_UPLOAD_POS_KEY, locator != null ? locator.pos() : Long.MIN_VALUE);
         data.putString(LAST_UPLOAD_SIDE_KEY, locator != null ? locator.side() : "");
         data.putString(LAST_UPLOAD_DIM_KEY, locator != null ? locator.dimension() : "");
+        data.put(LAST_UPLOAD_PATTERN_KEY, pattern.save(new CompoundTag()));
         data.remove(LAST_UPLOAD_MATRIX_PLUS_KEY);
     }
 
@@ -705,6 +839,7 @@ public final class ProviderUploadUtil {
         data.putString(LAST_UPLOAD_SIDE_KEY, "");
         data.putString(LAST_UPLOAD_DIM_KEY, dimension == null ? "" : dimension);
         data.putBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY, isPlus);
+        data.remove(LAST_UPLOAD_PATTERN_KEY);
     }
 
     public static LastUploadRecord getLastUploadRecord(ServerPlayer player) {
@@ -724,8 +859,24 @@ public final class ProviderUploadUtil {
                 data.getLong(LAST_UPLOAD_POS_KEY),
                 data.getString(LAST_UPLOAD_SIDE_KEY),
                 data.getString(LAST_UPLOAD_DIM_KEY),
-                data.getBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY)
+                data.getBoolean(LAST_UPLOAD_MATRIX_PLUS_KEY),
+                data.contains(LAST_UPLOAD_PATTERN_KEY) ? ItemStack.of(data.getCompound(LAST_UPLOAD_PATTERN_KEY)) : ItemStack.EMPTY
         );
+    }
+
+    public static void clearLastUploadRecord(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        CompoundTag data = player.getPersistentData();
+        data.remove(LAST_UPLOAD_KIND_KEY);
+        data.remove(LAST_UPLOADED_PROVIDER_KEY);
+        data.remove(LAST_UPLOAD_SLOT_KEY);
+        data.remove(LAST_UPLOAD_POS_KEY);
+        data.remove(LAST_UPLOAD_SIDE_KEY);
+        data.remove(LAST_UPLOAD_DIM_KEY);
+        data.remove(LAST_UPLOAD_MATRIX_PLUS_KEY);
+        data.remove(LAST_UPLOAD_PATTERN_KEY);
     }
 
     public static long getLastUploadedProviderId(ServerPlayer player) {
@@ -735,26 +886,6 @@ public final class ProviderUploadUtil {
             return data.getLong(LAST_UPLOADED_PROVIDER_KEY);
         }
         return Long.MIN_VALUE;
-    }
-
-    private static PatternContainer findProviderContainerByLegacyId(ServerPlayer player, long providerId) {
-        if (providerId >= 0) {
-            PatternAccessTermMenu accessMenu = PatternTerminalUtil.getPatternAccessMenu(player);
-            return accessMenu != null ? PatternTerminalUtil.getPatternContainerById(accessMenu, providerId) : null;
-        }
-
-        int index = decodeProviderIndex(providerId);
-        if (index < 0) {
-            return null;
-        }
-
-        List<PatternContainer> providers;
-        if (player.containerMenu instanceof PatternEncodingTermMenu encMenu) {
-            providers = PatternTerminalUtil.listAvailableProvidersFromGrid(encMenu);
-        } else {
-            providers = listAvailableProvidersFromPlayerNetwork(player);
-        }
-        return index < providers.size() ? providers.get(index) : null;
     }
 
     private static PatternContainer findProviderContainerByLocation(IGrid grid, long pos, String side, String dimension) {
@@ -768,11 +899,6 @@ public final class ProviderUploadUtil {
             }
             @SuppressWarnings("unchecked")
             Class<? extends PatternContainer> containerClass = (Class<? extends PatternContainer>) machineClass;
-            for (PatternContainer container : grid.getMachines(containerClass)) {
-                if (container != null && matchesContainer(container, pos, side, dimension)) {
-                    return container;
-                }
-            }
             for (PatternContainer container : grid.getActiveMachines(containerClass)) {
                 if (container != null && matchesContainer(container, pos, side, dimension)) {
                     return container;
@@ -791,27 +917,25 @@ public final class ProviderUploadUtil {
     }
 
     private static HostLocator getHostLocator(PatternContainer container) {
-        if (!(container instanceof PatternProviderLogicAccessor accessor)) {
-            return null;
-        }
-
-        PatternProviderLogicHost host = accessor.eap$host();
-        if (host == null) {
-            return null;
-        }
-
-        BlockEntity blockEntity = host.getBlockEntity();
-        if (blockEntity == null) {
-            return null;
-        }
-
+        BlockEntity blockEntity;
         String side = "";
-        if (host instanceof AEBasePart part) {
+        if (container instanceof AEBasePart part) {
+            if (part.getSide() == null) {
+                return null;
+            }
+            blockEntity = part.getBlockEntity();
             side = part.getSide().getSerializedName();
+        } else if (container instanceof BlockEntity entity) {
+            blockEntity = entity;
+        } else if (container instanceof PatternProviderLogicHost host) {
+            blockEntity = host.getBlockEntity();
+        } else {
+            return null;
         }
-        String dimension = blockEntity.getLevel() != null
-                ? blockEntity.getLevel().dimension().location().toString()
-                : "";
+        if (blockEntity == null || blockEntity.getLevel() == null) {
+            return null;
+        }
+        String dimension = blockEntity.getLevel().dimension().location().toString();
         return new HostLocator(blockEntity.getBlockPos().asLong(), side, dimension);
     }
 
@@ -901,20 +1025,276 @@ public final class ProviderUploadUtil {
         return remain;
     }
 
-    private static ItemStack[] snapshotInventory(InternalInventory inv) {
-        ItemStack[] snapshot = new ItemStack[inv.size()];
-        for (int i = 0; i < inv.size(); i++) {
+    // ------------------------------------------------------------------
+    // 扩容卡：容量不足时从网络取卡自动装入
+    // ------------------------------------------------------------------
+
+    /** 扩展样板供应器最多可装的扩容卡数量，与 UpgradeSlotCompat 的额外页数一致。 */
+    private static final int MAX_EXPANSION_CARDS = UpgradeSlotCompat.getExtendedPatternProviderExtraUpgradeSlots();
+
+    /**
+     * 该供应器是否还能再装一张扩容卡。
+     *
+     * <p>三个条件缺一不可：只有扩展样板供应器注册了这张卡；已装数量未到上限；
+     * 升级槽里还有空位。样板槽是否已满不在判断范围内——调用方决定何时使用。</p>
+     */
+    public static boolean canInstallExpansionCard(PatternContainer container) {
+        IUpgradeInventory upgrades = getEffectiveUpgrades(container);
+        if (upgrades == null) {
+            return false;
+        }
+        int installed = 0;
+        boolean hasEmptySlot = false;
+        for (int i = 0; i < upgrades.size(); i++) {
+            ItemStack stack = upgrades.getStackInSlot(i);
+            if (stack.isEmpty()) {
+                hasEmptySlot = true;
+            } else if (UpgradeSlotCompat.isExtendedPatternProviderExpansionCard(stack)) {
+                installed++;
+            }
+        }
+        return hasEmptySlot && installed < MAX_EXPANSION_CARDS;
+    }
+
+    /**
+     * 取出该供应器实际生效的升级槽。
+     *
+     * <p>必须走 {@link CompatUpgradeProvider#eap$getEffectiveUpgrades()}：appflux 存在时
+     * 生效的是它注入的槽位，往自建槽里装卡机器读不到。</p>
+     */
+    private static IUpgradeInventory getEffectiveUpgrades(PatternContainer container) {
+        if (!(container instanceof PatternProviderLogicHost host)) {
+            return null;
+        }
+        if (!UpgradeSlotCompat.isExtendedPatternProviderHost(host)) {
+            return null;
+        }
+        if (!((Object) host.getLogic() instanceof CompatUpgradeProvider provider)) {
+            return null;
+        }
+        IUpgradeInventory upgrades = provider.eap$getEffectiveUpgrades();
+        if (upgrades == null || upgrades == UpgradeInventories.empty()) {
+            return null;
+        }
+        return upgrades;
+    }
+
+    /**
+     * 该供应器是否还能再装一张扩容卡（按样板访问终端的供应器 ID 查询）。
+     *
+     * <p>列表筛选时样板槽已满但可扩容的供应器也应列出，上传时会自动取卡。</p>
+     */
+    public static boolean canInstallExpansionCard(long providerId, PatternAccessTermMenu menu) {
+        return canInstallExpansionCard(PatternTerminalUtil.getPatternContainerById(menu, providerId));
+    }
+
+    private static int findEmptyUpgradeSlot(IUpgradeInventory upgrades) {
+        for (int i = 0; i < upgrades.size(); i++) {
+            if (upgrades.getStackInSlot(i).isEmpty()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 从 ME 网络抽一张扩容卡装入该供应器的升级槽。
+     *
+     * <p>消耗按玩家计入（{@link PlayerSource}），与手动从网络取卡等价。任何一步失败都会
+     * 把已抽出的卡归还网络，不会吞卡。</p>
+     *
+     * @return 装卡结果；非 {@link ExpansionInstallResult#SUCCESS} 时携带可提示玩家的失败原因
+     */
+    public static ExpansionInstallResult tryInstallExpansionCard(ServerPlayer player, IGrid grid, PatternContainer container) {
+        if (player == null || grid == null) {
+            return ExpansionInstallResult.NO_NETWORK;
+        }
+        IUpgradeInventory upgrades = getEffectiveUpgrades(container);
+        if (upgrades == null) {
+            return ExpansionInstallResult.NOT_ELIGIBLE;
+        }
+
+        int installed = 0;
+        for (int i = 0; i < upgrades.size(); i++) {
+            if (UpgradeSlotCompat.isExtendedPatternProviderExpansionCard(upgrades.getStackInSlot(i))) {
+                installed++;
+            }
+        }
+        // 正常调用路径上 insertWithExpansion 已用 canInstallExpansionCard 挡过卡满的情况，
+        // 这里只是 public 方法的防御：卡满即没有能再容纳扩容卡的槽位。
+        if (installed >= MAX_EXPANSION_CARDS) {
+            return ExpansionInstallResult.NO_UPGRADE_SLOT;
+        }
+
+        AEItemKey cardKey = AEItemKey.of(ModItems.EXTENDED_PATTERN_PROVIDER_EXPANSION_CARD_PLUS.get());
+        if (cardKey == null) {
+            return ExpansionInstallResult.NOT_ELIGIBLE;
+        }
+        ItemStack card = cardKey.toStack(1);
+        // 先确认槽位可用再抽卡，避免白抽一次又要归还
+        int emptySlot = findEmptyUpgradeSlot(upgrades);
+        if (emptySlot < 0 || !upgrades.isItemValid(emptySlot, card)) {
+            return ExpansionInstallResult.NO_UPGRADE_SLOT;
+        }
+
+        IEnergyService energy = grid.getEnergyService();
+        MEStorage storage = grid.getStorageService().getInventory();
+        PlayerSource source = new PlayerSource(player);
+        long extracted = StorageHelper.poweredExtraction(energy, storage, cardKey, 1, source);
+        if (extracted <= 0) {
+            return ExpansionInstallResult.NO_CARD_IN_NETWORK;
+        }
+
+        upgrades.insertItem(emptySlot, card, false);
+
+        // 正常情况下恒为 1，剩余部分属防御性归还。
+        if (extracted > 1) {
+            StorageHelper.poweredInsert(energy, storage, cardKey, extracted - 1, source);
+        }
+
+        // 复用 appflux 原有槽位时，其变更回调不会通知到我们，这里显式走一次统一回调，
+        // 保证 updatePatterns() 与存档标记一定发生。
+        if (container instanceof PatternProviderLogicHost host
+                && (Object) host.getLogic() instanceof PatternProviderLogicUpgradeCompatBridge bridge) {
+            bridge.eap$onCompatUpgradesChangedHook();
+        }
+        return ExpansionInstallResult.SUCCESS;
+    }
+
+    /** 可访问的样板槽是否已经全部占用；用于区分「槽满」与「过滤/重复导致插不进」。 */
+    private static boolean isAccessibleSlotsFull(InternalInventory inventory, int slotLimit) {
+        if (inventory == null) {
+            return false;
+        }
+        int limit = Math.max(0, Math.min(inventory.size(), slotLimit));
+        if (limit <= 0) {
+            return false;
+        }
+        for (int i = 0; i < limit; i++) {
+            if (inventory.getStackInSlot(i).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@link #insertWithExpansion} 的结果。
+     *
+     * @param remain        未能插入的部分，全部插入时为空
+     * @param before        本次写入前的库存快照，用于定位最后改动的槽位
+     * @param slotLimit     与快照对应的可写槽位上限
+     * @param installResult 扩容卡装配结果，用于向玩家解释「为什么没写进去」
+     */
+    public record ExpansionInsertResult(ItemStack remain, ItemStack[] before, int slotLimit,
+                                        ExpansionInstallResult installResult) {
+
+        /**
+         * 是否值得把装卡失败原因告诉玩家。
+         *
+         * <p>「没走到装卡」是正常流程，「该供应器不支持扩容卡」玩家也无从改变，
+         * 两者都静默；其余失败都会让上传表现为「没反应」，必须提示。</p>
+         */
+        public boolean shouldNotifyInstallFailure() {
+            return this.installResult != null
+                    && this.installResult != ExpansionInstallResult.SUCCESS
+                    && this.installResult != ExpansionInstallResult.NOT_ATTEMPTED
+                    && this.installResult != ExpansionInstallResult.NOT_ELIGIBLE;
+        }
+    }
+
+    /**
+     * 把「为什么没写进去」告诉玩家。
+     *
+     * <p>只在整轮上传最终失败时调用；同一原因在短时间内去重，避免一次操作里
+     * 同名供应器与回退候选轮流尝试时刷屏。</p>
+     */
+    public static void notifyExpansionInstallFailure(ServerPlayer player, PatternContainer container,
+                                                     ExpansionInsertResult result) {
+        if (player == null || result == null || !result.shouldNotifyInstallFailure()) {
+            return;
+        }
+        ExpansionInstallResult reason = result.installResult();
+        CompoundTag data = player.getPersistentData();
+        CompoundTag last = data.getCompound(LAST_EXPANSION_NOTIFY_KEY);
+        long now = player.level().getGameTime();
+        if (reason.name().equals(last.getString("reason"))
+                && now - last.getLong("time") <= EXPANSION_NOTIFY_DEDUP_TICKS) {
+            return;
+        }
+        CompoundTag record = new CompoundTag();
+        record.putString("reason", reason.name());
+        record.putLong("time", now);
+        data.put(LAST_EXPANSION_NOTIFY_KEY, record);
+        player.sendSystemMessage(Component.translatable(
+                expansionFailureMessageKey(reason), getProviderDisplayNameComponent(container)));
+    }
+
+    private static String expansionFailureMessageKey(ExpansionInstallResult reason) {
+        return switch (reason) {
+            case NO_UPGRADE_SLOT -> "extendedae_plus.message.provider.expansion.no_upgrade_slot";
+            case NO_NETWORK -> "extendedae_plus.message.provider.expansion.no_network";
+            case NO_CARD_IN_NETWORK -> "extendedae_plus.message.provider.expansion.no_card";
+            default -> "extendedae_plus.message.provider.expansion.failed";
+        };
+    }
+
+    /** 供应器显示名组件；名称是服务端下发的原始 Component JSON，按客户端语言渲染。 */
+    private static Component getProviderDisplayNameComponent(PatternContainer container) {
+        String name = container == null ? null : PatternProviderDataUtil.getProviderDisplayName(container);
+        return toDisplayComponent(name == null ? "" : name);
+    }
+
+    /**
+     * 向供应器写入样板，槽满时先从网络取一张扩容卡再重试。
+     *
+     * <p>只有在「槽位已满 + 该供应器可扩容」时才动网络；样板因过滤或重复写不进去时
+     * 不会白白消耗一张卡。</p>
+     */
+    public static ExpansionInsertResult insertWithExpansion(ServerPlayer player, IGrid grid,
+                                                            PatternContainer container, ItemStack stack, IAEItemFilter filter) {
+        if (container == null || stack == null || stack.isEmpty()) {
+            return new ExpansionInsertResult(stack == null ? ItemStack.EMPTY : stack, new ItemStack[0], 0,
+                    ExpansionInstallResult.NOT_ATTEMPTED);
+        }
+
+        InternalInventory inv = container.getTerminalPatternInventory();
+        int slotLimit = getAccessiblePatternSlotCount(container, inv);
+        ItemStack[] before = snapshotInventory(inv, slotLimit);
+        ItemStack remain = insertIntoAccessiblePatternSlots(inv, slotLimit, stack, filter);
+        if (remain.getCount() < stack.getCount()
+                || !isAccessibleSlotsFull(inv, slotLimit)
+                || !canInstallExpansionCard(container)) {
+            return new ExpansionInsertResult(remain, before, slotLimit, ExpansionInstallResult.NOT_ATTEMPTED);
+        }
+        ExpansionInstallResult installResult = tryInstallExpansionCard(player, grid, container);
+        if (installResult != ExpansionInstallResult.SUCCESS) {
+            return new ExpansionInsertResult(remain, before, slotLimit, installResult);
+        }
+
+        // 装卡后槽位上限已变，重新取上限与快照再插一次
+        inv = container.getTerminalPatternInventory();
+        slotLimit = getAccessiblePatternSlotCount(container, inv);
+        before = snapshotInventory(inv, slotLimit);
+        remain = insertIntoAccessiblePatternSlots(inv, slotLimit, remain, filter);
+        return new ExpansionInsertResult(remain, before, slotLimit, ExpansionInstallResult.SUCCESS);
+    }
+
+    public static ItemStack[] snapshotInventory(InternalInventory inv, int slotLimit) {
+        int limit = Math.max(0, Math.min(inv.size(), slotLimit));
+        ItemStack[] snapshot = new ItemStack[limit];
+        for (int i = 0; i < limit; i++) {
             snapshot[i] = inv.getStackInSlot(i).copy();
         }
         return snapshot;
     }
 
-    private static int findLastChangedSlot(InternalInventory inv, ItemStack[] before) {
+    public static int findLastChangedSlot(InternalInventory inv, ItemStack[] before, int slotLimit) {
         int changedSlot = -1;
-        for (int i = 0; i < inv.size(); i++) {
+        int limit = Math.max(0, Math.min(inv.size(), slotLimit));
+        for (int i = 0; i < limit; i++) {
             ItemStack previous = i < before.length ? before[i] : ItemStack.EMPTY;
-            ItemStack current = inv.getStackInSlot(i);
-            if (!ItemStack.matches(previous, current)) {
+            if (!ItemStack.matches(previous, inv.getStackInSlot(i))) {
                 changedSlot = i;
             }
         }

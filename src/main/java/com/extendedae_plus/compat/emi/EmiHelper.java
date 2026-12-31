@@ -1,12 +1,18 @@
 package com.extendedae_plus.compat.emi;
 
+import appeng.api.stacks.AEFluidKey;
 import dev.emi.emi.api.EmiApi;
+import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.EmiStackInteraction;
 import appeng.api.stacks.GenericStack;
+import dev.emi.emi.config.SidebarType;
+import dev.emi.emi.runtime.EmiFavorite;
 import dev.emi.emi.screen.EmiScreenManager;
+import dev.emi.emi.screen.EmiScreenManager.SidebarEmiStackInteraction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
 
 import javax.annotation.Nullable;
 
@@ -39,6 +45,55 @@ public final class EmiHelper {
 		}
 	}
 
+	public static String getIngredientSearchTextUnderMouse(boolean namespaceOnly) {
+		return getIngredientSearchTextUnderMouse(namespaceOnly, getGuiMouseX(), getGuiMouseY());
+	}
+
+	public static String getIngredientSearchTextUnderMouse(boolean namespaceOnly, double mouseX, double mouseY) {
+		EmiStack stack = toEmiStack(EmiScreenManager.getHoveredStack((int) mouseX, (int) mouseY, true, true));
+		if (stack == null) {
+			return "";
+		}
+		if (namespaceOnly) {
+			var id = stack.getId();
+			return id == null ? "" : "@" + id.getNamespace();
+		}
+		if (stack.getKey() instanceof Fluid fluid) {
+			return AEFluidKey.of(fluid, stack.getNbt()).getDisplayName().getString();
+		}
+		return stack.getName().getString();
+	}
+
+	/** 获取鼠标悬浮的 EMI 物品，标准槽位中的物品不计入结果。 */
+	public static ItemStack getSidebarItemStackUnderMouse() {
+		return getSidebarItemStackUnderMouse(getGuiMouseX(), getGuiMouseY());
+	}
+
+	public static ItemStack getSidebarItemStackUnderMouse(double mouseX, double mouseY) {
+		try {
+			return toItemStack(EmiScreenManager.getHoveredStack((int) mouseX, (int) mouseY, false, true));
+		} catch (Throwable ignored) {
+			return ItemStack.EMPTY;
+		}
+	}
+
+	@Nullable
+	public static EmiRecipe getRecipeBookmarkUnderMouse() {
+		return getRecipeBookmarkUnderMouse(getGuiMouseX(), getGuiMouseY());
+	}
+
+	@Nullable
+	public static EmiRecipe getRecipeBookmarkUnderMouse(double mouseX, double mouseY) {
+		EmiStackInteraction interaction = EmiScreenManager.getHoveredStack(
+				(int) mouseX, (int) mouseY, false, true);
+		if (interaction instanceof SidebarEmiStackInteraction sidebar
+				&& sidebar.getType() == SidebarType.FAVORITES
+				&& !(sidebar.getStack() instanceof EmiFavorite.Synthetic)) {
+			return sidebar.getRecipeContext();
+		}
+		return null;
+	}
+
 	public static ItemStack getIngredientUnderMouse(double mouseX, double mouseY) {
 		ItemStack item = lookupByCoords(mouseX, mouseY);
 		if (!item.isEmpty()) {
@@ -54,7 +109,7 @@ public final class EmiHelper {
 	@Nullable
 	public static EmiStack getSidebarStackUnderMouse(double mouseX, double mouseY) {
 		try {
-			return toEmiStack(EmiApi.getHoveredStack((int) mouseX, (int) mouseY, false));
+			return toEmiStack(EmiScreenManager.getHoveredStack((int) mouseX, (int) mouseY, false, true));
 		} catch (Throwable ignored) {
 			return null;
 		}

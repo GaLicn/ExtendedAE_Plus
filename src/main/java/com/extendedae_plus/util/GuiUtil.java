@@ -1,15 +1,22 @@
 package com.extendedae_plus.util;
 
+import appeng.api.config.Setting;
 import appeng.api.config.Settings;
 import appeng.api.config.YesNo;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.stacks.GenericStack;
+import appeng.client.gui.Icon;
 import appeng.client.gui.me.patternaccess.PatternContainerRecord;
 import appeng.client.gui.me.patternaccess.PatternSlot;
+import appeng.client.gui.style.Blitter;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.AETextField;
 import appeng.client.gui.widgets.SettingToggleButton;
 import appeng.core.AEConfig;
+import com.extendedae_plus.api.config.EAPSettings;
+import com.extendedae_plus.api.config.SmartDoublingMode;
+import com.extendedae_plus.gui.NewIcon;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,6 +26,8 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -212,6 +221,74 @@ public class GuiUtil {
         };
     }
 
+    public static SettingToggleButton<SmartDoublingMode> createSmartDoublingToggle(
+            SmartDoublingMode initial, Consumer<Boolean> onClick) {
+        return createIconToggle(EAPSettings.SMART_DOUBLING_MODE, initial, onClick, mode -> {
+            String description = switch (mode) {
+                case OFF -> "extendedae_plus.gui.smart_doubling.disabled_desc";
+                case MACHINE_AWARE -> "extendedae_plus.gui.smart_doubling.machine_aware_desc";
+                case LEGACY -> "extendedae_plus.gui.smart_doubling.legacy_desc";
+            };
+            return List.of(Component.translatable("extendedae_plus.gui.smart_doubling.title"),
+                    Component.translatable(description));
+        }, mode -> switch (mode) {
+            case OFF -> NewIcon.SMART_DOUBLING_OFF;
+            case MACHINE_AWARE -> NewIcon.SMART_DOUBLING_MACHINE_AWARE;
+            case LEGACY -> NewIcon.SMART_DOUBLING_LEGACY;
+        });
+    }
+
+    /**
+     * 智能阻挡开关：关闭为灰色加红色斜杠，开启为同种配方的 A 穿墙、B 被挡住
+     */
+    public static SettingToggleButton<YesNo> createSmartBlockingToggle(boolean initial,
+                                                                       Runnable onClick,
+                                                                       Supplier<List<Component>> tooltipSupplier) {
+        return createIconToggle(Settings.BLOCKING_MODE, initial ? YesNo.YES : YesNo.NO,
+                backwards -> onClick.run(), mode -> tooltipSupplier.get(),
+                mode -> mode == YesNo.YES ? NewIcon.SMART_BLOCKING_ON : NewIcon.SMART_BLOCKING_OFF);
+    }
+
+    /**
+     * 行为与 {@link #createToggle} 相同，图标按开关状态换成自定义贴图
+     */
+    private static <T extends Enum<T>> SettingToggleButton<T> createIconToggle(
+            Setting<T> setting, T initial, Consumer<Boolean> onClick, Function<T, List<Component>> tooltip,
+            Function<T, Blitter> icon) {
+        return new SettingToggleButton<>(
+                setting, initial,
+                (btn, backwards) -> onClick.accept(backwards)
+        ) {
+            @Override
+            public List<Component> getTooltipMessage() {
+                return tooltip.apply(getCurrentValue());
+            }
+
+            @Override
+            protected Icon getIcon() {
+                // 使用 AE2 的原生按钮底板，自定义图标在渲染阶段覆盖。
+                return Icon.TOOLBAR_BUTTON_BACKGROUND;
+            }
+
+            @Override
+            public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partial) {
+                super.renderWidget(guiGraphics, mouseX, mouseY, partial);
+                if (!this.visible || this.isHalfSize()) {
+                    return;
+                }
+                Blitter blitter = icon.apply(getCurrentValue()).copy();
+                if (!this.active) {
+                    blitter.opacity(0.5f);
+                }
+                // 与 IconButton 绘制图标时的位置和渲染状态保持一致
+                RenderSystem.disableDepthTest();
+                RenderSystem.enableBlend();
+                blitter.dest(getX(), getY()).blit(guiGraphics);
+                RenderSystem.enableDepthTest();
+            }
+        };
+    }
+
     /**
      * 创建用于每个提供者缩放上限的输入框，使用 AE2 原生样式
      * @param style ScreenStyle 用于获取颜色配置
@@ -224,16 +301,8 @@ public class GuiUtil {
         input.setMaxLength(6);
         input.setBordered(false);
         input.setValue(String.valueOf(initialValue));
-        input.setResponder(s -> {
-            try {
-                String sValue = (s == null || s.isBlank()) ? "0" : s.replaceFirst("^0+(?=.)", "");
-                if (!sValue.equals(s)) {
-                    input.setValue(sValue);
-                }
-                int limit = Integer.parseInt(sValue);
-                onCommit.accept(limit);
-            } catch (Throwable ignored) {}
-        });
+        input.setFilter(value -> value.chars().allMatch(character -> character >= '0' && character <= '9'));
+        input.setResponder(value -> onCommit.accept(value.isEmpty() ? 0 : Integer.parseInt(value)));
         return input;
     }
 }

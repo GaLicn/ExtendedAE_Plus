@@ -37,12 +37,13 @@ public class InfinityBigIntegerCellItem extends Item implements ICellWorkbenchIt
                                 @Nullable Level world,
                                 @NotNull List<Component> tooltip,
                                 @NotNull TooltipFlag context) {
-        tooltip.add(Component.translatable("tooltip.extendedae_plus.infinity_biginteger_cell"));
+        tooltip.add(Component.translatable("tooltip.extendedae_plus.infinity_biginteger_cell.line.1"));
+        tooltip.add(Component.translatable("tooltip.extendedae_plus.infinity_biginteger_cell.line.2"));
 
         Preconditions.checkArgument(stack.getItem() == this);
         // 仅在 ItemStack 自身存在 UUID 时显示 UUID，避免触发持久化或加载逻辑
         CompoundTag tag = stack.getTag();
-        if (tag != null && tag.contains(InfinityConstants.INFINITY_CELL_UUID)) {
+        if (tag != null && tag.hasUUID(InfinityConstants.INFINITY_CELL_UUID)) {
             String uuidStr = tag.getUUID(InfinityConstants.INFINITY_CELL_UUID).toString();
             tooltip.add(
                     Component.literal("UUID: ").withStyle(ChatFormatting.GRAY).append(Component.literal(uuidStr).withStyle(ChatFormatting.YELLOW))

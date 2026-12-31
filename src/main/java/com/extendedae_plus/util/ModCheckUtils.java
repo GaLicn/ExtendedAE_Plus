@@ -14,6 +14,7 @@ public class ModCheckUtils {
 
     public static final String
             MODID_JEI = "jei",
+            MODID_TMRV = "toomanyrecipeviewers",
             MODID_EMI = "emi",
             MODID_AE = "ae2",
             MODID_AAE = "advanced_ae",
@@ -24,13 +25,19 @@ public class ModCheckUtils {
             MODID_MAE2 = "mae2",
             MODID_MEGA = "megacells",
             MODID_EPA = "expandedae",
-            MODID_JEC = "jecharacters";
+            MODID_JEC = "jecharacters",
+            MODID_CURIOS = "curios";
 
     /**
      * 检查指定模组是否存在
      */
     public static boolean isLoaded(String modid) {
         return MOD_LIST != null && MOD_LIST.getModFileById(modid) != null;
+    }
+
+    /** TMRV 提供 JEI 标识但不包含 JEI 实现类，访问这些类前必须排除该环境。 */
+    public static boolean isJeiIntegrationEnabled() {
+        return isLoaded(MODID_JEI) && !isLoaded(MODID_TMRV) && !isLoaded(MODID_EMI);
     }
 
     /**

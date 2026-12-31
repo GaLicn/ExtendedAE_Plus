@@ -1,6 +1,7 @@
 package com.extendedae_plus.integration.jei;
 
 import mezz.jei.api.ingredients.ITypedIngredient;
+import mezz.jei.api.runtime.IBookmarkOverlay;
 import mezz.jei.api.runtime.IJeiRuntime;
 import mezz.jei.common.input.MouseUtil;
 import mezz.jei.gui.bookmarks.IBookmark;
@@ -22,7 +23,12 @@ public final class JeiBookmarkBridge {
     public static List<? extends ITypedIngredient<?>> getBookmarkList() {
         IJeiRuntime runtime = JeiRuntimeProxy.get();
         if (runtime == null) return List.of();
-        return ((BookmarkOverlay) runtime.getBookmarkOverlay()).getBookmarkList().getElements()
+        IBookmarkOverlay overlay = runtime.getBookmarkOverlay();
+        if (!(overlay instanceof BookmarkOverlay bookmarkOverlay)) {
+            // Other mods (e.g. EMI's Jemi) may provide their own IBookmarkOverlay implementation.
+            return List.of();
+        }
+        return bookmarkOverlay.getBookmarkList().getElements()
                 .stream().map(IElement::getTypedIngredient).toList();
     }
 
@@ -38,6 +44,7 @@ public final class JeiBookmarkBridge {
 
         // 两侧叠层都会返回各自的历史记录；配方界面也保留流体和化学品的类型信息。
         return Stream.of(runtime.getIngredientListOverlay(), runtime.getBookmarkOverlay(), runtime.getRecipesGui())
+                .filter(IRecipeFocusSource.class::isInstance)
                 .map(IRecipeFocusSource.class::cast)
                 .flatMap(source -> source.getIngredientUnderMouse(mouseX, mouseY));
     }
@@ -45,10 +52,12 @@ public final class JeiBookmarkBridge {
     public static void addBookmark(Object ingredient) {
         IJeiRuntime runtime = JeiRuntimeProxy.get();
         if (runtime == null || ingredient == null) return;
+        IBookmarkOverlay overlay = runtime.getBookmarkOverlay();
+        if (!(overlay instanceof BookmarkOverlay bookmarkOverlay)) return;
 
         // 新版 IngredientManager 根据已注册类型识别物品、流体及 Mekanism 化学品。
         runtime.getIngredientManager().createTypedIngredient(ingredient)
-                .ifPresent(typed -> ((BookmarkOverlay) runtime.getBookmarkOverlay()).getBookmarkList().add(typed));
+                .ifPresent(typed -> bookmarkOverlay.getBookmarkList().add(typed));
     }
 
     public static Optional<IBookmark> getBookmarkUnderMouse() {
@@ -69,7 +78,9 @@ public final class JeiBookmarkBridge {
     public static void removeBookmark(Object ingredient) {
         IJeiRuntime runtime = JeiRuntimeProxy.get();
         if (runtime == null || ingredient == null) return;
+        IBookmarkOverlay overlay = runtime.getBookmarkOverlay();
+        if (!(overlay instanceof BookmarkOverlay bookmarkOverlay)) return;
         runtime.getIngredientManager().createTypedIngredient(ingredient)
-                .ifPresent(typed -> ((BookmarkOverlay) runtime.getBookmarkOverlay()).getBookmarkList().remove(typed));
+                .ifPresent(typed -> bookmarkOverlay.getBookmarkList().remove(typed));
     }
 }
