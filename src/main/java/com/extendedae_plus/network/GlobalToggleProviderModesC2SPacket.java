@@ -73,26 +73,28 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
 
     public static void handle(final GlobalToggleProviderModesC2SPacket message, final IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (!(context.player() instanceof ServerPlayer player)) return;
-
-            var level = player.serverLevel();
-            var blockEntity = level.getBlockEntity(message.controllerBlockPos);
-
-            if (!(blockEntity instanceof IInWorldGridNodeHost gridNodeHost)) return;
-
-            var gridNode = gridNodeHost.getGridNode(null);
-            if (gridNode == null) return;
-
-            IGrid grid = gridNode.getGrid();
-            if (grid == null) return;
-
-            int affectedCount = applyToAllPatternProviders(grid, message);
-
-            // 给发起者一个短暂的行动条提示，方便知道本次操作实际影响了多少个供应器
-            player.displayClientMessage(
-                    Component.translatable("extendedae_plus.message.global_toggle_applied", affectedCount),
-                    true);
+            if (context.player() instanceof ServerPlayer player) {
+                message.handleOnServer(player);
+            }
         });
+    }
+
+    public void handleOnServer(ServerPlayer player) {
+        var level = player.serverLevel();
+        var blockEntity = level.getBlockEntity(controllerBlockPos);
+
+        if (!(blockEntity instanceof IInWorldGridNodeHost gridNodeHost)) return;
+
+        var gridNode = gridNodeHost.getGridNode(null);
+        if (gridNode == null) return;
+
+        IGrid grid = gridNode.getGrid();
+        if (grid == null) return;
+
+        int affectedCount = applyToAllPatternProviders(grid, this);
+        player.displayClientMessage(
+                Component.translatable("extendedae_plus.message.global_toggle_applied", affectedCount),
+                true);
     }
 
     private static int applyToAllPatternProviders(IGrid grid, GlobalToggleProviderModesC2SPacket message) {
@@ -120,8 +122,11 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
         if (smartDoublingOperation != Operation.NOOP && manager.hasSetting(EAPSettings.SMART_DOUBLING)) {
             var current = SmartDoublingMode.get(manager);
             var next = switch (smartDoublingOperation) {
-                case SET_AUTO -> SmartDoublingMode.MACHINE_AWARE;
-                case SET_MANUAL -> SmartDoublingMode.LEGACY;
+                case TOGGLE_DOUBLING_MODE -> switch (current) {
+                    case OFF -> SmartDoublingMode.OFF;
+                    case LEGACY -> SmartDoublingMode.MACHINE_AWARE;
+                    case MACHINE_AWARE -> SmartDoublingMode.LEGACY;
+                };
                 default -> calculateTargetState(current != SmartDoublingMode.OFF, smartDoublingOperation)
                         ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
             };
@@ -151,8 +156,7 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
             case SET_TRUE -> true;
             case SET_FALSE -> false;
             case TOGGLE -> !currentValue;
-            case SET_AUTO, SET_MANUAL -> currentValue;
-            case NOOP -> currentValue;
+            case NOOP, TOGGLE_DOUBLING_MODE -> currentValue;
         };
     }
 
@@ -169,8 +173,7 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
         SET_TRUE((byte) 1),  // 强制开启
         SET_FALSE((byte) 2), // 强制关闭
         TOGGLE((byte) 3),    // 切换当前状态
-        SET_AUTO((byte) 4),  // 全部设为自动翻倍
-        SET_MANUAL((byte) 5); // 全部设为手动翻倍
+        TOGGLE_DOUBLING_MODE((byte) 6);
 
         public final byte id;
 
@@ -183,8 +186,7 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
                 case 1 -> SET_TRUE;
                 case 2 -> SET_FALSE;
                 case 3 -> TOGGLE;
-                case 4 -> SET_AUTO;
-                case 5 -> SET_MANUAL;
+                case 6 -> TOGGLE_DOUBLING_MODE;
                 default -> NOOP;
             };
         }

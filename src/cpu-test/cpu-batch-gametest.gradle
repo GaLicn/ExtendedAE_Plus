@@ -5,7 +5,8 @@ def cpuTest = sourceSets.create('cpuBatchGameTest') {
     java.destinationDirectory = layout.buildDirectory.dir('classes/java/cpu-batch-core')
     java.setSrcDirs(['src/cpu-test/java', 'src/test/java'])
     java.include '**/BatchDispatchTestNetwork.java', '**/CpuBatchApiGameTests.java',
-            '**/MachineBatchGameTests.java', '**/MixedInputBatchGameTests.java'
+            '**/MachineBatchGameTests.java', '**/MixedInputBatchGameTests.java',
+            '**/GlobalProviderModesGameTests.java'
     resources.setSrcDirs(['src/test/resources/machine-batch'])
     compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     runtimeClasspath = (runtimeClasspath + sourceSets.main.output).filter { file ->
