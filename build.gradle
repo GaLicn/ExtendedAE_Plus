@@ -311,7 +311,9 @@ if (providers.gradleProperty('issue176GameTest').isPresent()) {
     apply from: 'src/test/issue176-gametest.gradle'
 }
 
-if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
+if (providers.gradleProperty('cpuBatchProfile').isPresent()) {
+    apply from: 'src/cpu-test/cpu-batch-gametest.gradle'
+} else if (providers.gradleProperty('machineBatchGameTest').isPresent()) {
     apply from: 'src/test/machine-batch-gametest.gradle'
 }
 

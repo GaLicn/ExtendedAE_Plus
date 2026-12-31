@@ -182,6 +182,30 @@ public final class AdaptiveBatchPreparation {
         return result;
     }
 
+    /** 复制经槽位、材料键及数量核实的单份线性输入。 */
+    public static @Nullable KeyCounter[] copyLinearInputs(IPatternDetails pattern, KeyCounter[] singleInputs,
+            long copies) {
+        var expected = pattern.getInputs();
+        if (expected.length != singleInputs.length || expected.length == 0) return null;
+        try {
+            for (int i = 0; i < expected.length; i++) {
+                var options = expected[i].getPossibleInputs();
+                if (options.length != 1 || singleInputs[i] == null) return null;
+                var entries = singleInputs[i].iterator();
+                if (!entries.hasNext()) return null;
+                var entry = entries.next();
+                if (entries.hasNext() || !options[0].what().equals(entry.getKey())
+                        || options[0].amount() <= 0 || expected[i].getMultiplier() <= 0
+                        || entry.getLongValue() != Math.multiplyExact(options[0].amount(), expected[i].getMultiplier())) {
+                    return null;
+                }
+            }
+            return scaleInputs(singleInputs, copies);
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+    }
+
     private static KeyCounter[] scaleInputs(KeyCounter[] inputHolder, long multiplier) {
         KeyCounter[] result = new KeyCounter[inputHolder.length];
         for (int i = 0; i < inputHolder.length; i++) {

@@ -1,0 +1,27 @@
+if (providers.gradleProperty('cpuBatchProfile').get() != 'core') {
+    throw new GradleException('公共 CPU 批次接口测试仅支持 core 配置')
+}
+def cpuTest = sourceSets.create('cpuBatchGameTest') {
+    java.destinationDirectory = layout.buildDirectory.dir('classes/java/cpu-batch-core')
+    java.setSrcDirs(['src/cpu-test/java', 'src/test/java'])
+    java.include '**/BatchDispatchTestNetwork.java', '**/CpuBatchApiGameTests.java',
+            '**/MachineBatchGameTests.java', '**/MixedInputBatchGameTests.java'
+    resources.setSrcDirs(['src/test/resources/machine-batch'])
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    runtimeClasspath = (runtimeClasspath + sourceSets.main.output).filter { file ->
+        !file.name.startsWith('kubejs-') && !file.name.startsWith('rhino-')
+    }
+}
+
+configurations.named(cpuTest.runtimeClasspathConfigurationName) {
+    extendsFrom configurations.runtimeClasspath
+    exclude group: 'curse.maven', module: 'jade-324717'
+    exclude group: 'maven.modrinth', module: 'neoecoae'
+}
+
+neoForge.mods[mod_id].sourceSet(cpuTest)
+neoForge.runs.gameTestServer {
+    sourceSet = cpuTest
+    gameDirectory = layout.buildDirectory.dir('cpu-batch-game-core')
+    logLevel = org.slf4j.event.Level.INFO
+}

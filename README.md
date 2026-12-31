@@ -23,6 +23,8 @@ https://github.com/NeoForged/NeoForm/blob/main/Mojang.md
 
 [吞噬盘 BigInteger 插入 API](docs/devourer-cell-api.md)
 
+[自动智能翻倍 CPU 接入 API](docs/cpu-batch-api.md)
+
 Additional Resources: 
 ==========
 Community Documentation: https://docs.neoforged.net/  
