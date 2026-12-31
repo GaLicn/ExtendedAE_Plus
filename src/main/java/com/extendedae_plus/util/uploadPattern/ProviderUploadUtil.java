@@ -1,4 +1,4 @@
-﻿package com.extendedae_plus.util.uploadPattern;
+package com.extendedae_plus.util.uploadPattern;
 
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.inventories.InternalInventory;
