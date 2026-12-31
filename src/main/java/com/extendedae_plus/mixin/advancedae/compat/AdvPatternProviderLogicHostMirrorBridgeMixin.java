@@ -1,14 +1,19 @@
 package com.extendedae_plus.mixin.advancedae.compat;
 
+import appeng.api.config.YesNo;
 import appeng.api.inventories.InternalInventory;
+import appeng.api.upgrades.IUpgradeableObject;
 import appeng.api.util.IConfigManager;
 import appeng.block.crafting.PushDirection;
 import appeng.parts.AEBasePart;
 import com.extendedae_plus.api.advancedBlocking.IAdvancedBlocking;
 import com.extendedae_plus.api.bridge.MirrorPatternProviderMasterBridge;
+import com.extendedae_plus.api.bridge.PatternProviderLogicSyncBridge;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Nameable;
+import net.minecraft.world.level.ItemLike;
+import net.pedroksl.advanced_ae.api.AAESettings;
 import net.pedroksl.advanced_ae.common.logic.AdvPatternProviderLogicHost;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
@@ -70,12 +75,23 @@ public interface AdvPatternProviderLogicHostMirrorBridgeMixin extends MirrorPatt
 
     @Override
     default long eap$getMirrorPatternSyncVersion() {
-        // AdvancedAE 未提供库存变更版本号，镜像按内容进行轻量比对。
-        return Long.MIN_VALUE;
+        return ((AdvPatternProviderLogicHost) (Object) this).getLogic() instanceof PatternProviderLogicSyncBridge bridge
+                ? bridge.eap$getPatternSyncVersion() : Long.MIN_VALUE;
     }
 
     @Override
     default int eap$getMirrorUnlockedPatternSlots() {
         return this.eap$getMirrorPatternInventory().size();
+    }
+
+    @Override
+    default boolean eap$isMirrorFilteredImport() {
+        return this.eap$getMirrorConfigManager().getSetting(AAESettings.FILTERED_IMPORT) == YesNo.YES;
+    }
+
+    @Override
+    default boolean eap$hasMirrorUpgrade(ItemLike upgrade) {
+        return ((AdvPatternProviderLogicHost) (Object) this).getLogic() instanceof IUpgradeableObject upgradable
+                && upgradable.getUpgrades().isInstalled(upgrade);
     }
 }

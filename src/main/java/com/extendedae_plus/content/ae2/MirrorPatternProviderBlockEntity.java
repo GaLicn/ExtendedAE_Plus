@@ -1,8 +1,12 @@
 package com.extendedae_plus.content.ae2;
 
 import appeng.api.config.Setting;
+import appeng.api.crafting.IPatternDetails;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IManagedGridNode;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
+import appeng.api.upgrades.IUpgradeableObject;
 import appeng.api.util.IConfigManager;
 import appeng.block.crafting.PatternProviderBlock;
 import appeng.block.crafting.PushDirection;
@@ -10,6 +14,7 @@ import appeng.blockentity.crafting.PatternProviderBlockEntity;
 import appeng.blockentity.networking.CableBusBlockEntity;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
+import appeng.helpers.patternprovider.PatternProviderTarget;
 import appeng.parts.AEBasePart;
 import appeng.util.SettingsFrom;
 import appeng.util.CustomNameUtil;
@@ -18,13 +23,19 @@ import com.extendedae_plus.api.advancedBlocking.IAdvancedBlocking;
 import com.extendedae_plus.api.bridge.MirrorPatternProviderMasterBridge;
 import com.extendedae_plus.api.bridge.PatternProviderPageUnlockBridge;
 import com.extendedae_plus.api.bridge.PatternProviderLogicSyncBridge;
+import com.extendedae_plus.compat.AdvancedAECompat;
+import com.extendedae_plus.compat.AppliedFluxCompat;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.init.ModBlockEntities;
+import com.extendedae_plus.mixin.ae2.accessor.GenericStackInvAccessor;
+import com.extendedae_plus.mixin.ae2.accessor.PatternProviderLogicAccessor;
+import com.extendedae_plus.util.ModCheckUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -33,13 +44,19 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
 
 public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity {
     private static final String TAG_MASTER = "mirrorMaster";
@@ -63,9 +80,16 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
     @Nullable
     private Direction masterSide;
 
+    @Nullable
+    private ResolvedMaster cachedMaster;
     private long nextSyncTick = Long.MIN_VALUE;
     private long lastSyncedPatternVersion = UNKNOWN_PATTERN_SYNC_VERSION;
+    @Nullable
+    private InternalInventory lastSyncedPatternInventory;
+    private int lastSyncedUnlockedSlots = -1;
     private boolean needsUnboundPatternCleanup;
+    @Nullable
+    private Consumer<MirrorPatternProviderMasterBridge> energyDistributor;
 
     public record MasterLocation(ResourceKey<Level> dimension, BlockPos pos, @Nullable Direction side) {
         public MasterLocation {
@@ -107,11 +131,26 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
     }
 
     private void serverTick(ServerLevel level) {
-        if (level.getGameTime() < this.nextSyncTick) {
-            return;
+        boolean syncDue = level.getGameTime() >= this.nextSyncTick;
+        if (!syncDue && !hasMasterBinding()) return;
+        var resolvedMaster = this.resolveBoundMaster();
+        if (syncDue) {
+            this.nextSyncTick = level.getGameTime() + this.syncBoundMaster(resolvedMaster);
         }
 
-        this.nextSyncTick = level.getGameTime() + this.syncBoundMaster();
+        var master = resolvedMaster == null ? null : resolvedMaster.host();
+        if (master != null) {
+            ((MirrorLogic) this.getLogic()).setFilteredImport(master.eap$isMirrorFilteredImport());
+        }
+        if (master != null && ModCheckUtils.isAppfluxLoading() && getMainNode().isActive()
+                && AppliedFluxCompat.hasInductionCard(master)) {
+            if (this.energyDistributor == null) {
+                this.energyDistributor = AppliedFluxCompat.createMirrorEnergyDistributor(this);
+            }
+            this.energyDistributor.accept(master);
+        } else {
+            this.clearEnergyDistributor();
+        }
     }
 
     @Override
@@ -119,7 +158,26 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         super.onReady();
         if (this.getLevel() instanceof ServerLevel serverLevel) {
             this.scheduleImmediateSync();
-            this.nextSyncTick = serverLevel.getGameTime() + this.syncBoundMaster();
+            this.nextSyncTick = serverLevel.getGameTime() + this.syncBoundMaster(this.resolveBoundMaster());
+        }
+    }
+
+    @Override
+    public void setRemoved() {
+        this.clearEnergyDistributor();
+        super.setRemoved();
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        this.clearEnergyDistributor();
+        super.onChunkUnloaded();
+    }
+
+    private void clearEnergyDistributor() {
+        if (this.energyDistributor != null) {
+            this.energyDistributor.accept(null);
+            this.energyDistributor = null;
         }
     }
 
@@ -170,12 +228,21 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         var patternInventory = this.getPatternInventory();
         var snapshot = this.copyInventoryContents(patternInventory);
 
-        this.clearInventory(patternInventory);
-        this.getLogic().updatePatterns();
+        var logic = (MirrorLogic) this.getLogic();
+        logic.beginPatternBatch();
+        try {
+            this.clearInventory(patternInventory);
+        } finally {
+            logic.endPatternBatch();
+        }
         super.addAdditionalDrops(level, pos, drops);
 
-        this.restoreInventoryContents(patternInventory, snapshot);
-        this.getLogic().updatePatterns();
+        logic.beginPatternBatch();
+        try {
+            this.restoreInventoryContents(patternInventory, snapshot);
+        } finally {
+            logic.endPatternBatch();
+        }
     }
 
     @Override
@@ -224,11 +291,7 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
     /** 返回当前实际主机；高级样板供应器会通过兼容桥接暴露在这里。 */
     @Nullable
     public MirrorPatternProviderMasterBridge getMirrorMaster() {
-        if (!(this.getLevel() instanceof ServerLevel serverLevel)) {
-            return null;
-        }
-
-        var master = this.resolveBoundMaster(serverLevel);
+        var master = this.resolveBoundMaster();
         return master != null ? master.host() : null;
     }
 
@@ -281,7 +344,7 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         return Component.translatable("extendedae_plus.message.mirror_pattern_provider.unbound");
     }
 
-    private int syncBoundMaster() {
+    private int syncBoundMaster(@Nullable ResolvedMaster master) {
         if (this.masterDimension == null || this.masterPos == null) {
             if (this.needsUnboundPatternCleanup) {
                 this.needsUnboundPatternCleanup = false;
@@ -292,11 +355,6 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
             return UNLOADED_MASTER_RETRY_INTERVAL;
         }
 
-        if (!(this.getLevel() instanceof ServerLevel serverLevel)) {
-            return UNLOADED_MASTER_RETRY_INTERVAL;
-        }
-
-        var master = this.resolveBoundMaster(serverLevel);
         if (master != null) {
             return this.syncFromMaster(master) ? FAST_SYNC_INTERVAL : STABLE_SYNC_INTERVAL;
         }
@@ -312,38 +370,21 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         return UNLOADED_MASTER_RETRY_INTERVAL;
     }
 
+    // Called only after a failed lookup. An unloaded chunk is not a broken binding.
     private boolean shouldClearBrokenBinding() {
-        if (this.masterDimension == null || this.masterPos == null) {
-            return false;
-        }
-
-        if (!(this.getLevel() instanceof ServerLevel serverLevel)) {
-            return true;
-        }
-
-        var target = this.getBoundMasterLocation();
-        if (target == null) {
-            return false;
-        }
-
-        var masterLevel = target.dimension() == serverLevel.dimension()
-                ? serverLevel
-                : serverLevel.getServer().getLevel(target.dimension());
-        if (masterLevel == null || !masterLevel.hasChunkAt(target.pos())) {
-            return false;
-        }
-
-        return this.resolveMaster(serverLevel, target) == null;
+        return this.getLoadedMasterLevel() != null;
     }
 
     private boolean clearMasterBinding(boolean clearMirroredPatterns) {
         var hadBinding = this.masterDimension != null || this.masterPos != null;
+        this.clearEnergyDistributor();
 
         this.masterDimension = null;
         this.masterPos = null;
         this.masterSide = null;
         this.invalidatePatternSyncState();
         this.needsUnboundPatternCleanup = false;
+        ((MirrorLogic) this.getLogic()).setFilteredImport(false);
 
         var changed = hadBinding;
         if (clearMirroredPatterns) {
@@ -364,6 +405,7 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         this.masterSide = master.side();
         this.needsUnboundPatternCleanup = false;
         if (changed) {
+            ((MirrorLogic) this.getLogic()).setFilteredImport(false);
             this.invalidatePatternSyncState();
         }
         return changed;
@@ -371,6 +413,7 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
 
     private boolean syncFromMaster(ResolvedMaster master) {
         var bindingChanged = this.setBoundMaster(master.location());
+        this.cachedMaster = master;
         var changed = bindingChanged;
         changed |= this.syncMirroredSettings(master.host());
         changed |= this.syncMirroredPatterns(master.host(), bindingChanged);
@@ -383,6 +426,7 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
     }
 
     private boolean syncMirroredSettings(MirrorPatternProviderMasterBridge master) {
+        ((MirrorLogic) this.getLogic()).setFilteredImport(master.eap$isMirrorFilteredImport());
         if (!this.hasDifferentMirroredSettings(master)) {
             return false;
         }
@@ -446,35 +490,41 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
 
     private boolean syncMirroredPatterns(MirrorPatternProviderMasterBridge master, boolean forceSync) {
         var masterPatternVersion = master.eap$getMirrorPatternSyncVersion();
+        var masterInventory = master.eap$getMirrorPatternInventory();
+        var masterUnlockedSlots = master.eap$getMirrorUnlockedPatternSlots();
         if (!forceSync && masterPatternVersion != UNKNOWN_PATTERN_SYNC_VERSION
-                && masterPatternVersion == this.lastSyncedPatternVersion) {
+                && masterPatternVersion == this.lastSyncedPatternVersion
+                && masterInventory == this.lastSyncedPatternInventory
+                && masterUnlockedSlots == this.lastSyncedUnlockedSlots) {
             return false;
         }
 
         var mirrorInventory = this.getPatternInventory();
-        var masterInventory = master.eap$getMirrorPatternInventory();
-        var masterUnlockedSlots = master.eap$getMirrorUnlockedPatternSlots();
         var mirrorSize = mirrorInventory.size();
         var masterSize = masterInventory.size();
         var changed = false;
 
-        for (int slot = 0; slot < mirrorSize; slot++) {
-            var desiredStack = slot < masterUnlockedSlots && slot < masterSize
-                    ? masterInventory.getStackInSlot(slot)
-                    : ItemStack.EMPTY;
-            var currentStack = mirrorInventory.getStackInSlot(slot);
-            if (!sameStack(desiredStack, currentStack)) {
-                mirrorInventory.setItemDirect(slot, desiredStack.isEmpty() ? ItemStack.EMPTY : desiredStack.copy());
-                changed = true;
+        var logic = (MirrorLogic) this.getLogic();
+        logic.beginPatternBatch();
+        try {
+            for (int slot = 0; slot < mirrorSize; slot++) {
+                var desiredStack = slot < masterUnlockedSlots && slot < masterSize
+                        ? masterInventory.getStackInSlot(slot)
+                        : ItemStack.EMPTY;
+                var currentStack = mirrorInventory.getStackInSlot(slot);
+                if (!sameStack(desiredStack, currentStack)) {
+                    mirrorInventory.setItemDirect(slot, desiredStack.isEmpty() ? ItemStack.EMPTY : desiredStack.copy());
+                    changed = true;
+                }
             }
-        }
-
-        if (changed) {
-            this.getLogic().updatePatterns();
+        } finally {
+            logic.endPatternBatch();
         }
 
         if (masterPatternVersion != UNKNOWN_PATTERN_SYNC_VERSION) {
             this.lastSyncedPatternVersion = masterPatternVersion;
+            this.lastSyncedPatternInventory = masterInventory;
+            this.lastSyncedUnlockedSlots = masterUnlockedSlots;
         } else if (changed) {
             this.invalidatePatternSyncState();
         }
@@ -486,15 +536,17 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         var patternInventory = this.getPatternInventory();
         var changed = false;
 
-        for (int slot = 0; slot < patternInventory.size(); slot++) {
-            if (!patternInventory.getStackInSlot(slot).isEmpty()) {
-                patternInventory.setItemDirect(slot, ItemStack.EMPTY);
-                changed = true;
+        var logic = (MirrorLogic) this.getLogic();
+        logic.beginPatternBatch();
+        try {
+            for (int slot = 0; slot < patternInventory.size(); slot++) {
+                if (!patternInventory.getStackInSlot(slot).isEmpty()) {
+                    patternInventory.setItemDirect(slot, ItemStack.EMPTY);
+                    changed = true;
+                }
             }
-        }
-
-        if (changed) {
-            this.getLogic().updatePatterns();
+        } finally {
+            logic.endPatternBatch();
         }
 
         return changed;
@@ -535,21 +587,37 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
     }
 
     private void invalidatePatternSyncState() {
+        this.cachedMaster = null;
         this.lastSyncedPatternVersion = UNKNOWN_PATTERN_SYNC_VERSION;
+        this.lastSyncedPatternInventory = null;
+        this.lastSyncedUnlockedSlots = -1;
     }
 
     @Nullable
-    private MasterLocation getBoundMasterLocation() {
-        if (this.masterDimension == null || this.masterPos == null) {
-            return null;
+    private ServerLevel getLoadedMasterLevel() {
+        if (!hasMasterBinding() || !(getLevel() instanceof ServerLevel level)) return null;
+        var masterLevel = masterDimension == level.dimension() ? level : level.getServer().getLevel(masterDimension);
+        return masterLevel != null && masterLevel.hasChunkAt(masterPos) ? masterLevel : null;
+    }
+
+    @Nullable
+    private ResolvedMaster resolveBoundMaster() {
+        var level = getLoadedMasterLevel();
+        var block = level == null ? null : level.getBlockEntity(masterPos);
+        // Reuse the adapter, never the card state. A part can change without replacing its cable bus.
+        if (cachedMaster != null) {
+            if (block != null && !block.isRemoved()) {
+                Object current = masterSide == null ? block
+                        : block instanceof CableBusBlockEntity bus ? bus.getCableBus().getPart(masterSide) : null;
+                var host = cachedMaster.host();
+                if (current == (host instanceof Ae2MasterAdapter adapter ? adapter.host : host)) {
+                    return cachedMaster;
+                }
+            }
+            invalidatePatternSyncState();
         }
-        return new MasterLocation(this.masterDimension, this.masterPos, this.masterSide);
-    }
-
-    @Nullable
-    private ResolvedMaster resolveBoundMaster(ServerLevel serverLevel) {
-        var target = this.getBoundMasterLocation();
-        return target != null ? this.resolveMaster(serverLevel, target) : null;
+        cachedMaster = resolveMaster(block, masterSide);
+        return cachedMaster;
     }
 
     @Nullable
@@ -728,6 +796,12 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         }
 
         @Override
+        public boolean eap$hasMirrorUpgrade(ItemLike upgrade) {
+            return host.getLogic() instanceof IUpgradeableObject upgradable
+                    && upgradable.getUpgrades().isInstalled(upgrade);
+        }
+
+        @Override
         public java.util.EnumSet<Direction> eap$getMirrorTargets() {
             return host.getTargets();
         }
@@ -775,10 +849,185 @@ public class MirrorPatternProviderBlockEntity extends PatternProviderBlockEntity
         }
     }
 
-    private static final class MirrorLogic extends PatternProviderLogic {
+    public static final class MirrorLogic extends PatternProviderLogic {
+        private static final String TAG_INPUT_FACE = "eap_mirror_input_face";
+        private static final String TAG_TRACKED_OUTPUTS = "eap_mirror_tracked_outputs";
+        private static final String TAG_FILTERED_IMPORT = "eap_mirror_filtered_import";
+
+        private final MirrorPatternProviderBlockEntity mirrorHost;
+        private final Map<AEKey, Direction> inputFaces = new HashMap<>();
+        private final Set<AEKey> knownOutputs = new HashSet<>();
+        private final Set<AEKey> currentOutputs = new HashSet<>();
+        private final MirrorTargetCache[] targets = new MirrorTargetCache[6];
+        private boolean filteredImport;
+        private boolean batchingPatterns;
+        private boolean patternsDirty;
+
         private MirrorLogic(IManagedGridNode mainNode, MirrorPatternProviderBlockEntity mirrorHost,
                 int patternInventorySize) {
             super(mainNode, mirrorHost, patternInventorySize);
+            this.mirrorHost = mirrorHost;
+            var returnInventory = this.getReturnInv();
+            var previous = returnInventory.getFilter();
+            ((GenericStackInvAccessor) returnInventory).eap$setFilter(what ->
+                    (previous == null || previous.matches(what)) && this.allowReturn(what));
+        }
+
+        private void setFilteredImport(boolean enabled) {
+            if (this.filteredImport != enabled) {
+                this.filteredImport = enabled;
+                this.saveChanges();
+            }
+        }
+
+        // Applied Flux adds this method; only the mirror's server tick may distribute FE.
+        public boolean isActive() {
+            return false;
+        }
+
+        private void beginPatternBatch() {
+            this.batchingPatterns = true;
+        }
+
+        private void endPatternBatch() {
+            this.batchingPatterns = false;
+            if (this.patternsDirty) {
+                this.patternsDirty = false;
+                this.updatePatterns();
+            }
+        }
+
+        private boolean allowReturn(AEKey what) {
+            if (!this.mirrorHost.hasMasterBinding()) {
+                return true;
+            }
+            var master = this.mirrorHost.getMirrorMaster();
+            if (master == null) {
+                return !this.filteredImport;
+            }
+            this.setFilteredImport(master.eap$isMirrorFilteredImport());
+            if (!this.filteredImport) {
+                return true;
+            }
+            if (this.currentOutputs.contains(what)) {
+                return true;
+            }
+            var grid = this.mirrorHost.getMainNode().getGrid();
+            return this.knownOutputs.contains(what) && grid != null
+                    && grid.getCraftingService().isRequesting(what);
+        }
+
+        @Override
+        public void updatePatterns() {
+            if (this.batchingPatterns) {
+                this.patternsDirty = true;
+                return;
+            }
+            super.updatePatterns();
+            this.currentOutputs.clear();
+            var changed = false;
+            // Keep output history for in-flight crafts; allowReturn checks the mirror grid's requests.
+            for (var pattern : this.getAvailablePatterns()) {
+                for (var output : pattern.getOutputs()) {
+                    this.currentOutputs.add(output.what());
+                    changed |= this.knownOutputs.add(output.what());
+                }
+            }
+            if (changed) {
+                this.saveChanges();
+            }
+        }
+
+        public void beginMirrorPush(IPatternDetails pattern) {
+            if (!super.isBusy()) {
+                this.inputFaces.clear();
+                // Cached patterns retain their faces even while the master's chunk is unloaded.
+                if (ModCheckUtils.isAAELoading()) {
+                    AdvancedAECompat.getInputFaces(pattern).forEach((key, face) -> {
+                        if (face != null) {
+                            this.inputFaces.put(key, face);
+                        }
+                    });
+                }
+            }
+        }
+
+        @Nullable
+        public PatternProviderTarget findRoutedTarget(Direction side) {
+            if (this.inputFaces.isEmpty() || !(this.mirrorHost.getLevel() instanceof ServerLevel level)) {
+                return null;
+            }
+            int index = side.get3DDataValue();
+            if (this.targets[index] == null) {
+                this.targets[index] = new MirrorTargetCache(level, this.mirrorHost.getBlockPos().relative(side),
+                        ((PatternProviderLogicAccessor) (Object) this).eap$actionSource(), inputFaces, side.getOpposite());
+            }
+            return this.targets[index];
+        }
+
+        public void clearCompletedInputFaces() {
+            if (!super.isBusy()) {
+                this.inputFaces.clear();
+            }
+        }
+
+        @Override
+        public void clearContent() {
+            super.clearContent();
+            this.inputFaces.clear();
+            this.knownOutputs.clear();
+            this.currentOutputs.clear();
+            this.setFilteredImport(false);
+        }
+
+        @Override
+        public void writeToNBT(CompoundTag tag) {
+            super.writeToNBT(tag);
+            // Store each face with AE2's pending stack so a partial send survives reloads.
+            var pending = tag.getList(NBT_SEND_LIST, Tag.TAG_COMPOUND);
+            for (int i = 0; i < pending.size(); i++) {
+                var entry = pending.getCompound(i);
+                var stack = GenericStack.readTag(entry);
+                var face = stack == null ? null : this.inputFaces.get(stack.what());
+                if (face != null) {
+                    entry.putByte(TAG_INPUT_FACE, (byte) face.get3DDataValue());
+                }
+            }
+            var tracked = new ListTag();
+            // shortcut: keep history through grid rebuilds; add pruning if pattern churn grows NBT.
+            for (var output : this.knownOutputs) {
+                tracked.add(GenericStack.writeTag(new GenericStack(output, 1)));
+            }
+            if (!tracked.isEmpty()) {
+                tag.put(TAG_TRACKED_OUTPUTS, tracked);
+            } else {
+                tag.remove(TAG_TRACKED_OUTPUTS);
+            }
+            tag.putBoolean(TAG_FILTERED_IMPORT, this.filteredImport);
+        }
+
+        @Override
+        public void readFromNBT(CompoundTag tag) {
+            super.readFromNBT(tag);
+            this.inputFaces.clear();
+            this.knownOutputs.clear();
+            this.filteredImport = tag.getBoolean(TAG_FILTERED_IMPORT);
+            var pending = tag.getList(NBT_SEND_LIST, Tag.TAG_COMPOUND);
+            for (int i = 0; i < pending.size(); i++) {
+                var entry = pending.getCompound(i);
+                var stack = GenericStack.readTag(entry);
+                int face = entry.getByte(TAG_INPUT_FACE);
+                if (stack != null && entry.contains(TAG_INPUT_FACE, Tag.TAG_BYTE) && face >= 0 && face < 6) {
+                    this.inputFaces.put(stack.what(), Direction.from3DDataValue(face));
+                }
+            }
+            var tracked = tag.getList(TAG_TRACKED_OUTPUTS, Tag.TAG_COMPOUND);
+            for (int i = 0; i < tracked.size(); i++) {
+                var stack = GenericStack.readTag(tracked.getCompound(i));
+                if (stack != null) {
+                    this.knownOutputs.add(stack.what());
+                }
+            }
         }
 
         @Override
