@@ -196,7 +196,7 @@ public final class PatternBatchLimitGameTests {
         oldYes.putString("smart_doubling", "YES");
         copy.getLogic().readFromNBT(oldYes, helper.getLevel().registryAccess());
         helper.useBlock(SECOND, player);
-        checkMenuMode(helper, player, copy, SmartDoublingMode.MACHINE_AWARE);
+        checkMenuMode(helper, player, copy, SmartDoublingMode.LEGACY);
         player.closeContainer();
         var oldNo = new CompoundTag();
         oldNo.putString("smart_doubling", "NO");

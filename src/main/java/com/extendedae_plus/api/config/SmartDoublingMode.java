@@ -10,7 +10,7 @@ public enum SmartDoublingMode {
     MACHINE_AWARE,
     LEGACY;
 
-    /** 旧版二值开关决定是否启用，缺少策略字段的已启用供应器使用机器容量模式。 */
+    /** 旧版二值开关决定是否启用，缺少策略字段的已启用供应器使用手动模式。 */
     public static SmartDoublingMode get(IConfigManager manager) {
         if (!manager.hasSetting(EAPSettings.SMART_DOUBLING)
                 || manager.getSetting(EAPSettings.SMART_DOUBLING) != YesNo.YES) {
@@ -35,11 +35,11 @@ public enum SmartDoublingMode {
         }
     }
 
-    /** AE2 读取 NBT 时会跳过缺失字段，复用同一逻辑对象加载旧存档时须还原默认策略。 */
+    /** AE2 读取 NBT 时会跳过缺失字段，旧存档中的已启用二值开关须还原为手动策略。 */
     public static void migrate(IConfigManager manager, CompoundTag tag) {
         if (!tag.contains(EAPSettings.SMART_DOUBLING_MODE.getName(), Tag.TAG_STRING)
-                && manager.getSetting(EAPSettings.SMART_DOUBLING_MODE) != MACHINE_AWARE) {
-            manager.putSetting(EAPSettings.SMART_DOUBLING_MODE, MACHINE_AWARE);
+                && manager.getSetting(EAPSettings.SMART_DOUBLING_MODE) != LEGACY) {
+            manager.putSetting(EAPSettings.SMART_DOUBLING_MODE, LEGACY);
         }
         if (!tag.contains(EAPSettings.SMART_DOUBLING.getName(), Tag.TAG_STRING)
                 && (tag.contains("eap_smart_doubling", Tag.TAG_BYTE) || tag.contains("epp_smart_doubling", Tag.TAG_BYTE))) {

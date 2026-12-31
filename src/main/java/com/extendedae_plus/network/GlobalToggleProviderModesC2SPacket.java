@@ -119,8 +119,12 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
         changed |= applySwitch(manager, EAPSettings.ADVANCED_BLOCKING, advancedBlockingOperation);
         if (smartDoublingOperation != Operation.NOOP && manager.hasSetting(EAPSettings.SMART_DOUBLING)) {
             var current = SmartDoublingMode.get(manager);
-            var next = calculateTargetState(current != SmartDoublingMode.OFF, smartDoublingOperation)
-                    ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
+            var next = switch (smartDoublingOperation) {
+                case SET_AUTO -> SmartDoublingMode.MACHINE_AWARE;
+                case SET_MANUAL -> SmartDoublingMode.LEGACY;
+                default -> calculateTargetState(current != SmartDoublingMode.OFF, smartDoublingOperation)
+                        ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
+            };
             if (current != next) {
                 SmartDoublingMode.set(manager, next);
                 changed = true;
@@ -147,6 +151,7 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
             case SET_TRUE -> true;
             case SET_FALSE -> false;
             case TOGGLE -> !currentValue;
+            case SET_AUTO, SET_MANUAL -> currentValue;
             case NOOP -> currentValue;
         };
     }
@@ -163,7 +168,9 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
         NOOP((byte) 0),      // 不执行任何操作
         SET_TRUE((byte) 1),  // 强制开启
         SET_FALSE((byte) 2), // 强制关闭
-        TOGGLE((byte) 3);    // 切换当前状态
+        TOGGLE((byte) 3),    // 切换当前状态
+        SET_AUTO((byte) 4),  // 全部设为自动翻倍
+        SET_MANUAL((byte) 5); // 全部设为手动翻倍
 
         public final byte id;
 
@@ -176,6 +183,8 @@ public class GlobalToggleProviderModesC2SPacket implements CustomPacketPayload {
                 case 1 -> SET_TRUE;
                 case 2 -> SET_FALSE;
                 case 3 -> TOGGLE;
+                case 4 -> SET_AUTO;
+                case 5 -> SET_MANUAL;
                 default -> NOOP;
             };
         }
