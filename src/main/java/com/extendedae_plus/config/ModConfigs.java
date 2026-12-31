@@ -93,7 +93,7 @@ public final class ModConfigs {
         UNIQUE_PROVIDER_AUTO_UPLOAD_ENABLE = clientBuilder
                 .comment(
                         "编码后若供应器按搜索词唯一匹配，是否直接上传到该供应器",
-                        "优先于矩阵/ECO 自动上传；未命中唯一匹配时按 uploadPriority 回退",
+                        "矩阵/ECO 自动上传失败后，才回退到唯一匹配的供应器",
                         "处理样板只可能走供应器直传，不受 uploadPriority 影响",
                         "客户端偏好：在客户端判定，多人游戏中每个玩家各自生效",
                         "默认: true"

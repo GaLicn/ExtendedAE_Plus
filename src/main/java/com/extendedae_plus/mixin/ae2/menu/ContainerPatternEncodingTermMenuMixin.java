@@ -5,6 +5,7 @@ import appeng.helpers.IPatternTerminalMenuHost;
 import appeng.menu.me.items.PatternEncodingTermMenu;
 import appeng.menu.slot.RestrictedInputSlot;
 import appeng.parts.encoding.EncodingMode;
+import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.api.upload.IPatternEncodeRequestSync;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.api.upload.UploadPreferences;
@@ -90,8 +91,7 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
     }
 
     // 服务器端：在 encode() 执行完毕后自动上传编码槽内的样板。
-    // 先尝试客户端判定的供应器唯一直传（命中即结束），未命中再走矩阵/ECO 优先级链；
-    // 处理样板矩阵不支持，只可能走供应器直传。
+    // 合成类先走矩阵/ECO 优先级链，失败后才回退到客户端判定的唯一供应器；处理样板只走供应器。
     @Inject(method = "encode", at = @At("TAIL"), remap = false)
     private void eap$serverUploadAfterEncode(CallbackInfo ci) {
         try {
@@ -125,22 +125,32 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
             // 为避免与 AE2 后续同步竞争，切到下一 tick 执行
             sp.server.execute(() -> {
                 try {
-                    if (provider != null) {
+                    if (craftingLike) {
+                        // 矩阵/ECO 先行，重复样板回收后编码槽为空，不再回退供应器。
+                        if (ProviderUploadUtil.uploadFromEncodingMenuByPriority(sp, menu, prefs)) {
+                            return;
+                        }
+                        if (this.encodedPatternSlot == null || this.encodedPatternSlot.getItem().isEmpty()) {
+                            return;
+                        }
+                    }
+                    if (processing && provider != null) {
                         UploadOutcome outcome = ProviderUploadUtil
                                 .uploadFromEncodingMenuToNamedProvider(sp, this, provider);
-                        // 成功或命中重复（已提示并回收）都终止，不再回退到矩阵/ECO
+                        // 成功或命中重复（已提示并回收）都终止。
                         if (outcome != UploadOutcome.FAILED) {
                             return;
                         }
                     }
-                    if (processing) {
-                        return;
+                    if (craftingLike && provider != null) {
+                        ProviderUploadUtil.uploadFromEncodingMenuToNamedProvider(sp, this, provider);
                     }
-                    ProviderUploadUtil.uploadFromEncodingMenuByPriority(sp, menu, prefs);
-                } catch (Throwable ignored) {
+                } catch (Throwable error) {
+                    ExtendedAEPlus.LOGGER.error("编码后自动上传样板失败", error);
                 }
             });
-        } catch (Throwable ignored) {
+        } catch (Throwable error) {
+            ExtendedAEPlus.LOGGER.error("准备编码后自动上传样板失败", error);
         }
     }
 
