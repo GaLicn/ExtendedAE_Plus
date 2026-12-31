@@ -38,8 +38,7 @@ public class GlobalToggleProviderModesC2SPacket {
         SET_TRUE((byte) 1),
         SET_FALSE((byte) 2),
         TOGGLE((byte) 3),
-        SET_AUTO((byte) 4),
-        SET_MANUAL((byte) 5);
+        TOGGLE_DOUBLING_MODE((byte) 6);
         public final byte id;
         Op(byte id) { this.id = id; }
         public static Op byId(byte id) {
@@ -47,8 +46,7 @@ public class GlobalToggleProviderModesC2SPacket {
                 case 1 -> SET_TRUE;
                 case 2 -> SET_FALSE;
                 case 3 -> TOGGLE;
-                case 4 -> SET_AUTO;
-                case 5 -> SET_MANUAL;
+                case 6 -> TOGGLE_DOUBLING_MODE;
                 default -> NOOP;
             };
         }
@@ -85,22 +83,26 @@ public class GlobalToggleProviderModesC2SPacket {
         var ctx = ctxSupplier.get();
         ctx.enqueueWork(() -> {
             ServerPlayer player = ctx.getSender();
-            if (player == null) return;
-
-            // 从控制方块实体的 AE2 节点确定 AE 网络上下文
-            var level = player.serverLevel();
-            var be = level.getBlockEntity(msg.controllerPos);
-            if (!(be instanceof NetworkPatternControllerBlockEntity controller)) return;
-            var node = controller.getGridNode(null);
-            if (node == null) return;
-            IGrid grid = node.getGrid();
-            if (grid == null) return;
-
-            int affected = applyToAllProviders(grid, msg);
-            player.displayClientMessage(
-                    Component.translatable("extendedae_plus.chat.pattern_provider.global_toggle_applied", affected), true);
+            if (player != null) {
+                msg.handleOnServer(player);
+            }
         });
         ctx.setPacketHandled(true);
+    }
+
+    public void handleOnServer(ServerPlayer player) {
+        // 从控制方块实体的 AE2 节点确定 AE 网络上下文
+        var level = player.serverLevel();
+        var be = level.getBlockEntity(controllerPos);
+        if (!(be instanceof NetworkPatternControllerBlockEntity controller)) return;
+        var node = controller.getGridNode(null);
+        if (node == null) return;
+        IGrid grid = node.getGrid();
+        if (grid == null) return;
+
+        int affected = applyToAllProviders(grid, this);
+        player.displayClientMessage(
+                Component.translatable("extendedae_plus.chat.pattern_provider.global_toggle_applied", affected), true);
     }
 
     private static int applyToAllProviders(IGrid grid, GlobalToggleProviderModesC2SPacket message) {
@@ -170,8 +172,11 @@ public class GlobalToggleProviderModesC2SPacket {
         if (opSmartDoubling != Op.NOOP) {
             var current = provider.logic.eap$getSmartDoublingMode();
             var target = switch (opSmartDoubling) {
-                case SET_AUTO -> SmartDoublingMode.MACHINE_AWARE;
-                case SET_MANUAL -> SmartDoublingMode.LEGACY;
+                case TOGGLE_DOUBLING_MODE -> switch (current) {
+                    case OFF -> SmartDoublingMode.OFF;
+                    case LEGACY -> SmartDoublingMode.MACHINE_AWARE;
+                    case MACHINE_AWARE -> SmartDoublingMode.LEGACY;
+                };
                 default -> computeTarget(current != SmartDoublingMode.OFF, opSmartDoubling)
                         ? SmartDoublingMode.MACHINE_AWARE : SmartDoublingMode.OFF;
             };
@@ -191,8 +196,7 @@ public class GlobalToggleProviderModesC2SPacket {
             case SET_TRUE -> true;
             case SET_FALSE -> false;
             case TOGGLE -> !current;
-            case SET_AUTO, SET_MANUAL -> current;
-            case NOOP -> current;
+            case NOOP, TOGGLE_DOUBLING_MODE -> current;
         };
     }
 }

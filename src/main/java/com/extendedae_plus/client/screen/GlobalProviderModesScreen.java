@@ -104,23 +104,15 @@ public class GlobalProviderModesScreen extends AbstractContainerScreen<NetworkPa
                         this.menu.getBlockEntityPos()
                 ))));
 
-        addRenderableWidget(new AEStyleButton(row2X, row3Y, BTN_W, BTN_H,
-                Component.translatable("gui.extendedae_plus.global.set_smart_doubling_auto"), b ->
+        var doublingModeToggle = addRenderableWidget(new AEStyleButton(row2X, row3Y, totalWidth2, BTN_H,
+                Component.translatable("gui.extendedae_plus.global.toggle_doubling_mode"), b ->
                 ModNetwork.CHANNEL.sendToServer(new GlobalToggleProviderModesC2SPacket(
                         GlobalToggleProviderModesC2SPacket.Op.NOOP,
                         GlobalToggleProviderModesC2SPacket.Op.NOOP,
-                        GlobalToggleProviderModesC2SPacket.Op.SET_AUTO,
+                        GlobalToggleProviderModesC2SPacket.Op.TOGGLE_DOUBLING_MODE,
                         this.menu.getBlockEntityPos()
                 ))));
-
-        addRenderableWidget(new AEStyleButton(row2X + BTN_W + BTN_SPACING, row3Y, BTN_W, BTN_H,
-                Component.translatable("gui.extendedae_plus.global.set_smart_doubling_manual"), b ->
-                ModNetwork.CHANNEL.sendToServer(new GlobalToggleProviderModesC2SPacket(
-                        GlobalToggleProviderModesC2SPacket.Op.NOOP,
-                        GlobalToggleProviderModesC2SPacket.Op.NOOP,
-                        GlobalToggleProviderModesC2SPacket.Op.SET_MANUAL,
-                        this.menu.getBlockEntityPos()
-                ))));
+        doublingModeToggle.setTooltip(Tooltip.create(Component.translatable("gui.extendedae_plus.global.toggle_doubling_mode_hint")));
 
         // 输入框区域 - 整体居中布局
         int inputRowY = row3Y + LABEL_INPUT_SPACING;
