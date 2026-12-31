@@ -30,6 +30,8 @@ ExtendedAE Plus 是一个面向 Applied Energistics 2 与 ExtendedAE 的功能�
 
 [吞噬盘 BigInteger 插入 API](docs/devourer-cell-api.md)
 
+[自动智能翻倍 CPU 接入 API](docs/cpu-batch-api.md)
+
 ## 许可证
 
 本项目依据 GNU Lesser General Public License v3.0（LGPL-3.0）发布，详见仓库根目录的 `LICENSE` 文件。
