@@ -47,28 +47,29 @@ public final class MatrixUploadUtil {
      *
      * @param player 服务器玩家
      * @param menu   PatternEncodingTermMenu
+     * @return 矩阵已接收样板或已回收重复样板时为 true
      */
-    public static void uploadFromEncodingMenuToMatrix(ServerPlayer player, PatternEncodingTermMenu menu) {
-        if (player == null || menu == null) return;
+    public static boolean uploadFromEncodingMenuToMatrix(ServerPlayer player, PatternEncodingTermMenu menu) {
+        if (player == null || menu == null) return false;
         // 读取已编码槽位的物品
         RestrictedInputSlot encodedSlot = ((PatternEncodingTermMenuAccessor) menu).eap$getEncodedPatternSlot();
         ItemStack stack = encodedSlot.getItem();
-        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)) return;
+        if (stack.isEmpty() || !PatternDetailsHelper.isEncodedPattern(stack)) return false;
 
         // 仅允许“合成/锻造台/切石机样板”
         IPatternDetails details = PatternDetailsHelper.decodePattern(stack, player.level());
         if (!(details instanceof AECraftingPattern
                 || details instanceof AESmithingTablePattern
                 || details instanceof AEStonecuttingPattern)) {
-            return;
+            return false;
         }
 
         // 获取 AE 网络
         IGridNode node = menu.getNetworkNode();
-        if (node == null) return;
+        if (node == null) return false;
 
         IGrid grid = node.getGrid();
-        if (grid == null) return;
+        if (grid == null) return false;
 
         int stackCount = stack.getCount();
         ItemStack toInsert = stack.copy();
@@ -82,7 +83,7 @@ public final class MatrixUploadUtil {
             sendPlayerMessage(player, Component.translatable("extendedae_plus.upload_to_matrix.repetition"));
             refundBlankPattern(player, menu, stackCount);
             encodedSlot.set(ItemStack.EMPTY);
-            return;
+            return true;
         }
         // 尝试插入
         for (MatrixInventoryTarget target : inventories) {
@@ -91,9 +92,10 @@ public final class MatrixUploadUtil {
             ItemStack remain = target.insertInventory().addItems(toInsert);
             if (remain.getCount() < stackCount) {
                 completeUploadSuccess(player, encodedSlot, stack, remain, target, findLastChangedSlot(target.patternInventory(), before));
-                return;
+                return true;
             }
         }
+        return false;
     }
     /**
      * 直接上传已创建的样板到装配矩阵（不从菜单读取）

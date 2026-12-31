@@ -507,7 +507,7 @@ public final class ProviderUploadUtil {
      * 按当前网络实时定位而不是沿用客户端缓存的下标，供应器被填满导致列表变化时也不会传错目标。</p>
      *
      * <p>同名候选供应器中若已含「除编码作者以外完全相同」的样板，命中即提示并回收为空白样板，
-     * 返回 {@link UploadOutcome#DUPLICATE}，不再回退到矩阵。</p>
+     * 返回 {@link UploadOutcome#DUPLICATE}。</p>
      *
      * @param providerName 客户端判定唯一匹配的供应器原始名称
      */
@@ -538,7 +538,6 @@ public final class ProviderUploadUtil {
         ExpansionInsertResult lastFailedResult = null;
         for (PatternContainer c : candidates) {
             // 与手动上传一致：目标供应器已含「除编码作者以外完全相同」的样板时不再重复写入。
-            // 自动上传没有屏蔽入口，命中即提示并回收为空白样板，不再回退到矩阵/ECO。
             if (providerContainsPattern(c, stack)) {
                 player.sendSystemMessage(Component.translatable(
                         "extendedae_plus.message.provider.duplicate", toDisplayComponent(providerName)));

@@ -10,7 +10,6 @@ import com.extendedae_plus.api.upload.IPatternEncodeRequestSync.EncodeRequest;
 import com.extendedae_plus.api.upload.IPatternUploadMenu;
 import com.extendedae_plus.util.uploadPattern.MatrixUploadUtil;
 import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil;
-import com.extendedae_plus.util.uploadPattern.ProviderUploadUtil.UploadOutcome;
 import com.glodblock.github.glodium.network.packet.sync.IActionHolder;
 import com.glodblock.github.glodium.network.packet.sync.Paras;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,6 +29,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
 import java.util.function.Consumer;
+
+import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
 /**
  * 给 AE2 的 PatternEncodingTermMenu 增加一个通用动作持有者，实现接收 EPP 的 CGenericPacket 动作。
@@ -67,7 +68,8 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
                         eap$scheduleUploadWithRetry(sp, menu, attemptsLeft - 1);
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable error) {
+                EAP$LOGGER.error("编码后矩阵上传重试失败", error);
             }
         });
     }
@@ -113,8 +115,7 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
     }
 
     // 服务器端：在 encode() 执行完毕后自动上传编码槽内的样板。
-    // 先尝试客户端判定的供应器唯一直传（命中即结束），未命中再上传到装配矩阵；
-    // 处理样板矩阵不支持，只可能走供应器直传。
+    // 合成类先尝试装配矩阵，矩阵拒收后再回退唯一匹配的供应器；处理样板只走供应器。
     @Inject(method = "encode", at = @At("TAIL"), remap = false)
     private void eap$serverUploadAfterEncode(CallbackInfo ci) {
         try {
@@ -147,21 +148,19 @@ public abstract class ContainerPatternEncodingTermMenuMixin implements IActionHo
             // 为避免与 AE2 后续同步竞争，切到下一 tick 执行
             sp.server.execute(() -> {
                 try {
-                    if (provider != null) {
-                        // 成功或命中重复（已提示并回收）都终止，不再回退到矩阵
-                        if (ProviderUploadUtil.uploadFromEncodingMenuToNamedProvider(sp, this, provider)
-                                != UploadOutcome.FAILED) {
-                            return;
-                        }
-                    }
-                    if (processing) {
+                    // 矩阵接收或回收重复样板后，本次上传结束。
+                    if (craftingLike && MatrixUploadUtil.uploadFromEncodingMenuToMatrix(sp, menu)) {
                         return;
                     }
-                    MatrixUploadUtil.uploadFromEncodingMenuToMatrix(sp, menu);
-                } catch (Throwable ignored) {
+                    if (provider != null) {
+                        ProviderUploadUtil.uploadFromEncodingMenuToNamedProvider(sp, this, provider);
+                    }
+                } catch (Throwable error) {
+                    EAP$LOGGER.error("编码后自动上传样板失败", error);
                 }
             });
-        } catch (Throwable ignored) {
+        } catch (Throwable error) {
+            EAP$LOGGER.error("准备编码后自动上传样板失败", error);
         }
     }
 
