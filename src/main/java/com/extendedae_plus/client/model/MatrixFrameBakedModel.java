@@ -32,9 +32,14 @@ public final class MatrixFrameBakedModel implements DynamicBlockStateModel {
     @Override
     public void collectParts(@NotNull BlockAndTintGetter level, @NotNull BlockPos pos, @NotNull BlockState state,
             @NotNull RandomSource random, @NotNull List<BlockStateModelPart> parts) {
-        boolean column = state.getValue(SuperAssemblerMatrixFrameBlock.SHAPE)
-                != SuperAssemblerMatrixFrameBlock.Shape.block;
-        boolean powered = state.getValue(BlockAssemblerMatrixBase.POWERED);
+        if (state == null) {
+            blockOff.collectParts(random, parts);
+            return;
+        }
+        boolean column = state.getValueOrElse(
+                SuperAssemblerMatrixFrameBlock.SHAPE,
+                SuperAssemblerMatrixFrameBlock.Shape.block) != SuperAssemblerMatrixFrameBlock.Shape.block;
+        boolean powered = state.getValueOrElse(BlockAssemblerMatrixBase.POWERED, false);
         (column ? (powered ? columnOn : columnOff) : (powered ? blockOn : blockOff))
                 .collectParts(random, parts);
     }
