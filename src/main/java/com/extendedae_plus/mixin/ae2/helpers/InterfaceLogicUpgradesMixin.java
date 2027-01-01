@@ -8,6 +8,8 @@ import appeng.helpers.InterfaceLogicHost;
 import com.extendedae_plus.api.bridge.CompatUpgradeProvider;
 import com.extendedae_plus.compat.UpgradeSlotCompat;
 import com.extendedae_plus.mixin.ae2.accessor.InterfaceLogicInvoker;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -78,14 +80,16 @@ public abstract class InterfaceLogicUpgradesMixin implements CompatUpgradeProvid
         }
     }
 
-    @Inject(method = "readFromNBT", at = @At("TAIL"))
-    private void eap$readOverflowUpgrades(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        this.eap$overflowUpgrades = UpgradeSlotCompat.readOverflowUpgrades(tag, "upgrades", this.upgrades.size());
+    @WrapMethod(method = "readFromNBT")
+    private void eap$readUpgrades(CompoundTag tag, HolderLookup.Provider registries, Operation<Void> original) {
+        var migration = UpgradeSlotCompat.migrateUpgrades(tag, "upgrades", this.upgrades, null, registries);
+        this.eap$overflowUpgrades = migration.overflow();
+        original.call(migration.data(), registries);
     }
 
     @Inject(method = "writeToNBT", at = @At("TAIL"))
     private void eap$writeOverflowUpgrades(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        UpgradeSlotCompat.writeOverflowUpgrades(tag, "upgrades", this.upgrades.size(), this.eap$overflowUpgrades);
+        UpgradeSlotCompat.writeOverflowUpgrades(tag, this.eap$overflowUpgrades);
     }
 
     @Inject(method = "addDrops", at = @At("TAIL"))

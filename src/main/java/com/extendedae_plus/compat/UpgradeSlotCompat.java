@@ -1,11 +1,15 @@
 package com.extendedae_plus.compat;
 
 import appeng.api.parts.IPart;
+import appeng.api.upgrades.IUpgradeInventory;
+import appeng.api.upgrades.IUpgradeableObject;
+import appeng.api.upgrades.UpgradeInventories;
 import appeng.api.upgrades.Upgrades;
 import com.extendedae_plus.init.ModItems;
 import com.extendedae_plus.util.ModCheckUtils;
 import com.glodblock.github.extendedae.common.parts.PartExPatternProvider;
 import com.glodblock.github.extendedae.common.tileentities.TileExPatternProvider;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -14,6 +18,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
+
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -24,6 +30,7 @@ import java.util.List;
  * 2. appflux存在时是否复用其升级槽
  */
 public final class UpgradeSlotCompat {
+    private static final String OVERFLOW_UPGRADES_TAG = "eap_overflow_upgrades";
     private static final int BASE_PATTERN_PROVIDER_UPGRADE_SLOTS = 2;
     private static final int EXTENDED_PATTERN_PROVIDER_EXTRA_UPGRADE_SLOTS = 3;
     private static final int EXTENDED_PATTERN_PROVIDER_BASE_PAGES = 1;
@@ -104,30 +111,101 @@ public final class UpgradeSlotCompat {
         return Items.AIR;
     }
 
-    /** 保留旧版位于现有升级槽范围之外的物品数据，用于拆除机器时返还。 */
-    public static ListTag readOverflowUpgrades(CompoundTag data, String name, int activeSlots) {
-        var overflow = new ListTag();
+    /** 保留有效槽位，按当前机器的安装规则迁移旧库存和越界物品。 */
+    public static UpgradeMigration migrateUpgrades(CompoundTag data, String name, IUpgradeInventory inventory,
+            @Nullable String legacyName, HolderLookup.Provider registries) {
+        int activeSlots = inventory.size();
+        var active = new ListTag();
+        var pending = new ListTag();
         for (var entry : data.getList(name, Tag.TAG_COMPOUND)) {
-            if (((CompoundTag) entry).getInt("Slot") >= activeSlots) {
-                overflow.add(entry.copy());
+            var item = (CompoundTag) entry;
+            int slot = item.getInt("Slot");
+            if (slot >= 0 && slot < activeSlots && !ItemStack.parseOptional(registries, item).isEmpty()) {
+                active.add(item.copy());
+            } else if (item.contains("id")) {
+                // 依赖模组缺失时保留原始组件，供后续恢复。
+                pending.add(item.copy());
             }
         }
-        return overflow;
+        if (legacyName != null) {
+            pending.addAll(data.getList(legacyName, Tag.TAG_COMPOUND).copy());
+        }
+        pending.addAll(data.getList(OVERFLOW_UPGRADES_TAG, Tag.TAG_COMPOUND).copy());
+        if (activeSlots == 0 || (pending.isEmpty() && inventory.isEmpty())) {
+            return new UpgradeMigration(data, pending);
+        }
+
+        // 临时库存复用 AE2 的安装数量限制，避免在宿主加载期间触发升级回调。
+        var restored = UpgradeInventories.forMachine(inventory.getUpgradableItem(), activeSlots, null);
+        var migrated = data.copy();
+        migrated.put(name, active);
+        restored.readFromNBT(migrated, name, registries);
+        var overflow = new ListTag();
+        for (var entry : pending) {
+            var item = (CompoundTag) entry;
+            var stack = ItemStack.parseOptional(registries, item);
+            if (stack.isEmpty()) {
+                overflow.add(item);
+                continue;
+            }
+            var remaining = restored.addItems(stack);
+            if (!remaining.isEmpty()) {
+                var remainder = (CompoundTag) remaining.save(registries);
+                remainder.putInt("Slot", item.getInt("Slot"));
+                overflow.add(remainder);
+            }
+        }
+
+        restored.writeToNBT(migrated, name, registries);
+        var items = migrated.getList(name, Tag.TAG_COMPOUND);
+        // AE2 只覆盖列出的槽位，重复读取时需要显式清空本次存档中缺失的槽位。
+        for (int slot = 0; slot < activeSlots; slot++) {
+            if (restored.getStackInSlot(slot).isEmpty() && !inventory.getStackInSlot(slot).isEmpty()) {
+                var empty = new CompoundTag();
+                empty.putInt("Slot", slot);
+                items.add(empty);
+            }
+        }
+        migrated.put(name, items);
+        return new UpgradeMigration(migrated, overflow);
     }
 
-    public static void writeOverflowUpgrades(CompoundTag data, String name, int activeSlots, ListTag overflow) {
-        if (activeSlots == 0) {
-            data.remove(name);
-        }
-        if (overflow.isEmpty()) {
-            return;
-        }
+    public record UpgradeMigration(CompoundTag data, ListTag overflow) {}
 
-        var upgrades = data.getList(name, Tag.TAG_COMPOUND);
-        // 覆盖本次保存涉及的越界槽数据，避免重用 NBT 时追加相同物品。
-        upgrades.removeIf(entry -> ((CompoundTag) entry).getInt("Slot") >= activeSlots);
-        upgrades.addAll(overflow.copy());
-        data.put(name, upgrades);
+    public static void writeOverflowUpgrades(CompoundTag data, ListTag overflow) {
+        if (overflow.isEmpty()) {
+            data.remove(OVERFLOW_UPGRADES_TAG);
+        } else {
+            data.put(OVERFLOW_UPGRADES_TAG, overflow.copy());
+        }
+    }
+
+    /** 独立宿主库存与 Applied Flux 共用 upgrades 键，只有逻辑库存拥有该键时才允许迁移。 */
+    public static boolean ownsUpgradeData(Object host, IUpgradeInventory inventory) {
+        if (host instanceof IUpgradeableObject upgradeable) {
+            var nativeUpgrades = upgradeable.getUpgrades();
+            return nativeUpgrades == null || nativeUpgrades == inventory || nativeUpgrades.size() == 0;
+        }
+        return true;
+    }
+
+    /** Applied Flux 在原始保存逻辑中写入 upgrades，独立宿主的同名库存须保留原有内容。 */
+    public static void writeProviderUpgrades(Object host, IUpgradeInventory effective, IUpgradeInventory local,
+            String localName, ListTag overflow, CompoundTag tag, HolderLookup.Provider registries, Operation<Void> original) {
+        boolean ownsData = ownsUpgradeData(host, effective);
+        var nativeData = ownsData ? null : tag.get("upgrades");
+        original.call(tag, registries);
+        if (!ownsData && nativeData != null) {
+            tag.put("upgrades", nativeData);
+        } else if (!ownsData || shouldManageLocalUpgradeInventory()) {
+            tag.remove("upgrades");
+        }
+        if (shouldManageLocalUpgradeInventory() && local.size() > 0) {
+            local.writeToNBT(tag, localName, registries);
+        } else {
+            tag.remove(localName);
+        }
+        writeOverflowUpgrades(tag, overflow);
     }
 
     public static void addOverflowUpgradeDrops(ListTag overflow, List<ItemStack> drops, HolderLookup.Provider registries) {
