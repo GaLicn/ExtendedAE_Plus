@@ -11,6 +11,8 @@ import com.glodblock.github.extendedae.common.me.matrix.ClusterAssemblerMatrix;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,6 +37,15 @@ public class UploadCoreBlockEntity extends TileAssemblerMatrixFunction implement
     public void add(ClusterAssemblerMatrix c) {
         // 无需修改集群，仅作为存在性标记。
         // 若后续需要限制为"最多一个"，可在 ExtendedAE_Plus 工具类或事件中做校验与提示。
+    }
+
+    @Override
+    public void onReady() {
+        super.onReady();
+        if (this.level instanceof ServerLevel serverLevel) {
+            // 上传核心用于定位终极结构，必须在载入后触发一次完整校验。
+            SuperAssemblerMatrixCalculator.scheduleUploadCoreCheck(serverLevel, this.worldPosition);
+        }
     }
 
     @Override
@@ -96,10 +107,11 @@ public class UploadCoreBlockEntity extends TileAssemblerMatrixFunction implement
         if (ExtendedAEPlus.isServerStopping()) {
             return;
         }
-        if (this.level == null || this.isRemoved()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (chunk == null) {
             return;
         }
-        var state = this.level.getBlockState(this.worldPosition);
+        var state = chunk.getBlockState(this.worldPosition);
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var formed = this.superMatrixCluster != null || this.isFormed();

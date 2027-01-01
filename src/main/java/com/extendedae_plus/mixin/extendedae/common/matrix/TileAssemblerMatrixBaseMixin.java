@@ -1,6 +1,8 @@
 package com.extendedae_plus.mixin.extendedae.common.matrix;
 
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.IGridNodeListener;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixCalculator;
 import com.extendedae_plus.content.matrix.supermatrix.SuperAssemblerMatrixPart;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixBase;
@@ -27,6 +29,29 @@ public abstract class TileAssemblerMatrixBaseMixin {
                 && glass.getLevel() instanceof ServerLevel serverLevel) {
             SuperAssemblerMatrixCalculator.scheduleRecalculate(serverLevel, glass.getBlockPos());
         }
+    }
+
+    /** 让所有超级矩阵部件返回同一节点集合，确保整个多方块只消耗一个频道。 */
+    @Inject(method = "onMainNodeStateChanged", at = @At("HEAD"), cancellable = true)
+    private void eap$updateSuperMatrixNetworkState(IGridNodeListener.State reason, CallbackInfo ci) {
+        if ((Object) this instanceof SuperAssemblerMatrixPart part && part.eap$getSuperMatrixCluster() != null) {
+            part.eap$updateSuperMatrixStatus();
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "updateSubType", at = @At("HEAD"), cancellable = true)
+    private void eap$skipUnloadedMatrixStatus(boolean updateGrid, CallbackInfo ci) {
+        if ((Object) this instanceof SuperAssemblerMatrixPart part && part.eap$getLoadedSuperMatrixChunk() == null) {
+            ci.cancel();
+        }
+    }
+
+    @ModifyArg(method = "updateSubType", index = 2,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z", remap = true))
+    private int eap$skipMatrixStatusShapeUpdates(int flags) {
+        return (Object) this instanceof SuperAssemblerMatrixPart ? SuperAssemblerMatrixPart.STATUS_UPDATE_FLAGS : flags;
     }
 
     /** 让所有超级矩阵部件返回同一节点集合，确保整个多方块只消耗一个频道。 */

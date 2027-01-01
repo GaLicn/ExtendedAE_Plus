@@ -4,8 +4,6 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.IGridNode;
-import appeng.api.stacks.AEItemKey;
-import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
@@ -17,18 +15,16 @@ import com.extendedae_plus.content.matrix.UploadCoreBlockEntity;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixBase;
 import com.extendedae_plus.api.crafting.ScaledMolecularAssemblerPattern;
 import com.extendedae_plus.util.crafting.StrictMolecularAssemblerPattern;
-import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
 import java.util.Iterator;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public class SuperAssemblerMatrixCluster {
 
@@ -36,15 +32,9 @@ public class SuperAssemblerMatrixCluster {
     private final BlockPos boundsMax;
     private final boolean ultimate;
     private final List<SuperAssemblerMatrixPart> parts = new ArrayList<>();
-    private final List<SuperAssemblerMatrixBlockEntity> previousToolBatchHosts = new ArrayList<>();
+    private final List<SuperAssemblerMatrixBlockEntity> previousTaskHosts = new ArrayList<>();
     private final List<HybridCoreBlockEntity> patternCores = new ArrayList<>();
-    private final Map<AEItemKey, BatchTask> batchQueue = new LinkedHashMap<>();
-    private final List<VirtualThreadTask> fallbackThreads = new ArrayList<>();
-    private long fallbackExecutions;
-    private final Object2LongLinkedOpenHashMap<AEKey> outputBuffer = new Object2LongLinkedOpenHashMap<>();
-
     private SuperAssemblerMatrixBlockEntity core;
-    private BatchPlan activeBatch;
     private boolean destroyed;
     private int crafterCoreCount;
     private int speedCoreCount;
@@ -71,7 +61,7 @@ public class SuperAssemblerMatrixCluster {
         this.parts.add(part);
         if (part instanceof SuperAssemblerMatrixBlockEntity host) {
             if (this.core == null) this.core = host;
-            else if (host.hasToolBatches()) this.previousToolBatchHosts.add(host);
+            else if (host.hasToolBatches() || host.hasCraftWork()) this.previousTaskHosts.add(host);
         }
         if (part instanceof HybridCoreBlockEntity hybridCore) {
             // 每个混合核心等效于原先各一个合成、样板和速度核心。
@@ -94,6 +84,9 @@ public class SuperAssemblerMatrixCluster {
         }
         if (this.core != null) {
             this.core.refreshCraftingProvider();
+            if (this.hasPendingWork()) {
+                this.core.wakeCoreNode();
+            }
         }
     }
 
@@ -110,6 +103,9 @@ public class SuperAssemblerMatrixCluster {
             return;
         }
         this.destroyed = true;
+        if (this.core != null && this.core.getLevel() instanceof ServerLevel level) {
+            SuperAssemblerMatrixCalculator.unregisterCluster(level, this, this.boundsMin, this.boundsMax);
+        }
         for (var part : this.parts) {
             if (part.eap$getSuperMatrixCluster() == this) {
                 part.eap$setSuperMatrixCluster(null);
@@ -222,9 +218,11 @@ public class SuperAssemblerMatrixCluster {
 
     private long runningExecutions() {
         long now = this.getGameTime();
-        long count = this.core.getRunningToolCrafts(now) + this.fallbackExecutions;
-        for (var host : this.previousToolBatchHosts) count += host.getRunningToolCrafts(now);
-        return this.activeBatch == null ? count : count + this.activeBatch.batchSize;
+        long count = this.core.getRunningToolCrafts(now) + this.core.getRunningCrafts();
+        for (var host : this.previousTaskHosts) {
+            count += host.getRunningToolCrafts(now) + host.getRunningCrafts();
+        }
+        return count;
     }
 
     public int getAvailableExecutions() {
@@ -234,21 +232,19 @@ public class SuperAssemblerMatrixCluster {
 
     private long computeConcurrentExecutions() {
         long count = this.runningExecutions();
-        // 批处理可能 1tick 内完成，UI 同步时 activeBatch 已清空；把已接单待执行量也计入显示。
-        if (this.activeBatch == null && !this.batchQueue.isEmpty()) {
-            long pendingBatch = 0;
-            for (var task : this.batchQueue.values()) {
-                pendingBatch += task.pending;
-            }
-            count += Math.min(pendingBatch, Math.max(0L, this.getStats().parallelBudget() - count));
+        // 批处理可在单刻内完成，客户端同步时仍需计入已接收且可立即执行的任务。
+        long available = Math.max(0L, this.getStats().parallelBudget() - count);
+        count += this.core.getQueuedCrafts(available);
+        for (var host : this.previousTaskHosts) {
+            count += host.getQueuedCrafts(Math.max(0L, this.getStats().parallelBudget() - count));
         }
         return count;
     }
 
-    private void rememberConcurrentExecutions() {
+    void rememberConcurrentExecutions() {
         long current = this.computeConcurrentExecutions();
         if (current > 0) {
-            // 1tick 批处理会产生瞬时尾批，UI 参考原版线程占用口径保留近期峰值，避免数字来回跳。
+            // 保留近期并行执行峰值，减少单刻批处理结束时客户端显示的波动。
             this.displayedConcurrentExecutions = this.isConcurrentDisplayActive()
                     ? Math.max(this.displayedConcurrentExecutions, current)
                     : current;
@@ -266,13 +262,11 @@ public class SuperAssemblerMatrixCluster {
 
     public void cancelWork() {
         for (var part : this.parts) {
-            if (part instanceof SuperAssemblerMatrixBlockEntity host) host.clearToolBatch();
+            if (part instanceof SuperAssemblerMatrixBlockEntity host) {
+                host.clearToolBatch();
+                host.clearCraftWork();
+            }
         }
-        this.batchQueue.clear();
-        this.fallbackThreads.clear();
-        this.fallbackExecutions = 0;
-        this.outputBuffer.clear();
-        this.activeBatch = null;
         this.displayedConcurrentExecutions = 0;
         this.displayedConcurrentUntil = 0;
     }
@@ -316,30 +310,40 @@ public class SuperAssemblerMatrixCluster {
             return false;
         }
 
-        var job = AcceptedJob.create(pattern, consumedGrid, this.core);
-        if (job == null) {
+        var level = this.core.getLevel();
+        if (level == null) {
+            return false;
+        }
+        var input = createCraftingInput(consumedGrid);
+        var product = GenericStack.fromItemStack(pattern.assemble(input, level));
+        if (product == null) {
+            return false;
+        }
+        var products = new ArrayList<GenericStack>();
+        products.add(product);
+        // 接单时确定产物和所有返还物，恢复任务时无需重新解析样板或查询配方。
+        for (var remainder : pattern.getRemainingItems(input)) {
+            var returned = GenericStack.fromItemStack(remainder);
+            if (returned != null) {
+                products.add(returned);
+            }
+        }
+        boolean batchable = products.size() == 1;
+        int available = batchable ? 0 : this.getAvailableExecutions();
+        if (!batchable && available == 0) {
             return false;
         }
         long dispatchAmount = getDispatchAmount(pattern);
-        int available = job.batchable() ? 0 : this.getAvailableExecutions();
-        if (!job.batchable() && available == 0) return false;
+        var work = this.core.getOrCreateCraftWork();
+        if (batchable) {
+            work.enqueueBatch(pattern.getDefinition(), product, dispatchAmount);
+        } else {
+            work.enqueueFallback(products, dispatchAmount, available);
+        }
         for (var counter : inputHolder) {
             counter.clear();
         }
-
-        if (job.batchable()) {
-            this.batchQueue.compute(job.definition(), (definition, task) -> {
-                if (task == null) {
-                    return new BatchTask(job.definition(), job.outputKey(), job.outputAmount(), dispatchAmount);
-                }
-                task.pending += dispatchAmount;
-                return task;
-            });
-        } else {
-            var thread = new VirtualThreadTask(pattern, consumedGrid, dispatchAmount);
-            this.startVirtualThread(thread, available);
-            this.fallbackThreads.add(thread);
-        }
+        this.core.saveChanges();
         this.rememberConcurrentExecutions();
         this.core.wakeCoreNode();
         return true;
@@ -350,122 +354,31 @@ public class SuperAssemblerMatrixCluster {
             return false;
         }
         boolean worked = false;
-        worked |= this.flushOutputBuffer();
-        worked |= this.tickBatch(ticksSinceLastCall);
-        worked |= this.tickFallbackThreads(ticksSinceLastCall);
+        // 旧核心继续保存已有任务，避免结构调整时跨区块转移任务造成重复或丢失。
+        for (var iterator = this.previousTaskHosts.iterator(); iterator.hasNext();) {
+            var host = iterator.next();
+            worked |= host.tickCraftWork(this, this.core, ticksSinceLastCall);
+            if (!host.hasToolBatches() && !host.hasCraftWork()) {
+                iterator.remove();
+            }
+        }
+        worked |= this.core.tickCraftWork(this, this.core, ticksSinceLastCall);
         if (this.computeConcurrentExecutions() > 0) {
             this.rememberConcurrentExecutions();
         }
         return worked || this.hasPendingWork();
     }
 
-    private boolean hasPendingWork() {
-        return this.activeBatch != null || !this.batchQueue.isEmpty()
-                || !this.fallbackThreads.isEmpty() || !this.outputBuffer.isEmpty();
-    }
-
-    private boolean tickBatch(int ticksSinceLastCall) {
-        var stats = this.getStats();
-        if (stats.parallelBudget() <= 0) {
-            return false;
+    boolean hasPendingWork() {
+        if (this.core != null && this.core.hasCraftWork()) {
+            return true;
         }
-
-        if (this.activeBatch == null) {
-            var iterator = this.batchQueue.values().iterator();
-            if (iterator.hasNext()) {
-                var task = iterator.next();
-                long batchSize = Math.min(task.pending, this.getAvailableExecutions());
-                if (batchSize == 0) return false;
-                task.pending -= batchSize;
-                if (task.pending <= 0) {
-                    iterator.remove();
-                }
-                this.activeBatch = new BatchPlan(task.outputKey, task.outputAmount, batchSize, 0);
-                this.rememberConcurrentExecutions();
+        for (var host : this.previousTaskHosts) {
+            if (host.hasCraftWork()) {
+                return true;
             }
         }
-
-        if (this.activeBatch == null) {
-            return false;
-        }
-
-        this.activeBatch.progress += Math.max(1, ticksSinceLastCall);
-        if (this.activeBatch.progress >= stats.singleCraftTicks()) {
-            long amount = this.activeBatch.outputAmount * this.activeBatch.batchSize;
-            this.outputBuffer.addTo(this.activeBatch.outputKey, amount);
-            this.activeBatch = null;
-        }
-        return true;
-    }
-
-    private boolean tickFallbackThreads(int ticksSinceLastCall) {
-        if (this.fallbackThreads.isEmpty()) {
-            return false;
-        }
-        var stats = this.getStats();
-        var iterator = this.fallbackThreads.iterator();
-        while (iterator.hasNext()) {
-            var task = iterator.next();
-            if (task.amount == 0) {
-                this.startVirtualThread(task, this.getAvailableExecutions());
-                if (task.amount == 0) continue;
-            }
-            task.progress += Math.max(1, ticksSinceLastCall);
-            if (task.progress >= stats.singleCraftTicks()) {
-                this.finishVirtualThread(task);
-                this.fallbackExecutions -= task.amount;
-                task.amount = 0;
-                task.progress = 0;
-                if (task.pending == 0) iterator.remove();
-            }
-        }
-        return true;
-    }
-
-    private void startVirtualThread(VirtualThreadTask task, int available) {
-        // 已编码的倍率样板可能超过整个矩阵的容量，未开工的份数保留在同一任务中。
-        task.amount = Math.min(task.pending, available);
-        task.pending -= task.amount;
-        this.fallbackExecutions += task.amount;
-    }
-
-    private void finishVirtualThread(VirtualThreadTask task) {
-        if (this.core == null || this.core.getLevel() == null) {
-            return;
-        }
-        var input = createCraftingInput(task.grid);
-        var output = task.pattern.assemble(input, this.core.getLevel());
-        var genericOutput = GenericStack.fromItemStack(output);
-        if (genericOutput != null) {
-            this.outputBuffer.addTo(genericOutput.what(), genericOutput.amount() * task.amount);
-        }
-        for (var remainder : task.pattern.getRemainingItems(input)) {
-            var genericRemainder = GenericStack.fromItemStack(remainder);
-            if (genericRemainder != null) {
-                this.outputBuffer.addTo(genericRemainder.what(), genericRemainder.amount() * task.amount);
-            }
-        }
-    }
-
-    private boolean flushOutputBuffer() {
-        if (this.core == null || this.outputBuffer.isEmpty()) {
-            return false;
-        }
-        boolean worked = false;
-        for (var iterator = this.outputBuffer.object2LongEntrySet().iterator(); iterator.hasNext();) {
-            var entry = iterator.next();
-            long inserted = this.core.insertToNetwork(entry.getKey(), entry.getLongValue());
-            if (inserted > 0) {
-                worked = true;
-                long remaining = entry.getLongValue() - inserted;
-                if (remaining <= 0) {
-                    iterator.remove();
-                } else {
-                    entry.setValue(remaining);
-                }
-            }
-        }
-        return worked;
+        return false;
     }
 
     static KeyCounter[] copyCounters(KeyCounter[] inputHolder) {
@@ -506,77 +419,6 @@ public class SuperAssemblerMatrixCluster {
 
     private static long getDispatchAmount(IMolecularAssemblerSupportedPattern pattern) {
         return pattern instanceof ScaledMolecularAssemblerPattern scaled ? scaled.getMultiplier() : 1;
-    }
-
-    private record AcceptedJob(
-            AEItemKey definition,
-            AEKey outputKey,
-            long outputAmount,
-            boolean batchable
-    ) {
-        private static @Nullable AcceptedJob create(IMolecularAssemblerSupportedPattern pattern, ItemStack[] grid,
-                SuperAssemblerMatrixBlockEntity core) {
-            var level = core.getLevel();
-            if (level == null) {
-                return null;
-            }
-            var input = createCraftingInput(grid);
-            var output = pattern.assemble(input, level);
-            var genericOutput = GenericStack.fromItemStack(output);
-            if (genericOutput == null) {
-                return null;
-            }
-            boolean hasRemainder = false;
-            for (var remainder : pattern.getRemainingItems(input)) {
-                if (!remainder.isEmpty()) {
-                    hasRemainder = true;
-                    break;
-                }
-            }
-            return new AcceptedJob(pattern.getDefinition(), genericOutput.what(), genericOutput.amount(), !hasRemainder);
-        }
-    }
-
-    private static final class BatchTask {
-        private final AEItemKey definition;
-        private final AEKey outputKey;
-        private final long outputAmount;
-        private long pending;
-
-        private BatchTask(AEItemKey definition, AEKey outputKey, long outputAmount, long pending) {
-            this.definition = definition;
-            this.outputKey = outputKey;
-            this.outputAmount = outputAmount;
-            this.pending = pending;
-        }
-    }
-
-    private static final class BatchPlan {
-        private final AEKey outputKey;
-        private final long outputAmount;
-        private final long batchSize;
-        private int progress;
-
-        private BatchPlan(AEKey outputKey, long outputAmount, long batchSize, int progress) {
-            this.outputKey = outputKey;
-            this.outputAmount = outputAmount;
-            this.batchSize = batchSize;
-            this.progress = progress;
-        }
-    }
-
-    private static final class VirtualThreadTask {
-        private final IMolecularAssemblerSupportedPattern pattern;
-        private final ItemStack[] grid;
-        private long pending;
-        private long amount;
-        private int progress;
-
-        private VirtualThreadTask(IMolecularAssemblerSupportedPattern pattern, ItemStack[] grid, long amount) {
-            this.pattern = pattern;
-            this.grid = grid;
-            this.pending = amount;
-        }
     }
 
     public record PatternInventorySource(PatternCorePlusBlockEntity host, InternalInventory inventory) {

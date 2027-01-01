@@ -132,10 +132,11 @@ public class CrafterCorePlusBlockEntity extends TileAssemblerMatrixCrafter imple
         if (ExtendedAEPlus.isServerStopping()) {
             return;
         }
-        if (this.level == null || this.isRemoved()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (chunk == null) {
             return;
         }
-        var state = this.level.getBlockState(this.worldPosition);
+        var state = chunk.getBlockState(this.worldPosition);
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var formed = this.superMatrixCluster != null || this.isFormed();

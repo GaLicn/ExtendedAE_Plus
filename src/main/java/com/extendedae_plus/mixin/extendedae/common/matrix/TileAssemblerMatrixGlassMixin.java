@@ -69,10 +69,11 @@ public abstract class TileAssemblerMatrixGlassMixin implements SuperAssemblerMat
         }
         var blockEntity = (BlockEntity) (Object) this;
         var level = blockEntity.getLevel();
-        if (level == null || level.isClientSide || blockEntity.isRemoved()) {
+        var chunk = this.eap$getLoadedSuperMatrixChunk();
+        if (chunk == null) {
             return;
         }
-        var state = level.getBlockState(blockEntity.getBlockPos());
+        var state = chunk.getBlockState(blockEntity.getBlockPos());
         if (state.hasProperty(BlockAssemblerMatrixBase.FORMED)
                 && state.hasProperty(BlockAssemblerMatrixBase.POWERED)) {
             var glass = (TileAssemblerMatrixGlass) (Object) this;

@@ -1,6 +1,7 @@
 def wirelessTests = sourceSets.create('wirelessGameTest') {
     java.setSrcDirs(['src/wireless-test/java'])
-    java.include '**/WirelessGameTests.java'
+    java.include '**/WirelessGameTests.java', '**/UpgradeRegressionGameTests.java',
+            '**/LabelWirelessRegressionGameTests.java', '**/MatrixRegressionGameTests.java'
     resources.setSrcDirs(['src/test/resources/machine-batch'])
     resources.include 'data/extendedae_plus/structure/machine_batch_test.nbt'
     compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath

@@ -365,21 +365,34 @@ public class WornToolGameTests {
         var entries = saved.getList("toolBatches", Tag.TAG_COMPOUND);
         require(entries.size() == 2, "同一核心的两笔工具批未独立保存");
         var legacy = saved.copy();
+        // 旧版工具批存档不包含普通合成队列，避免向第二个宿主重复载入同一批任务。
+        legacy.remove("craftWork");
         legacy.remove("toolBatches");
         legacy.merge(entries.getCompound(0));
-        var formerHost = new SuperAssemblerMatrixWallBlockEntity(host.getBlockPos(), host.getBlockState());
+        var formerHost = new SuperAssemblerMatrixWallBlockEntity(host.getBlockPos().east(), host.getBlockState()) {
+            @Override
+            public long insertToNetwork(AEKey key, long amount) {
+                fixture.stock.insert(key, amount, MODULATE);
+                return amount;
+            }
+        };
         formerHost.setLevel(fixture.level);
         formerHost.loadTag(legacy, fixture.level.registryAccess());
         require(formerHost.saveWithoutMetadata(fixture.level.registryAccess()).getList("toolBatches", Tag.TAG_COMPOUND).size() == 1,
                 "旧存档中的一笔工具批未完整迁移");
         var reformed = new SuperAssemblerMatrixCluster(host.getBlockPos(), host.getBlockPos().above());
-        reformed.addPart(host);
         reformed.addPart(formerHost);
+        reformed.addPart(host);
         reformed.addPart(fixture.hybrid);
-        require(reformed.getAvailableExecutions() == 512 - 11 - 7, "结构重组后遗漏了非主核心保留的工具批");
+        // 原核心仍有 11 份普通合成处于运行状态，另有两笔共 11 份的工具批。
+        require(reformed.getAvailableExecutions() == 512 - 11 - 11 - 7, "重组后应计入旧核心的普通合成和两侧的工具批");
         legacy.putLong("toolBatchReadyAt", fixture.level.getGameTime());
         formerHost.loadTag(legacy, fixture.level.registryAccess());
-        require(reformed.getAvailableExecutions() == 512 - 11, "已到交付时间的旧工具批仍然占用并行");
+        require(reformed.getAvailableExecutions() == 512 - 11 - 11, "已到交付时间的旧工具批仍然占用并行");
+        reformed.tick(reformed.getStats().singleCraftTicks());
+        reformed.tick(1);
+        require(reformed.getAvailableExecutions() == 512 - 11, "旧核心的普通任务完成后应释放并行额度");
+        require(fixture.stock.list.get(coal.output) == 1012, "旧核心的剩余 11 份普通合成应通过新核心交付一次");
         helper.succeed();
     }
 

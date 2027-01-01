@@ -5,13 +5,14 @@ import com.extendedae_plus.init.ModBlocks;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixBase;
 import com.glodblock.github.extendedae.common.tileentities.matrix.TileAssemblerMatrixGlass;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunk.EntityCreationType;
 import org.jetbrains.annotations.Nullable;
@@ -29,8 +30,26 @@ public final class SuperAssemblerMatrixCalculator {
     private static final int MAX_AXIS_LENGTH = 9;
     private static final int UPLOAD_CORE_CHUNK_MARGIN = 7;
     private static final Map<ServerLevel, LongOpenHashSet> PENDING_RECALCULATIONS = new IdentityHashMap<>();
+    private static final Map<ServerLevel, LongOpenHashSet> PENDING_UPLOAD_CORE_CHECKS = new IdentityHashMap<>();
+    private static final Map<ServerLevel, LongOpenHashSet> CHANGED_CHUNKS = new IdentityHashMap<>();
+    private static final Map<ServerLevel, Long2ObjectOpenHashMap<Set<SuperAssemblerMatrixCluster>>> FORMED_CLUSTERS =
+            new IdentityHashMap<>();
 
     private SuperAssemblerMatrixCalculator() {
+    }
+
+    public static void clearScheduledRecalculations() {
+        PENDING_RECALCULATIONS.clear();
+        PENDING_UPLOAD_CORE_CHECKS.clear();
+        CHANGED_CHUNKS.clear();
+        FORMED_CLUSTERS.clear();
+    }
+
+    public static void clearScheduledRecalculations(ServerLevel level) {
+        PENDING_RECALCULATIONS.remove(level);
+        PENDING_UPLOAD_CORE_CHECKS.remove(level);
+        CHANGED_CHUNKS.remove(level);
+        FORMED_CLUSTERS.remove(level);
     }
 
     /** 将同一刻内的方块事件合并，避免巨构在一次搭建中重复完整校验。 */
@@ -38,62 +57,97 @@ public final class SuperAssemblerMatrixCalculator {
         PENDING_RECALCULATIONS.computeIfAbsent(level, ignored -> new LongOpenHashSet()).add(start.asLong());
     }
 
+    public static void scheduleUploadCoreCheck(ServerLevel level, BlockPos pos) {
+        PENDING_UPLOAD_CORE_CHECKS.computeIfAbsent(level, ignored -> new LongOpenHashSet()).add(pos.asLong());
+    }
+
     /** 仅结构部件变化时触发重算，忽略相邻机器和红石的普通方块更新。 */
     public static void scheduleAfterNeighborChange(ServerLevel level, BlockPos start, BlockPos changedPos) {
-        if (isStructureComponent(getLoadedBlockEntity(level, changedPos))) {
+        var changedBlockEntity = getLoadedBlockEntity(level, changedPos);
+        if (changedBlockEntity instanceof SuperAssemblerMatrixPart || changedBlockEntity instanceof TileAssemblerMatrixGlass) {
             scheduleRecalculate(level, start);
         }
     }
 
-    public static void scheduleUltimateAfterChunkLoad(ServerLevel level, ChunkAccess chunk) {
-        var loadedPos = chunk.getPos();
-        if (!scheduleChunkUploadCores(level, chunk, loadedPos)) {
+    public static void scheduleChunkStatusChange(ServerLevel level, ChunkPos chunkPos) {
+        CHANGED_CHUNKS.computeIfAbsent(level, ignored -> new LongOpenHashSet()).add(chunkPos.toLong());
+    }
+
+    private static void recalculateAfterChunkStatusChange(ServerLevel level, ChunkPos center) {
+        var chunk = getLoadedChunk(level, center.x, center.z);
+        if (chunk == null) {
+            var byChunk = FORMED_CLUSTERS.get(level);
+            var clusters = byChunk == null ? null : byChunk.get(center.toLong());
+            if (clusters != null) {
+                // 区块可在实际卸载回调前失去 FULL 可用性，此时即解除跨区块集群。
+                for (var cluster : Set.copyOf(clusters)) {
+                    cluster.destroy();
+                }
+            }
             return;
         }
 
-        // 终极结构水平尺寸为 14×14，框架所在区块加载后会重新校验相邻区块中的上传核心。
-        var chunkSource = level.getChunkSource();
+        var frame = ModBlocks.SUPER_ASSEMBLER_MATRIX_FRAME.get();
+        var uploadCore = ModBlocks.ASSEMBLER_MATRIX_UPLOAD_CORE.get();
+        boolean hasFrame = false;
+        for (var pos : chunk.getBlockEntitiesPos()) {
+            var state = chunk.getBlockState(pos);
+            if (state.is(frame)) {
+                scheduleRecalculate(level, pos);
+                hasFrame = true;
+            } else if (state.is(uploadCore)) {
+                scheduleUploadCoreCheck(level, pos);
+            }
+        }
+        if (!hasFrame) {
+            return;
+        }
+
+        // 固定结构水平尺寸为 14×14，框架所在区块恢复可用后复核相邻区块中的上传核心。
         for (int offsetX = -1; offsetX <= 1; offsetX++) {
             for (int offsetZ = -1; offsetZ <= 1; offsetZ++) {
                 if (offsetX == 0 && offsetZ == 0) {
                     continue;
                 }
-                var neighbor = chunkSource.getChunkNow(loadedPos.x + offsetX, loadedPos.z + offsetZ);
+                var neighbor = getLoadedChunk(level, center.x + offsetX, center.z + offsetZ);
                 if (neighbor != null) {
-                    scheduleChunkUploadCores(level, neighbor, loadedPos);
+                    scheduleChunkUploadCores(level, neighbor, center);
                 }
             }
         }
     }
 
-    private static boolean scheduleChunkUploadCores(ServerLevel level, ChunkAccess chunk, ChunkPos loadedPos) {
+    private static void scheduleChunkUploadCores(ServerLevel level, LevelChunk chunk, ChunkPos loadedChunk) {
         var uploadCore = ModBlocks.ASSEMBLER_MATRIX_UPLOAD_CORE.get();
-        var frame = ModBlocks.SUPER_ASSEMBLER_MATRIX_FRAME.get();
-        boolean hasFrame = false;
         for (var pos : chunk.getBlockEntitiesPos()) {
-            // 区块加载事件可能早于方块实体初始化，通过方块状态识别结构部件。
-            var state = chunk.getBlockState(pos);
-            if (state.is(uploadCore)) {
-                if (pos.getX() >= loadedPos.getMinBlockX() - UPLOAD_CORE_CHUNK_MARGIN
-                        && pos.getX() <= loadedPos.getMaxBlockX() + UPLOAD_CORE_CHUNK_MARGIN
-                        && pos.getZ() >= loadedPos.getMinBlockZ() - UPLOAD_CORE_CHUNK_MARGIN
-                        && pos.getZ() <= loadedPos.getMaxBlockZ() + UPLOAD_CORE_CHUNK_MARGIN) {
-                    scheduleRecalculate(level, pos);
-                }
-            } else if (state.is(frame)) {
-                hasFrame = true;
+            if (pos.getX() >= loadedChunk.getMinBlockX() - UPLOAD_CORE_CHUNK_MARGIN && pos.getX() <= loadedChunk.getMaxBlockX() + UPLOAD_CORE_CHUNK_MARGIN
+                    && pos.getZ() >= loadedChunk.getMinBlockZ() - UPLOAD_CORE_CHUNK_MARGIN && pos.getZ() <= loadedChunk.getMaxBlockZ() + UPLOAD_CORE_CHUNK_MARGIN
+                    && chunk.getBlockState(pos).is(uploadCore)) {
+                scheduleUploadCoreCheck(level, pos);
             }
         }
-        return hasFrame;
-    }
-
-    public static void clearScheduledRecalculations(ServerLevel level) {
-        PENDING_RECALCULATIONS.remove(level);
     }
 
     /** 在世界刻末尾只检查每个连通结构一次。 */
     public static void processScheduledRecalculations(ServerLevel level) {
+        var chunks = CHANGED_CHUNKS.remove(level);
+        if (chunks != null) {
+            for (var iterator = chunks.iterator(); iterator.hasNext();) {
+                recalculateAfterChunkStatusChange(level, new ChunkPos(iterator.nextLong()));
+            }
+        }
+
         var pending = PENDING_RECALCULATIONS.remove(level);
+        var uploadCores = PENDING_UPLOAD_CORE_CHECKS.remove(level);
+        if (uploadCores != null) {
+            for (var iterator = uploadCores.iterator(); iterator.hasNext();) {
+                var pos = BlockPos.of(iterator.nextLong());
+                if (getLoadedBlockEntity(level, pos) instanceof SuperAssemblerMatrixPart part
+                        && part.eap$getSuperMatrixCluster() == null) {
+                    tryFormUltimate(level, UltimateSuperAssemblerMatrixStructure.findMatchAtUploadCore(level, pos));
+                }
+            }
+        }
         if (pending == null || pending.isEmpty()) {
             return;
         }
@@ -102,11 +156,11 @@ public final class SuperAssemblerMatrixCalculator {
             long start = pending.iterator().nextLong();
             pending.remove(start);
             var startPos = BlockPos.of(start);
-            if (getLoadedChunk(level, startPos) == null) {
+            var blockEntity = getLoadedBlockEntity(level, startPos);
+            if (blockEntity == null) {
                 continue;
             }
-            // 上传核心是终极结构的固定锚点，直接校验可覆盖稀疏结构中不相连的部件。
-            if (tryFormUltimate(level, UltimateSuperAssemblerMatrixStructure.findMatchAtUploadCore(level, startPos))) {
+            if (blockEntity instanceof SuperAssemblerMatrixPart part && part.eap$getSuperMatrixCluster() != null) {
                 continue;
             }
             var positions = collectConnectedPositions(level, start);
@@ -120,7 +174,9 @@ public final class SuperAssemblerMatrixCalculator {
             return;
         }
 
-        if (tryFormUltimate(level, UltimateSuperAssemblerMatrixStructure.findMatch(level, positions))) {
+        var ultimateMatch = UltimateSuperAssemblerMatrixStructure.findMatch(level, positions);
+        if (ultimateMatch != null) {
+            tryFormUltimate(level, ultimateMatch);
             return;
         }
 
@@ -146,13 +202,15 @@ public final class SuperAssemblerMatrixCalculator {
                 orderedParts.add(part);
             }
         }
-        form(orderedParts, cluster);
+        form(level, orderedParts, min, max, cluster);
     }
 
     /** 供固定结构的一键搭建器在全部方块落位后立即完成成型。 */
     public static boolean formUltimate(ServerLevel level, BlockPos origin) {
-        return UltimateSuperAssemblerMatrixStructure.matchesAt(level, origin)
-                && tryFormUltimate(level, new UltimateSuperAssemblerMatrixStructure.Match(origin));
+        if (!UltimateSuperAssemblerMatrixStructure.matchesAt(level, origin)) {
+            return false;
+        }
+        return tryFormUltimate(level, new UltimateSuperAssemblerMatrixStructure.Match(origin));
     }
 
     private static boolean tryFormUltimate(ServerLevel level, @Nullable UltimateSuperAssemblerMatrixStructure.Match match) {
@@ -169,17 +227,50 @@ public final class SuperAssemblerMatrixCalculator {
             }
         }
         if (!isAlreadyFormed(parts)) {
-            form(parts, SuperAssemblerMatrixCluster.ultimate(match.origin(), match.max()));
+            for (var part : parts) {
+                if (part instanceof TileAssemblerMatrixBase matrixPart) {
+                    matrixPart.disconnect(false);
+                }
+            }
+            form(level, parts, match.origin(), match.max(), SuperAssemblerMatrixCluster.ultimate(match.origin(), match.max()));
         }
         return true;
     }
 
-    private static void form(Set<SuperAssemblerMatrixPart> parts, SuperAssemblerMatrixCluster cluster) {
+    private static void form(ServerLevel level, Set<SuperAssemblerMatrixPart> parts, BlockPos min, BlockPos max,
+            SuperAssemblerMatrixCluster cluster) {
         destroyExisting(parts);
         for (var part : parts) {
             cluster.addPart(part);
         }
         cluster.done();
+        if (cluster.getCore() != null && !cluster.isDestroyed()) {
+            var byChunk = FORMED_CLUSTERS.computeIfAbsent(level, ignored -> new Long2ObjectOpenHashMap<>());
+            for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+                for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                    byChunk.computeIfAbsent(ChunkPos.asLong(x, z), ignored -> new HashSet<>()).add(cluster);
+                }
+            }
+        }
+    }
+
+    static void unregisterCluster(ServerLevel level, SuperAssemblerMatrixCluster cluster, BlockPos min, BlockPos max) {
+        var byChunk = FORMED_CLUSTERS.get(level);
+        if (byChunk == null) {
+            return;
+        }
+        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                long chunk = ChunkPos.asLong(x, z);
+                var clusters = byChunk.get(chunk);
+                if (clusters != null && clusters.remove(cluster) && clusters.isEmpty()) {
+                    byChunk.remove(chunk);
+                }
+            }
+        }
+        if (byChunk.isEmpty()) {
+            FORMED_CLUSTERS.remove(level);
+        }
     }
 
     private static LongOpenHashSet collectConnectedPositions(ServerLevel level, long start) {
@@ -221,10 +312,9 @@ public final class SuperAssemblerMatrixCalculator {
     }
 
     private static boolean areChunksLoaded(ServerLevel level, BlockPos min, BlockPos max) {
-        var chunkSource = level.getChunkSource();
         for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
             for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
-                if (chunkSource.getChunkNow(x, z) == null) {
+                if (getLoadedChunk(level, x, z) == null) {
                     return false;
                 }
             }
@@ -233,10 +323,16 @@ public final class SuperAssemblerMatrixCalculator {
     }
 
     public static @Nullable LevelChunk getLoadedChunk(ServerLevel level, BlockPos pos) {
-        return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return getLoadedChunk(level, pos.getX() >> 4, pos.getZ() >> 4);
     }
 
-    static @Nullable BlockEntity getLoadedBlockEntity(ServerLevel level, BlockPos pos) {
+    private static @Nullable LevelChunk getLoadedChunk(ServerLevel level, int x, int z) {
+        var chunk = level.getChunkSource().getChunkNow(x, z);
+        // 区块降级后，ServerChunkCache 的短期缓存仍可能保留先前的 LevelChunk。
+        return chunk != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.FULL) ? chunk : null;
+    }
+
+    public static @Nullable BlockEntity getLoadedBlockEntity(ServerLevel level, BlockPos pos) {
         if (level.isOutsideBuildHeight(pos)) {
             return null;
         }

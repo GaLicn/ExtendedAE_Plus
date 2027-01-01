@@ -47,7 +47,6 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
@@ -88,7 +87,6 @@ public class ExtendedAEPlus {
         NeoForge.EVENT_BUS.register(JeiSyncManager.class);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onStorageLevelLoad);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onLevelUnload);
-        NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onChunkLoad);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ExtendedAEPlus::onServerStopped);
@@ -115,12 +113,6 @@ public class ExtendedAEPlus {
         }
     }
 
-    private static void onChunkLoad(ChunkEvent.Load event) {
-        if (event.getLevel() instanceof ServerLevel serverLevel) {
-            SuperAssemblerMatrixCalculator.scheduleUltimateAfterChunkLoad(serverLevel, event.getChunk());
-        }
-    }
-
     private static void bindStorage(MinecraftServer server) {
         if (storageManagerServer != server) {
             storageManagerServer = server;
@@ -137,6 +129,7 @@ public class ExtendedAEPlus {
         serverStopping = true;
         LabelNetworkRegistry.get(event.getServer()).shutdownAllVirtualNodes();
         WirelessMasterRegistry.clear();
+        SuperAssemblerMatrixCalculator.clearScheduledRecalculations();
     }
 
     private static void onServerStopped(ServerStoppedEvent event) {
@@ -153,7 +146,9 @@ public class ExtendedAEPlus {
     private static void onLevelTick(LevelTickEvent.Post event) {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             if (serverLevel.dimension() == ServerLevel.OVERWORLD && !serverStopping) {
-                WirelessMasterRegistry.refreshIfRequested();
+                if (WirelessMasterRegistry.refreshIfRequested()) {
+                    LabelNetworkRegistry.get(serverLevel).refreshLoadedEndpoints();
+                }
             }
             SuperAssemblerMatrixCalculator.processScheduledRecalculations(serverLevel);
         }
