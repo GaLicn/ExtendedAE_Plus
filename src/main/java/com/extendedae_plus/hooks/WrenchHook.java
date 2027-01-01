@@ -6,6 +6,15 @@ import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.client.screen.FrequencyInputScreen;
 import com.extendedae_plus.content.ae2.TagInventoryMEInterfaceBlockEntity;
 import com.extendedae_plus.content.wireless.WirelessTransceiverBlockEntity;
+import com.extendedae_plus.util.wireless.WirelessTeamUtil;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.bus.api.EventPriority;
+import org.jetbrains.annotations.Nullable;
+import java.lang.ref.WeakReference;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -22,12 +31,15 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 @EventBusSubscriber(modid = ExtendedAEPlus.MODID)
 public final class WrenchHook {
+    private static final Map<ServerPlayer, WeakReference<WirelessTransceiverBlockEntity>> FREQUENCY_EDIT_TARGETS =
+            new WeakHashMap<>();
+
     private WrenchHook() {}
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerUseBlockEvent(PlayerInteractEvent.RightClickBlock event) {
         // 1.21 NeoForge: 避免依赖 Event.Result，使用 isCanceled() 进行早退检查
-        if (event.isCanceled()) {
+        if (event.isCanceled() || event.getUseBlock() == TriState.FALSE || event.getUseItem() == TriState.FALSE) {
             return;
         }
         var player = event.getEntity();
@@ -45,6 +57,8 @@ public final class WrenchHook {
         if (InteractionUtil.isInAlternateUseMode(player) && InteractionUtil.canWrenchDisassemble(stack)) {
             BlockEntity be = level.getBlockEntity(hit.getBlockPos());
             if (be instanceof WirelessTransceiverBlockEntity te) {
+                if (level instanceof ServerLevel serverLevel
+                        && !WirelessTeamUtil.canConfigure(serverLevel, te.getBlockPos(), player, te.getPlacerId())) return;
                 var pos = hit.getBlockPos();
                 BlockState state = level.getBlockState(pos);
                 var block = state.getBlock();
@@ -112,6 +126,8 @@ public final class WrenchHook {
             // 未潜行 + 扳手：切换锁定状态
             BlockEntity be = level.getBlockEntity(hit.getBlockPos());
             if (be instanceof WirelessTransceiverBlockEntity te) {
+                if (level instanceof ServerLevel serverLevel
+                        && !WirelessTeamUtil.canConfigure(serverLevel, te.getBlockPos(), player, te.getPlacerId())) return;
                 // 仅在服务端切换与同步，避免仅客户端生效导致看起来"无效果"
                 if (!level.isClientSide) {
                     boolean newLocked = !te.isLocked();
@@ -141,10 +157,10 @@ public final class WrenchHook {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
         // 潜行左键触发：打开频率设置GUI
-        if (event.isCanceled()) {
+        if (event.isCanceled() || event.getUseBlock() == TriState.FALSE || event.getUseItem() == TriState.FALSE) {
             return;
         }
         
@@ -153,7 +169,8 @@ public final class WrenchHook {
         var pos = event.getPos();
         
         // 非旁观者
-        if (player.isSpectator()) {
+        if (player.isSpectator() || event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START
+                || !player.canInteractWithBlock(pos, 1.5) || !level.hasChunkAt(pos)) {
             return;
         }
         
@@ -163,7 +180,11 @@ public final class WrenchHook {
         if (InteractionUtil.isInAlternateUseMode(player) && InteractionUtil.canWrenchRotate(stack)) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof WirelessTransceiverBlockEntity te) {
-                if (level.isClientSide) {
+                if (level instanceof ServerLevel serverLevel
+                        && !WirelessTeamUtil.canConfigure(serverLevel, te.getBlockPos(), player, te.getPlacerId())) return;
+                if (player instanceof ServerPlayer serverPlayer) {
+                    FREQUENCY_EDIT_TARGETS.put(serverPlayer, new WeakReference<>(te));
+                } else if (level.isClientSide) {
                     // 客户端：打开频率输入GUI
                     FrequencyInputScreen.open(pos, te.getFrequency());
                     ExtendedAEPlus.LOGGER.debug("Opening frequency input GUI for transceiver at {}", pos);
@@ -173,4 +194,17 @@ public final class WrenchHook {
             }
         }
     }
+
+    /** 频率输入框仅可提交到服务端扳手交互记录的设备。 */
+    public static @Nullable WirelessTransceiverBlockEntity takeFrequencyEditTarget(ServerPlayer player, BlockPos pos) {
+        var reference = FREQUENCY_EDIT_TARGETS.remove(player);
+        var endpoint = reference == null ? null : reference.get();
+        var level = player.serverLevel();
+        if (endpoint == null || endpoint.isEndpointRemoved() || endpoint.getServerLevel() != level
+                || !endpoint.getBlockPos().equals(pos) || !level.hasChunkAt(pos) || !player.canInteractWithBlock(pos, 1.5)
+                || level.getBlockEntity(pos) != endpoint || !InteractionUtil.canWrenchRotate(player.getMainHandItem())
+                || !WirelessTeamUtil.canConfigure(level, pos, player, endpoint.getPlacerId())) return null;
+        return endpoint;
+    }
+
 }

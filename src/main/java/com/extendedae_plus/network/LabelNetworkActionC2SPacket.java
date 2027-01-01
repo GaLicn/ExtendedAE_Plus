@@ -2,7 +2,7 @@ package com.extendedae_plus.network;
 
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
-import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntity;
+import com.extendedae_plus.menu.LabeledWirelessTransceiverMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -36,12 +36,11 @@ public record LabelNetworkActionC2SPacket(BlockPos pos, String label, Action act
 
     public static void handle(LabelNetworkActionC2SPacket packet, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
-            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            if (!(ctx.player() instanceof ServerPlayer player)
+                    || !(player.containerMenu instanceof LabeledWirelessTransceiverMenu menu)) return;
+            var te = menu.getTarget(player, packet.pos);
+            if (te == null) return;
             var level = player.serverLevel();
-            if (!level.hasChunkAt(packet.pos)) return;
-            var be = level.getBlockEntity(packet.pos);
-            if (!(be instanceof LabeledWirelessTransceiverBlockEntity te)) return;
-
             switch (packet.action) {
                 case SET -> te.applyLabel(packet.label);
                 case DELETE -> {
@@ -49,7 +48,6 @@ public record LabelNetworkActionC2SPacket(BlockPos pos, String label, Action act
                     if (target != null && !target.isEmpty()) {
                         LabelNetworkRegistry.get(level).removeNetwork(level, target, te.getPlacerId());
                     }
-                    te.clearLabel();
                 }
                 case DISCONNECT -> te.clearLabel();
             }

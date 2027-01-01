@@ -4,7 +4,7 @@ import appeng.api.networking.pathing.ChannelMode;
 import appeng.me.GridNode;
 import com.extendedae_plus.ExtendedAEPlus;
 import com.extendedae_plus.ae.wireless.LabelNetworkRegistry;
-import com.extendedae_plus.content.wireless.LabeledWirelessTransceiverBlockEntity;
+import com.extendedae_plus.menu.LabeledWirelessTransceiverMenu;
 import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -33,12 +33,11 @@ public record LabelNetworkListC2SPacket(BlockPos pos) implements CustomPacketPay
 
     public static void handle(LabelNetworkListC2SPacket pkt, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
-            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            if (!(ctx.player() instanceof ServerPlayer player)
+                    || !(player.containerMenu instanceof LabeledWirelessTransceiverMenu menu)) return;
+            var te = menu.getTarget(player, pkt.pos);
+            if (te == null) return;
             var level = player.serverLevel();
-            if (!level.hasChunkAt(pkt.pos)) return;
-            var be = level.getBlockEntity(pkt.pos);
-            if (!(be instanceof LabeledWirelessTransceiverBlockEntity te)) return;
-
             var list = LabelNetworkRegistry.get(level).listNetworks(level, te.getPlacerId());
             String currentLabel = te.getLabelForDisplay();
             String ownerName = te.getPlacerId() != null ? WirelessTeamUtil.getNetworkOwnerName(level, te.getPlacerId()).getString() : "";

@@ -1,14 +1,13 @@
 package com.extendedae_plus.network;
 
 import com.extendedae_plus.ExtendedAEPlus;
-import com.extendedae_plus.content.wireless.WirelessTransceiverBlockEntity;
+import com.extendedae_plus.hooks.WrenchHook;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
@@ -66,23 +65,10 @@ public class SetWirelessFrequencyC2SPacket implements CustomPacketPayload {
                 return;
             }
             
-            // 验证玩家是否在附近（防止作弊）
-            if (player.distanceToSqr(msg.pos.getX() + 0.5, msg.pos.getY() + 0.5, msg.pos.getZ() + 0.5) > 64.0) {
-                ExtendedAEPlus.LOGGER.warn("Player {} tried to set frequency from too far away", player.getName().getString());
-                return;
+            var transceiver = WrenchHook.takeFrequencyEditTarget(player, msg.pos);
+            if (transceiver != null) {
+                transceiver.setFrequencyForced(Math.max(0L, msg.frequency));
             }
-            
-            // 获取方块实体
-            BlockEntity be = player.level().getBlockEntity(msg.pos);
-            if (!(be instanceof WirelessTransceiverBlockEntity transceiver)) {
-                ExtendedAEPlus.LOGGER.warn("Invalid block entity at {} for frequency setting", msg.pos);
-                return;
-            }
-            
-            // 使用强制设置方法，忽略锁定状态
-            // 扳手GUI调整频率时应该能够绕过锁定限制
-            transceiver.setFrequencyForced(msg.frequency);
-            ExtendedAEPlus.LOGGER.debug("Set transceiver frequency at {} to {} (forced)", msg.pos, msg.frequency);
         });
     }
 }

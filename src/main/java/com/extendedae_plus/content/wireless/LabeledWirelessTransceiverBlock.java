@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
+import com.extendedae_plus.util.wireless.WirelessTeamUtil;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
@@ -82,6 +83,9 @@ public class LabeledWirelessTransceiverBlock extends Block implements EntityBloc
             return InteractionResult.PASS;
         }
         if (player instanceof ServerPlayer sp) {
+            if (!WirelessTeamUtil.canConfigure(sp.serverLevel(), pos, sp, te.getPlacerId())) {
+                return InteractionResult.FAIL;
+            }
             sp.openMenu(te, pos);
         }
         return InteractionResult.CONSUME;

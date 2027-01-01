@@ -9,6 +9,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
+import com.extendedae_plus.util.wireless.WirelessTeamUtil;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -104,6 +106,10 @@ public class WirelessTransceiverBlock extends Block implements EntityBlock {
         if (!(be instanceof WirelessTransceiverBlockEntity te)) {
             return InteractionResult.PASS;
         }
+        if (level instanceof ServerLevel serverLevel
+                && !WirelessTeamUtil.canConfigure(serverLevel, pos, player, te.getPlacerId())) {
+            return InteractionResult.FAIL;
+        }
         boolean sneaking = player.isShiftKeyDown();
         if (sneaking) {
             if (te.isLocked()) {
@@ -146,6 +152,10 @@ public class WirelessTransceiverBlock extends Block implements EntityBlock {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
 
+        if (level instanceof ServerLevel serverLevel
+                && !WirelessTeamUtil.canConfigure(serverLevel, pos, player, te.getPlacerId())) {
+            return ItemInteractionResult.FAIL;
+        }
         boolean sneaking = player.isShiftKeyDown();
         if (sneaking) {
             if (te.isLocked()) {
@@ -192,6 +202,8 @@ public class WirelessTransceiverBlock extends Block implements EntityBlock {
         if (!level.isClientSide) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof WirelessTransceiverBlockEntity te) {
+                if (level instanceof ServerLevel serverLevel
+                        && !WirelessTeamUtil.canConfigure(serverLevel, pos, player, te.getPlacerId())) return;
                 ItemStack mainHand = player.getMainHandItem();
 
                 // 潜行左键频道卡：写入频道卡信息到收发器

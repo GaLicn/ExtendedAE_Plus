@@ -30,10 +30,14 @@ public class WirelessSlaveLink {
     }
 
     public void updateStatus() {
+        updateSubscription();
+        refreshConnection();
+    }
+
+    void updateSubscription() {
         var level = host.getServerLevel();
         if (frequency == 0 || level == null || host.isEndpointRemoved() || host.getGridNode() == null) {
             unsubscribe();
-            refreshConnection();
             return;
         }
         var key = WirelessMasterRegistry.key(level, frequency, placerId);
@@ -42,16 +46,22 @@ public class WirelessSlaveLink {
             subscription = key;
             WirelessMasterRegistry.subscribe(key, this);
         }
-        refreshConnection();
+    }
+
+    void disconnectIfTargetChanged() {
+        var target = matchingMasterNode();
+        if (target == null || !connection.connects(host.getGridNode(), target)) {
+            connection.disconnect();
+        }
     }
 
     void refreshConnection() {
-        var master = subscription == null ? null : WirelessMasterRegistry.get(subscription);
         var node = host.getGridNode();
-        if (master == null || node == null || host.isEndpointRemoved() || !withinRange(master)) {
+        var target = matchingMasterNode();
+        if (node == null || target == null) {
             connection.disconnect();
         } else {
-            connection.connect(node, master.getGridNode());
+            connection.connect(node, target);
         }
         boolean live = connection.isConnected();
         if (connected != live) {
@@ -60,12 +70,9 @@ public class WirelessSlaveLink {
         }
     }
 
-    boolean releaseForPhysicalConnection(IGridNode first, IGridNode second) {
-        if (!connection.connects(first, second)) {
-            return false;
-        }
-        connection.disconnect();
-        return true;
+    private @Nullable IGridNode matchingMasterNode() {
+        var master = subscription == null ? null : WirelessMasterRegistry.get(subscription);
+        return master == null || host.isEndpointRemoved() || !withinRange(master) ? null : master.getGridNode();
     }
 
     private boolean withinRange(IWirelessEndpoint master) {
@@ -94,4 +101,3 @@ public class WirelessSlaveLink {
         }
     }
 }
-
